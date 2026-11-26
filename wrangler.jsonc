@@ -14,12 +14,11 @@
   "observability": {
     "enabled": true
   },
-  // 暂以 workers.dev 作为 staging（国内不可达，正式上线要绑定自定义域名）
-  "workers_dev": true,
+  // 正式上线后只走自定义域名；workers.dev 在国内不可达且不对外公布
+  "workers_dev": false,
   "preview_urls": false,
   "vars": {
-    // 绑定 chuandeng.xyz 后改成 https://chuandeng.xyz
-    "APP_ORIGIN": "https://chuandeng.1431979019.workers.dev",
+    "APP_ORIGIN": "https://chuandeng.xyz",
     "ENVIRONMENT": "production",
     "RESEND_FROM": "传灯 <no-reply@chuandeng.xyz>"
     // TURNSTILE_SITE_KEY 是公开值，启用 Turnstile 后加到 vars 里
@@ -41,7 +40,9 @@
   "triggers": {
     // M1 只保留 binding：死链巡检按 DESIGN §15 推迟，暂不写逻辑
     "crons": ["0 3 * * *"]
-  }
-  // 域名解析到本账号后取消注释（*.workers.dev 国内不可访问）：
-  // "routes": [{ "pattern": "chuandeng.xyz", "custom_domain": true }]
+  },
+  "routes": [
+    { "pattern": "chuandeng.xyz", "custom_domain": true },
+    { "pattern": "www.chuandeng.xyz", "custom_domain": true }
+  ]
 }

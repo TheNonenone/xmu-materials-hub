@@ -3,7 +3,7 @@
 > **厦大学生学习资料索引站。**
 > 我们不存资料，只负责让你找到它。
 
-**状态**：M1–M7 已实现，本地可完整跑通；已部署到 Cloudflare staging（`*.workers.dev`，国内不可达），等域名与三个 key 后正式上线 ｜ 详细规格见 [DESIGN.md](DESIGN.md)
+**状态**：已上线 **https://chuandeng.xyz**（Cloudflare 自定义域名，校园网实测可通）；登录等功能等 `RESEND_API_KEY` / `GITHUB_PAT` / Turnstile key 补齐 ｜ 详细规格见 [DESIGN.md](DESIGN.md)
 
 ---
 
@@ -198,9 +198,9 @@ pnpm dev                            # http://127.0.0.1:8787
 - ✅ 权利响应与应急处理方案完成
 - ✅ 品牌与域名确定（`chuandeng.xyz`）
 - ✅ 代码开发（M1–M7 + 临时身份答题转正 / 站点所有者一票权，本地：55 个单元/组件测试 + 114 项端到端检查通过）
-- ✅ Cloudflare 资源（D1 `chuandeng` / KV `chuandeng-kv`）与 staging 部署
-- ⬜ 域名注册并接入 Cloudflare（`chuandeng.xyz` 尚未在账号里）
-- ⬜ 补齐 secrets：`RESEND_API_KEY`（登录必需）、`GITHUB_PAT`（校验必需）、Turnstile site/secret（提交必需）
+- ✅ Cloudflare 资源（D1 `chuandeng` / KV `chuandeng-kv`）与自定义域名上线（`chuandeng.xyz`，www 301 到主域）
+- ✅ 站点所有者账号预置（校园邮箱 + admin + is_owner）
+- ⬜ 补齐 secrets：`RESEND_API_KEY`（登录必需）、`GITHUB_PAT`（校验必需）、Turnstile site/secret（提交/投诉必需）
 - ⬜ 实测 Resend → Coremail 送达、Turnstile 在大陆校园网可用性
 - ⬜ 种子数据（真实数据需人工整理后走导入脚本）
 - ⬜ 招募首批审核员（2–3 人）

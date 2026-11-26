@@ -142,10 +142,30 @@ function isGuardedPage(pathname: string): 'admin' | 'review' | 'owner' | null {
   return null;
 }
 
+/** www.chuandeng.xyz → chuandeng.xyz；API 用 308 保留方法，页面用 301 */
+function canonicalHostRedirect(url: URL, appOrigin?: string): Response | null {
+  if (!appOrigin) return null;
+  let apex: URL;
+  try {
+    apex = new URL(appOrigin);
+  } catch {
+    return null;
+  }
+  if (!url.hostname.startsWith('www.') || url.hostname !== `www.${apex.hostname}`) return null;
+  const target = new URL(url.toString());
+  target.protocol = apex.protocol;
+  target.hostname = apex.hostname;
+  target.port = apex.port;
+  return Response.redirect(target.toString(), url.pathname.startsWith('/api/') ? 308 : 301);
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     assertProductionSafety(env);
     const url = new URL(request.url);
+
+    const canonical = canonicalHostRedirect(url, env.APP_ORIGIN);
+    if (canonical) return withHeaders(canonical, url);
 
     if (url.pathname.startsWith('/api/')) {
       if (request.method === 'OPTIONS') {

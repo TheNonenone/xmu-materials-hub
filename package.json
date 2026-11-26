@@ -9,8 +9,8 @@
   },
   "scripts": {
     "build": "vite build --config web/vite.config.ts",
-    "dev": "vite build --config web/vite.config.ts && wrangler dev",
-    "worker:dev": "wrangler dev",
+    "dev": "vite build --config web/vite.config.ts && node scripts/dev.mjs",
+    "worker:dev": "node scripts/dev.mjs",
     "web:dev": "vite --config web/vite.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
     "test": "vitest run",

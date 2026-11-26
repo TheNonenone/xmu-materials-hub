@@ -4,7 +4,7 @@ import { fail, json, readJson, clientIp, str } from '../lib/http';
 import { devAuthBypass } from '../lib/dev';
 import { generateOtp, hashOtp, constantTimeEqual } from '../lib/crypto';
 import { nowSec } from '../lib/time';
-import { normalizeEduEmail, sendOtpEmail } from '../auth/email';
+import { normalizeEduEmail, requireMailConfig, sendOtpEmail } from '../auth/email';
 import { createSession, destroySession } from '../auth/session';
 import { loadUser, publicUser, requireUser } from '../auth/guard';
 import { consume, isLocked, lock, unlock } from '../lib/rate-limit';
@@ -56,6 +56,7 @@ export async function requestCode(c: ApiContext): Promise<Response> {
     return json({ ok: true, dev_code: code, note: '本地开发模式：验证码直接返回，生产环境不会这样。' });
   }
 
+  requireMailConfig(c.env);
   const { sent } = await sendOtpEmail(c.env, email, code);
   if (!sent) {
     await deleteCode(c.env.DB, email, 'login');

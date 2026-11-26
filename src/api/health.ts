@@ -31,5 +31,9 @@ export async function health(c: ApiContext): Promise<Response> {
   checks.turnstile = c.env.TURNSTILE_SECRET ? 'configured' : 'missing';
   checks.environment = c.env.ENVIRONMENT ?? 'unknown';
 
+  // 生产环境只回 ok，不暴露配置细节（本地保留完整 checks 方便排查）
+  if (c.env.ENVIRONMENT === 'production') {
+    return json({ ok, time: nowSec() }, ok ? 200 : 500);
+  }
   return json({ ok, time: nowSec(), checks }, ok ? 200 : 500);
 }

@@ -50,9 +50,14 @@ pnpm e2e         # 114 项端到端检查（需先 pnpm dev 起着）
 ### 前端独立开发
 
 ```bash
-pnpm worker:dev    # API 在 8787
+pnpm worker:dev    # API 在 8787（内部用 scripts/dev.mjs）
 pnpm web:dev       # Vite 在 5173，/api 代理到 8787
 ```
+
+> `pnpm dev` / `pnpm worker:dev` 会先生成去掉 `routes` 的 `wrangler.dev.jsonc` 再启动。
+> 原因：绑定 `custom_domain` 后，`wrangler dev` 会把请求 URL 改写成 `chuandeng.xyz`，
+> 「只有 localhost 才开开发模式」的判断会失效（验证码回显、跳过 Turnstile 都用不了）。
+> 生成的配置文件已 gitignore，线上 `wrangler deploy` 仍用带 routes 的 `wrangler.jsonc`。
 
 ---
 
@@ -63,17 +68,18 @@ pnpm web:dev       # Vite 在 5173，/api 代理到 8787
 | 项 | 状态 |
 |---|---|
 | Cloudflare 账号 | 已登录（OAuth），Account ID `6a0dab5f9f62f7641535809a71855e1c` |
+| 域名 | `chuandeng.xyz` 已注册并在 Cloudflare **Active**（NS：`kip` / `nelci`） |
+| 线上地址 | **https://chuandeng.xyz**（www 301 到主域）；校园网实测可通 |
 | D1 | `chuandeng`，ID `5108bbb9-de0c-4879-b368-9c1c288aa226`，0001/0002 已迁移 |
 | KV | `chuandeng-kv`，ID `f97cb0985cdf4d4a9d90b3bc6275bf34` |
-| Worker | 已部署：`https://chuandeng.1431979019.workers.dev`（**国内 DNS 污染，打不开；仅作 staging**） |
+| Worker | 已部署，绑定 `chuandeng.xyz` + `www.chuandeng.xyz`；`workers.dev` 与 Preview URLs 均已关闭 |
 | 站点所有者 | 你的校园邮箱已预置为 `admin` + `is_owner=1` + `probation=0` |
 | SESSION_SECRET | 已设置（随机 32 字节） |
-| 自定义域名 | ⬜ 账号里**没有任何 zone**，`chuandeng.xyz` 尚未注册/接入 Cloudflare |
 | 缺失 secrets | `RESEND_API_KEY`、`GITHUB_PAT`、`TURNSTILE_SECRET`、`TURNSTILE_SITE_KEY` |
 
-> 因此：静态页与聚合摘要可以打开，但**登录会返回 503（邮件未配置）**，也就是管理员目前进不了后台。
+> 因此：页面与聚合摘要可以打开，**登录返回 503「邮件服务未配置」**，管理员暂时进不了后台。
 > 补上 Resend key 后登录即可用；补上 PAT 后 GitHub 校验可用；补上 Turnstile 后提交/投诉可用。
-> `workers.dev` 在国内不可达，正式对外必须先有域名。
+> 生产环境 `/api/health` 只返回 `{ok:true}`，不再暴露依赖配置状态。
 
 ### 2.1 建资源（已完成，留作重新初始化时参考）
 
@@ -205,7 +211,7 @@ src/
 shared/             前后端共享：类型、分类定义、命名规范
 web/                React + Vite 前端（产物由 Workers Static Assets 托管）
 migrations/         D1 SQL（0001 初始化、0002 临时身份/owner/题库）
-scripts/            seed / grant-role / e2e
+scripts/            seed / grant-role / e2e / dev（本地启动器）
 tests/              单元测试 + 页面冒烟测试
 ```
 

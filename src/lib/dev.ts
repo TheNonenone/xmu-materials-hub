@@ -14,7 +14,9 @@ export function isLocalRequest(url: URL): boolean {
  */
 export function devFlag(env: Env, url: URL, flag: string): boolean {
   if (env.ENVIRONMENT === 'production') return false;
-  if (env[flag as keyof Env] !== '1') return false;
+  const value = env[flag as keyof Env];
+  // wrangler 在部分版本会把 .dev.vars 里的 "1" 解析成数字 1，这里统一转字符串比较
+  if (value === undefined || value === null || String(value) !== '1') return false;
   return isLocalRequest(url);
 }
 
@@ -29,7 +31,10 @@ export function devGithubMock(env: Env, url: URL): boolean {
 /** 启动即自检：生产环境带了开发开关就硬失败。 */
 export function assertProductionSafety(env: Env): void {
   if (env.ENVIRONMENT !== 'production') return;
-  const bad = ['DEV_AUTH_BYPASS', 'DEV_GITHUB_MOCK'].filter((k) => env[k as keyof Env] === '1');
+  const bad = ['DEV_AUTH_BYPASS', 'DEV_GITHUB_MOCK'].filter((k) => {
+    const v = env[k as keyof Env];
+    return v !== undefined && v !== null && String(v) === '1';
+  });
   if (bad.length > 0) {
     throw new Error(`production 环境不允许开启 ${bad.join(', ')}，请删除对应 secret/var 后重新部署`);
   }

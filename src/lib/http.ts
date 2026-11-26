@@ -136,7 +136,19 @@ export function assertSameOrigin(request: Request, url: URL, appOrigin?: string)
   const origin = request.headers.get('origin');
   if (!origin) return;
   const allowed = new Set<string>([url.origin]);
-  if (appOrigin) allowed.add(appOrigin.replace(/\/$/, ''));
+  if (appOrigin) {
+    const base = appOrigin.replace(/\/$/, '');
+    allowed.add(base);
+    try {
+      const u = new URL(base);
+      if (!u.hostname.startsWith('www.')) {
+        // www 会在 Worker 里 308 回主域；重定向请求的 Origin 仍是 www，这里放行
+        allowed.add(`${u.protocol}//www.${u.hostname}${u.port ? `:${u.port}` : ''}`);
+      }
+    } catch {
+      /* appOrigin 不是合法 URL 时忽略 */
+    }
+  }
   if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') {
     allowed.add('http://localhost:5173');
     allowed.add('http://127.0.0.1:5173');

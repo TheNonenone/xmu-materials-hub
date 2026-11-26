@@ -50,6 +50,12 @@
 - 2026-11-26 D1 沿用账号里已存在的 `chuandeng`（而不是文档里的 `chuandeng-db`），避免重复建库；本地库名同步改成 `chuandeng`。
 - 2026-11-26 先部署到 `chuandeng.1431979019.workers.dev` 作为 staging，并关闭 Preview URLs；`workers.dev` 在国内 DNS 污染、打不开，正式上线必须绑定自定义域名。
 - 2026-11-26 站点所有者账号在 D1 里预置（手机端邮箱 + admin + is_owner），不依赖「先登录再授权」，因为 Resend key 未到位前登录不可用。
+- 2026-11-26 `chuandeng.xyz` 已接入 Cloudflare 并 Active，Worker 绑定 `chuandeng.xyz` + `www.chuandeng.xyz`；www 由 Worker 301 到主域（API 用 308 保留方法），`workers_dev` 与 Preview URLs 关闭。
+- 2026-11-26 生产环境 `/api/health` 只返回 `{ok}`，不暴露 D1/KV/邮件/GitHub 的配置状态；本地保留完整 checks 便于排查。
+- 2026-11-26 邮件未配置时登录接口返回 503 并明确写「RESEND_API_KEY 缺失」，而不是含糊的 502，方便运维定位。
+- 2026-11-26 本地开发改用 `scripts/dev.mjs` 生成去掉 `routes` 的 `wrangler.dev.jsonc` 再启动 `wrangler dev`，因为绑定 custom_domain 后 wrangler dev 会把请求 Host 改写成 `chuandeng.xyz`，导致「仅 localhost 开开发模式」的闸门失效；线上部署仍用带 routes 的原配置。
+
+
 
 
 
