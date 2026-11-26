@@ -172,6 +172,10 @@ pnpm dev                            # http://127.0.0.1:8787
 | `dev.student@stu.xmu.edu.cn` | 学生（可提交） |
 
 - 新注册账号是**临时身份**，要先在 `/quiz` 答对全部题目才能提交资料；种子账号已转正。
+- 改前端（带热更新）：
+  - 双击 `dev-api.cmd` 起 API（8787，窗口别关）
+  - 双击 `dev-web.cmd` 起 Vite（http://127.0.0.1:5173，改 `web/src` 保存即刷新）
+  - 改完双击 `deploy.cmd` 上线（会先确认一次）
 - 本地不会真发邮件、也不访问 `api.github.com`（由 `DEV_*` 开关模拟），生产环境这三项都会被硬性关闭。
 - 验证：`pnpm typecheck`、`pnpm test`、`pnpm e2e`（后者需要 `pnpm dev` 正在运行）。
 - 部署、首个管理员、备份与应急流程见 [docs/OPERATIONS.md](docs/OPERATIONS.md)。

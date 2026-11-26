@@ -50,8 +50,9 @@ pnpm e2e         # 114 项端到端检查（需先 pnpm dev 起着）
 ### 前端独立开发
 
 ```bash
-pnpm worker:dev    # API 在 8787（内部用 scripts/dev.mjs）
-pnpm web:dev       # Vite 在 5173，/api 代理到 8787
+dev-api.cmd        # 双击：起 API（8787，内部用 scripts/dev.mjs）
+dev-web.cmd        # 双击：起 Vite（5173，改 web/src 自动刷新，/api 代理到 8787）
+deploy.cmd         # 双击：构建并部署到 chuandeng.xyz（会先确认）
 ```
 
 > `pnpm dev` / `pnpm worker:dev` 会先生成去掉 `routes` 的 `wrangler.dev.jsonc` 再启动。
