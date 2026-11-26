@@ -1,0 +1,172 @@
+import type { ApiContext, Env } from './env';
+import { assertSameOrigin, errorResponse } from './lib/http';
+import { buildRouter, type Route } from './lib/router';
+import { assertProductionSafety } from './lib/dev';
+import { loadUser } from './auth/guard';
+import * as auth from './api/auth';
+import * as health from './api/health';
+import * as materials from './api/materials';
+import * as submissions from './api/submissions';
+import * as review from './api/review';
+import * as admin from './api/admin';
+import * as rights from './api/rights';
+import * as dev from './api/dev';
+
+const routes: Route[] = [
+  // 健康检查 / 配置 / 统计
+  { method: 'GET', path: '/api/health', handler: health.health },
+  { method: 'GET', path: '/api/config', handler: auth.config },
+  { method: 'GET', path: '/api/stats', handler: materials.stats },
+
+  // 认证
+  { method: 'POST', path: '/api/auth/request-code', handler: auth.requestCode },
+  { method: 'POST', path: '/api/auth/verify', handler: auth.verifyCode },
+  { method: 'POST', path: '/api/auth/logout', handler: auth.logout },
+  { method: 'GET', path: '/api/me', handler: auth.me },
+  { method: 'PATCH', path: '/api/me', handler: auth.updateProfile },
+
+  // 浏览
+  { method: 'GET', path: '/api/materials', handler: materials.listMaterials },
+  { method: 'GET', path: '/api/courses', handler: materials.courseSuggest },
+  { method: 'GET', path: '/api/materials/:id', handler: materials.materialDetail },
+
+  // 提交
+  { method: 'POST', path: '/api/submissions/naming', handler: submissions.naming },
+  { method: 'POST', path: '/api/submissions/verify', handler: submissions.verify },
+  { method: 'POST', path: '/api/submissions/parse-url', handler: submissions.parseUrl },
+  { method: 'GET', path: '/api/submissions/mine', handler: submissions.mine },
+  { method: 'POST', path: '/api/submissions', handler: submissions.create },
+  { method: 'PATCH', path: '/api/submissions/:id', handler: submissions.patch },
+
+  // 审核
+  { method: 'GET', path: '/api/review/queue', handler: review.queue },
+  { method: 'GET', path: '/api/review/:id', handler: review.detail },
+  { method: 'POST', path: '/api/review/:id/decision', handler: review.decide },
+
+  // 管理
+  { method: 'GET', path: '/api/admin/overview', handler: admin.overview },
+  { method: 'GET', path: '/api/admin/arbitrations', handler: admin.arbitrations },
+  { method: 'GET', path: '/api/admin/arbitrations/:id', handler: admin.arbitrationDetail },
+  { method: 'POST', path: '/api/admin/arbitrate/:id', handler: admin.arbitrate },
+  { method: 'GET', path: '/api/admin/submissions', handler: admin.submissions },
+  { method: 'GET', path: '/api/admin/submissions/:id', handler: admin.submissionDetail },
+  { method: 'POST', path: '/api/admin/submissions/:id/status', handler: admin.forceStatus },
+  { method: 'GET', path: '/api/admin/whitelist', handler: admin.whitelist },
+  { method: 'POST', path: '/api/admin/whitelist', handler: admin.addWhitelist },
+  { method: 'POST', path: '/api/admin/whitelist/:id/revoke', handler: admin.revokeAuth },
+  { method: 'GET', path: '/api/admin/rights', handler: admin.rights },
+  { method: 'POST', path: '/api/admin/rights/:id/resolve', handler: admin.resolveRights },
+  { method: 'GET', path: '/api/admin/users', handler: admin.users },
+  { method: 'POST', path: '/api/admin/users/:id/role', handler: admin.changeRole },
+  { method: 'POST', path: '/api/admin/users/:id/status', handler: admin.changeUserStatus },
+  { method: 'GET', path: '/api/admin/audit', handler: admin.auditLog },
+
+  // 权利人通道（免登录）
+  { method: 'POST', path: '/api/rights', handler: rights.create },
+  { method: 'GET', path: '/api/rights/target/:id', handler: rights.target },
+  { method: 'POST', path: '/api/rights/track/request', handler: rights.trackRequest },
+  { method: 'POST', path: '/api/rights/track/verify', handler: rights.trackVerify },
+
+  // 仅本地开发：E2E 用全新邮箱跑，需要临时授予角色（生产环境一律 404）
+  { method: 'POST', path: '/api/dev/role', handler: dev.setRole },
+];
+
+const api = buildRouter(routes);
+
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' https://challenges.cloudflare.com",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "connect-src 'self' https://challenges.cloudflare.com",
+  "frame-src https://challenges.cloudflare.com",
+  "font-src 'self'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+function securityHeaders(headers: Headers, url: URL): void {
+  headers.set('content-security-policy', CSP);
+  headers.set('x-content-type-options', 'nosniff');
+  headers.set('x-frame-options', 'DENY');
+  headers.set('referrer-policy', 'strict-origin-when-cross-origin');
+  headers.set('permissions-policy', 'camera=(), microphone=(), geolocation=()');
+  if (url.protocol === 'https:') {
+    headers.set('strict-transport-security', 'max-age=31536000; includeSubDomains');
+  }
+}
+
+function withHeaders(res: Response, url: URL): Response {
+  const headers = new Headers(res.headers);
+  securityHeaders(headers, url);
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
+async function serveSpa(env: Env, request: Request, url: URL, status = 200): Promise<Response> {
+  const indexUrl = new URL('/index.html', url);
+  const assetRes = await env.ASSETS.fetch(new Request(indexUrl.toString(), { method: 'GET' }));
+  if (!assetRes.ok) {
+    return withHeaders(new Response('页面未构建：请先运行 pnpm build', { status: 500 }), url);
+  }
+  const headers = new Headers(assetRes.headers);
+  headers.set('content-type', 'text/html; charset=utf-8');
+  headers.set('cache-control', 'no-store');
+  return new Response(assetRes.body, { status, headers });
+}
+
+function isGuardedPage(pathname: string): 'admin' | 'review' | null {
+  const p = pathname.replace(/\/+$/, '') || '/';
+  if (p === '/admin' || p.startsWith('/admin/')) return 'admin';
+  if (p === '/review' || p.startsWith('/review/')) return 'review';
+  return null;
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    assertProductionSafety(env);
+    const url = new URL(request.url);
+
+    if (url.pathname.startsWith('/api/')) {
+      if (request.method === 'OPTIONS') {
+        return new Response(null, { status: 204, headers: { allow: 'GET, POST, PATCH, OPTIONS' } });
+      }
+      try {
+        assertSameOrigin(request, url, env.APP_ORIGIN);
+        const res = await api({ env, request, url, ctx, params: {} });
+        return withHeaders(res, url);
+      } catch (err) {
+        return withHeaders(errorResponse(err), url);
+      }
+    }
+
+    // DESIGN §10.4：/admin/* 与 /review/* 必须由 Worker 在静态资源之前鉴权。
+    // 未授权返回 404（页面内容用 SPA 的 404 页），不暴露页面存在。
+    const guard = isGuardedPage(url.pathname);
+    if (guard) {
+      const user = await loadUser(env, request);
+      const allowed =
+        user &&
+        user.status === 'active' &&
+        (guard === 'admin' ? user.role === 'admin' : user.role === 'reviewer' || user.role === 'admin');
+      if (!allowed) {
+        return withHeaders(await serveSpa(env, request, url, 404), url);
+      }
+    }
+
+    try {
+      const res = await env.ASSETS.fetch(request);
+      return withHeaders(res, url);
+    } catch {
+      return withHeaders(await serveSpa(env, request, url), url);
+    }
+  },
+
+  /**
+   * M1 只保留 Cron binding，不写巡检逻辑（AGENTS §6 M1 / DESIGN §15）。
+   * 上线三个月内条目少，人工看；实现时务必调 releases/tags API 并比对 asset.digest。
+   */
+  async scheduled(_controller: ScheduledController, _env: Env, _ctx: ExecutionContext): Promise<void> {
+    console.log('cron: link-check 尚未启用（M1 只保留 binding，见 DESIGN §15）');
+  },
+} satisfies ExportedHandler<Env>;

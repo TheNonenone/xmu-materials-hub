@@ -1,0 +1,44 @@
+{
+  "name": "chuandeng",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "传灯 / Lampada — 厦门大学学生资料索引站",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "build": "vite build --config web/vite.config.ts",
+    "dev": "vite build --config web/vite.config.ts && wrangler dev",
+    "worker:dev": "wrangler dev",
+    "web:dev": "vite --config web/vite.config.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit && vitest run",
+    "db:migrate": "wrangler d1 migrations apply chuandeng-db --local",
+    "db:seed": "node scripts/seed.mjs --local --file fixtures/dev-seed.json",
+    "grant:role": "node scripts/grant-role.mjs",
+    "e2e": "node scripts/e2e.mjs",
+    "deploy": "vite build --config web/vite.config.ts && wrangler deploy"
+  },
+  "dependencies": {
+    "hash-wasm": "^4.12.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-router-dom": "^7.9.6"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261125.1",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.2.2",
+    "@types/react-dom": "^19.2.2",
+    "@vitejs/plugin-react": "^5.1.0",
+    "jsdom": "^31.0.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.1.12",
+    "vitest": "^3.2.4",
+    "wrangler": "^4.46.0"
+  }
+}

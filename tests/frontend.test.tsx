@@ -1,0 +1,204 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import App from '../web/src/App';
+import { AuthProvider } from '../web/src/auth';
+
+const user = {
+  id: 'u1',
+  edu_email: 'dev.admin@stu.xmu.edu.cn',
+  github_login: 'chuandeng-admin',
+  role: 'admin',
+  status: 'active',
+  created_at: 1760000000,
+  last_login_at: 1760000000,
+};
+
+const material = {
+  id: 'm1',
+  title: '高数 A 期末复习提纲',
+  course_code: 'math101',
+  course_name: '高等数学 A',
+  teacher: null,
+  term: '2026f',
+  material_type: 'lecture_notes',
+  asset_size: 1258291,
+  published_at: 1760000000,
+  tags: ['期末'],
+  status: 'published',
+  submitter_github: 'student-demo',
+  teacher_authorized: false,
+  source_type: 'self_authored',
+  description: '按章节整理',
+  download_url: 'https://github.com/demo/xmu-materials/releases/tag/math101-2026f-notes-v1',
+  evidence_url: null,
+  repo_owner: 'demo',
+  repo_name: 'xmu-materials',
+  tag: 'math101-2026f-notes-v1',
+  asset_name: 'math101-2026f-notes-final-review.pdf',
+  sha256: 'a'.repeat(64),
+  quoted_sources: null,
+  created_at: 1760000000,
+  updated_at: 1760000000,
+  is_mine: false,
+};
+
+const reviewItem = {
+  ...material,
+  description: '按章节整理',
+  quoted_sources: null,
+  repo_owner: 'demo',
+  repo_name: 'xmu-materials',
+  tag: 'math101-2026f-notes-v1',
+  submitter_github: 'student-demo',
+  declared_at: 1760000000,
+  declared_ip: '127.0.0.1',
+  verify_warnings: [],
+  verify_mocked: 1,
+  verified_at: 1760000000,
+  teacher_authorized: false,
+  needs_arbitration: 0,
+  review_count: 0,
+};
+
+const overview = {
+  stats: { pending: 1, arbitrations: 0, openClaims: 0, published: 6, suspended: 0, users: 4, whitelistActive: 1 },
+  recent_audit: [
+    { id: 1, actor_id: null, action: 'publish', target_type: 'submission', target_id: 'm1', created_at: 1760000000, payload: {} },
+  ],
+};
+
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+}
+
+function route(url: URL): Response {
+  const p = url.pathname;
+  if (p === '/api/config') return json({ edu_domain: 'stu.xmu.edu.cn', turnstile_site_key: null, dev_mode: true });
+  if (p === '/api/me') return json({ user });
+  if (p === '/api/stats') return json({ published: 6, courses: 4, generated_at: 1760000000 });
+  if (p === '/api/courses') return json({ items: [] });
+  if (p === '/api/materials') return json({ items: [material], total: 1, page: 1, size: 20 });
+  if (/^\/api\/materials\/[^/]+$/.test(p)) return json({ item: material });
+  if (p === '/api/submissions/mine') return json({ items: [] });
+  if (p === '/api/review/queue') return json({ items: [], total: 0 });
+  if (/^\/api\/review\/[^/]+$/.test(p)) return json({ item: reviewItem, my_review: null });
+  if (p === '/api/admin/overview') return json(overview);
+  if (p === '/api/admin/arbitrations') return json({ items: [], total: 0 });
+  if (p === '/api/admin/submissions') return json({ items: [], total: 0 });
+  if (p === '/api/admin/rights') return json({ items: [], total: 0 });
+  if (p === '/api/admin/whitelist') return json({ items: [], total: 0 });
+  if (p === '/api/admin/users') return json({ items: [], total: 0 });
+  if (p === '/api/admin/audit') return json({ items: [], total: 0 });
+  if (/^\/api\/rights\/target\//.test(p)) return json({ id: 'm1', title: material.title, course_code: 'math101', status: 'published' });
+  return json({ error: { code: 'NOT_FOUND', message: 'not found' } }, 404);
+}
+
+beforeEach(() => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      return route(new URL(raw, 'http://127.0.0.1:8787'));
+    }),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <AuthProvider>
+        <App />
+      </AuthProvider>
+    </MemoryRouter>,
+  );
+}
+
+describe('前端页面冒烟测试', () => {
+  it('首页渲染，并显示已登录导航', async () => {
+    renderAt('/');
+    await waitFor(() => expect(screen.getByText('传灯')).toBeTruthy());
+    expect(screen.getByText(/把上一届的笔记/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy());
+  });
+
+  it('搜索页渲染结果', async () => {
+    renderAt('/search?q=math101');
+    await waitFor(() => expect(screen.getByText('找资料')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy());
+  });
+
+  it('资料详情渲染下载入口与哈希', async () => {
+    const view = renderAt('/m/m1');
+    await waitFor(() => expect(screen.getByText('去 GitHub 下载')).toBeTruthy());
+    expect(screen.getByText(/打开 Release 页面/)).toBeTruthy();
+    expect(view.container.textContent).toContain('a'.repeat(64));
+  });
+
+  it('提交向导第 1 步渲染', async () => {
+    renderAt('/submit');
+    await waitFor(() => expect(screen.getByText(/第 1 步 · 选择文件/)).toBeTruthy());
+    expect(screen.getByText(/把文件拖到这里/)).toBeTruthy();
+  });
+
+  it('个人中心渲染（空状态）', async () => {
+    renderAt('/me');
+    await waitFor(() => expect(screen.getByText('我的提交')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('还没有提交过资料')).toBeTruthy());
+  });
+
+  it('审核台渲染', async () => {
+    renderAt('/review');
+    await waitFor(() => expect(screen.getAllByText('审核台').length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getByText('队列空了')).toBeTruthy());
+  });
+
+  it('审核详情渲染四项检查', async () => {
+    renderAt('/review/m1');
+    await waitFor(() => expect(screen.getByText('四项检查')).toBeTruthy());
+    expect(screen.getByText(/把引用别人的部分遮住/)).toBeTruthy();
+    expect(screen.getByText('给出你的结论')).toBeTruthy();
+  });
+
+  it('权利通道渲染', async () => {
+    renderAt('/rights?submission=m1');
+    await waitFor(() => expect(screen.getByText('提交权利投诉')).toBeTruthy());
+    expect(screen.getByText(/先下架，再沟通/)).toBeTruthy();
+  });
+
+  it('提交须知与免责声明可达', async () => {
+    const guide = renderAt('/guide');
+    await waitFor(() => expect(guide.getByRole('heading', { name: '提交须知' })).toBeTruthy());
+    cleanup();
+    const disc = renderAt('/disclaimer');
+    await waitFor(() => expect(disc.getByRole('heading', { name: '免责声明' })).toBeTruthy());
+  });
+
+  it('后台总览与各子页渲染', async () => {
+    const paths = [
+      '/admin',
+      '/admin/arbitrations',
+      '/admin/submissions',
+      '/admin/rights',
+      '/admin/whitelist',
+      '/admin/users',
+      '/admin/audit',
+    ];
+    for (const p of paths) {
+      const view = renderAt(p);
+      await waitFor(() => expect(view.container.textContent ?? '').toContain('管理后台'));
+      cleanup();
+    }
+  });
+
+  it('未知路径显示 404 页', async () => {
+    renderAt('/nope');
+    await waitFor(() => expect(screen.getByText('页面不存在')).toBeTruthy());
+  });
+});

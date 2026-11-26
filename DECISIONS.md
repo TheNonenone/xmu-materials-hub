@@ -1,0 +1,39 @@
+# DECISIONS.md
+
+> 记录 `AGENTS.md` §4 授权的自主决定，以及本项目文档口径的实质性修改。
+> 一行一个，格式：`- 2026-XX-XX 选了 X 而不是 Y，因为 Z`。
+> 对 §1 的 INV 做实质修改仍必须事先问人（本文件只留档，不代替确认）。
+
+## 2026-11
+
+- 2026-11-26 内容分类收紧为 `lecture_notes` / `textbook_notes` / `exam_notes` / `teacher_slides` 四类，删掉 DDL 里的 `code` / `other`，因为 INV-11 的"只收笔记"是整个合规叙事的支点；原创代码与实验报告以后要收，再单独立类。
+- 2026-11-26 仓库名改用 `xmu-materials`、不再拼学号，因为公开 GitHub 仓库名等于把学号贴在网上（INV-12）。
+- 2026-11-26 死链巡检改调 `releases/tags/{tag}` API 并比对 `asset.digest`，不再 HEAD `releases/tag/{tag}` HTML 页，因为资产被删时该页面仍返回 200，且同名重传可以换掉内容。
+- 2026-11-26 `source_type` 去掉 `DEFAULT 'self_authored'`，因为 INV-5 要求来源由提交者显式选择，默认值会让这一步被静默跳过。
+- 2026-11-26 用 D1 trigger `trg_reviews_not_self` 来拦"自审"，而不是只靠应用层校验，因为 INV-10 要求库层兜底，而跨表条件 CHECK 在 SQLite 里写不了。
+- 2026-11-26 新增 INV-12（个人信息最小化，已获确认），因为原 11 条没有覆盖学号与 IP，而站点本来就要存这两项。
+- 2026-11-26 域名定为 `chuandeng.xyz`，替换原 `chuandeng.dev`（按用户指示）。
+- 2026-11-26 增加独立管理后台 `/admin`（总览 / 仲裁 / 条目 / 投诉 / 白名单 / 用户 / 审计），因为管理动作不能长期靠裸调 API，二次确认和审计展示都需要界面；M5 从 5 天调整为 8 天，总计 26 个工作日。
+- 2026-11-26 前端用 React 19 + Vite，Worker 路由手写而不引入 Hono，因为接口只有约 40 个，而 `/admin`、`/review` 的 404 语义与静态资源拦截顺序需要完全自己控制。
+- 2026-11-26 未登录访问 `/api/materials` 返回 401，只公开总数，因为 AGENTS M6 验收要求「未登录看不到具体条目」。
+- 2026-11-26 `suspended` 条目对公众完全隐藏（列表、搜索、详情 404），因为 M5 验收要求投诉后条目立即从列表消失；DESIGN §8.1「所有人可见·暂不可用」由此作废。
+- 2026-11-26 角色不足时页面与接口一律 404（而不是 403），避免暴露 `/admin`、`/review` 的存在性。
+- 2026-11-26 `/review` 与 `/admin` 一样由 Worker 在静态资源之前拦截并鉴权，非审核员打开返回 404。
+- 2026-11-26 `email_codes` 主键改为 `(email, purpose)`，因为同一邮箱的登录验证码与工单查询验证码不能互相覆盖。
+- 2026-11-26 新增 `counters` 表生成工单号 `R-2026-0001`，不用 `COUNT(*)` 取号，避免并发下重号。
+- 2026-11-26 `submissions` 增补 `needs_arbitration` / `arbitrated_at` / `arbitrated_by` / `verify_warnings` / `verify_mocked` / `verified_at`，因为 M4 要求校验结果落库、§8.2 要求区分「待仲裁」。
+- 2026-11-26 驳回后的「修改重提」用 PATCH 改同一条 submission 并删除旧审核票，不新建条目，因为 `sha256` 全局唯一索引会挡住同一文件重提。
+- 2026-11-26 提交限流 3 条/天/用户按「创建请求」计数，失败的请求也计入，宁可保守。
+- 2026-11-26 撤销教师授权、投诉下架、仲裁等写操作用 D1 `batch()` 与审计日志同事务，因为 INV-9 要求动作可追溯。
+- 2026-11-26 只在 `wrangler dev` + localhost + 显式 `DEV_*` 开关下启用验证码回显、GitHub 校验模拟与本地提权接口；`ENVIRONMENT=production` 时 Worker 直接报错拒绝服务。
+- 2026-11-26 开发模式下跳过按 IP 的限流（保留按邮箱的），因为 E2E 会从同一个 localhost 大量登录。
+- 2026-11-26 Turnstile site key 通过公开的 `/api/config` 下发，secret 只留在 Worker。
+- 2026-11-26 提交向导第 3 步用文字步骤代替 DESIGN 里的「3 格截图」，因为还没有截图素材。
+- 2026-11-26 举报系统与死链巡检逻辑按 DESIGN §15 推迟：保留 `reports` / `link_checks` 表与 Cron binding，不写逻辑、不建页面。
+- 2026-11-26 黑名单只实现提交时检查（`blocklist` 表 + SQL 录入），不做后台管理页，避免在 M5 范围外扩功能。
+- 2026-11-26 课程代码按任意字符串处理；归一化后长度小于 2 时回退为 `course`，避免「高数A」变成没有辨识度的 `a`。
+- 2026-11-26 时间戳统一用秒（INTEGER）存 D1，前端展示时再乘 1000。
+- 2026-11-26 第一个管理员用 `scripts/grant-role.mjs` 直接改 D1 并写审计，因为站内没有自助申请入口。
+- 2026-11-26 `.npmrc` 指向 `registry.npmmirror.com`，因为官方源下载 workerd 二进制在本机会断流。
+- 2026-11-26 种子导入脚本强制每条数据带 `source_note` 并写 `seed_import` 审计，满足 M7「来源可追溯」。
+

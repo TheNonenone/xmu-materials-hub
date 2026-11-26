@@ -1,0 +1,126 @@
+import type { MaterialType, SourceType, SubmissionStatus } from '../../shared/types';
+
+export interface UserRow {
+  id: string;
+  edu_email: string;
+  student_id: string;
+  github_login: string | null;
+  enroll_year: number | null;
+  college_code: string | null;
+  role: 'student' | 'reviewer' | 'admin';
+  status: 'active' | 'suspended';
+  created_at: number;
+  last_login_at: number | null;
+}
+
+export interface CourseRow {
+  code: string;
+  name: string;
+  college: string | null;
+  aliases: string | null;
+  created_at: number;
+}
+
+export interface SubmissionRow {
+  id: string;
+  submitter_id: string;
+  status: SubmissionStatus;
+  repo_owner: string;
+  repo_name: string;
+  tag: string;
+  asset_id: number | null;
+  asset_name: string;
+  asset_size: number;
+  sha256: string;
+  download_url: string;
+  title: string;
+  description: string | null;
+  course_code: string;
+  course_name: string | null;
+  teacher: string | null;
+  term: string;
+  material_type: MaterialType;
+  quoted_sources: string | null;
+  tags: string | null;
+  source_type: SourceType;
+  evidence_url: string | null;
+  license_declared: number;
+  declared_at: number;
+  declared_ip: string;
+  claim_token: string | null;
+  claimed_at: number | null;
+  review_deadline: number | null;
+  needs_arbitration: number;
+  arbitrated_at: number | null;
+  arbitrated_by: string | null;
+  verify_warnings: string | null;
+  verify_mocked: number;
+  verified_at: number | null;
+  created_at: number;
+  updated_at: number;
+  published_at: number | null;
+}
+
+export interface SubmissionJoinedRow extends SubmissionRow {
+  submitter_github: string | null;
+}
+
+export interface ReviewRow {
+  id: string;
+  submission_id: string;
+  reviewer_id: string;
+  decision: 'approve' | 'reject';
+  reason_codes: string | null;
+  notes: string | null;
+  suggested_category: string | null;
+  created_at: number;
+}
+
+export interface ReviewJoinedRow extends ReviewRow {
+  reviewer_github: string | null;
+}
+
+export interface WhitelistRow {
+  id: string;
+  course_code: string;
+  teacher_name: string;
+  evidence_url: string | null;
+  evidence_note: string | null;
+  granted_by: string | null;
+  created_at: number;
+  status: 'active' | 'revoked';
+  revoked_at: number | null;
+}
+
+export interface RightsClaimRow {
+  id: string;
+  submission_id: string;
+  claim_type: 'copyright' | 'privacy' | 'trademark' | 'other';
+  evidence_url: string | null;
+  contact_email: string;
+  statement: string;
+  status: 'open' | 'upheld' | 'rejected' | 'withdrawn';
+  created_at: number;
+  resolved_at: number | null;
+  resolved_by: string | null;
+  resolution: string | null;
+}
+
+export interface AuditRow {
+  id: number;
+  actor_id: string | null;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  payload: string | null;
+  created_at: number;
+}
+
+export interface EmailCodeRow {
+  email: string;
+  purpose: string;
+  code_hash: string;
+  expires_at: number;
+  attempts: number;
+  created_at: number;
+}

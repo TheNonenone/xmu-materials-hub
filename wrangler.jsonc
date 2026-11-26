@@ -1,0 +1,47 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "chuandeng",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // Worker 先跑，才能在静态资源之前拦 /api/*、/admin/*、/review/*
+    "run_worker_first": true
+  },
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    // 部署到 chuandeng.xyz 后改成 https://chuandeng.xyz
+    "APP_ORIGIN": "http://127.0.0.1:8787",
+    // 本地是 development；部署时改成 production（DEV_* 开关会被硬性拒绝）
+    "ENVIRONMENT": "development",
+    "RESEND_FROM": "传灯 <no-reply@chuandeng.xyz>"
+    // TURNSTILE_SITE_KEY 是公开值，启用 Turnstile 后加到 vars 里
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "chuandeng-db",
+      // 部署前用 `wrangler d1 create chuandeng-db` 生成真实 id 替换这里
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "KV",
+      // 部署前用 `wrangler kv namespace create KV` 生成真实 id 替换这里
+      "id": "00000000000000000000000000000001"
+    }
+  ],
+  "triggers": {
+    // M1 只保留 binding：死链巡检按 DESIGN §15 推迟，暂不写逻辑
+    "crons": ["0 3 * * *"]
+  }
+  // 绑定自定义域名（*.workers.dev 国内不可访问）时取消注释：
+  // "routes": [{ "pattern": "chuandeng.xyz", "custom_domain": true }]
+}

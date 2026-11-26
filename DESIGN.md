@@ -1,0 +1,1131 @@
+# 厦大学生资料索引站 · 设计文档
+
+| 项目 | 内容 |
+|---|---|
+| 方案 | C — 向导式网页 + GitHub Release 托管 + 双人审核 |
+| 版本 | v0.4（增加管理后台 `/admin`，域名定为 `chuandeng.xyz`） |
+| 状态 | 设计确定，待开发 |
+| 最后更新 | 2026-11-26 |
+
+---
+
+## 1. 项目定位
+
+### 1.1 一句话
+
+面向厦门大学学生的**学习资料索引站**：站点本身不存储任何资料，只负责"把资料规范化地登记到 GitHub Release，并让人找得到、下得动"。
+
+### 1.2 做什么
+
+- 用 `@stu.xmu.edu.cn` 邮箱为主要准入凭证，建立校内身份
+- 提供"提交向导"，把 GitHub Release 的认知门槛降到学生能接受的程度
+- 对每份资料做**服务端校验**（存在性、大小、哈希、命名合规）
+- 双人盲审后分类发布
+- 以**课程**为核心组织检索
+
+### 1.3 不做什么（明确边界）
+
+| 不做 | 原因 |
+|---|---|
+| 不存储、不中转任何资料文件 | 免责定位 + 零带宽成本；文件始终由上传者托管在 GitHub |
+| 不做在线预览 | Release 资产无 CORS，浏览器无法读取 |
+| 不做全文检索 | 文件不在手上，抽不出文本；只检索元数据 |
+| 不代理下载 | 会把自己从"索引者"变成"传播者"，且触发 Cloudflare 大文件分发限制 |
+| 不做 OAuth 上传 | 浏览器无法直传 Release 资产（`uploads.github.com` 无 CORS），且 token 暴露风险高 |
+| **不收录任何正在被售卖的资料** | 见 §13.1。这是项目存活的第一红线：断人财路比侵权更容易招来催告函 |
+
+### 1.4 设计原则
+
+1. **文件永不经过我们的基础设施。** 任何需要搬字节的方案都否决。
+2. **网页负责认知和校验，不负责传输。**
+3. **确定性优先于自动化。** 宁可多点一次，不要换来一个不可解释的失败。
+4. **所有审核必须可追溯。** 谁在什么时候、依据什么，改了哪条记录。
+
+---
+
+## 2. 关键设计决策（ADR）
+
+| # | 决策 | 被否决的替代方案 | 理由 |
+|---|---|---|---|
+| D1 | 资料全部存于上传者自己的 GitHub Release | ① 存到我方账号 ② 存 R2 ③ 上传者仓库 raw 文件 | ① 我方成为存储与传播主体，失去避风港，押上个人 GitHub 账号；② 改变"不存储"定位；③ LFS 配额会整月锁死上传者全部文件 |
+| D2 | 网页不传文件，用预填链接把上传动作交给 GitHub | ① 浏览器直传 ② Worker 中转 | ① `uploads.github.com` 不返回 CORS 头，技术上不可能；② 受 Workers 100MB 请求体上限约束，且文件流经我方 |
+| D3 | 每个上传者一个仓库，每份资料一个 Release | ① 每份资料一个仓库 ② 全站一个仓库 | ① 批量建库触发 GitHub spam 风控，且用户累；② 单点全灭 |
+| D4 | 浏览器不直接访问 `api.github.com`，统一走 Worker | 前端直连 | 匿名限额 60 次/小时/IP，校园网 NAT 下会被瞬间打光 |
+| D5 | Worker 持有 GitHub **只读** token | 用户 OAuth token / 无 token | 只读公开仓库，泄露危害约等于零；用户无需授权任何东西 |
+| D6 | 课程代码 + 别名表，不硬编码学号/课程格式 | 强校验课程代码 | 课程代码体系可能变动，硬编码会在学期切换时崩溃 |
+| D7 | 双人盲审 + 管理员仲裁 | 单人审核 / 顺序审核 | 合规上更稳；顺序审核会产生从众 |
+| D8 | 每周/每日 Cron 巡检链接 | 用户反馈驱动 | 反馈覆盖率低，死链会长期挂着 |
+
+---
+
+## 3. 角色与权限
+
+| 角色 | 获得方式 | 权限 |
+|---|---|---|
+| 游客 | — | 浏览已发布资料、搜索 |
+| 学生（student） | `@stu.xmu.edu.cn` 邮箱验证 | 浏览 + 提交 + 编辑自己未发布的草稿（举报系统后置，见 §15） |
+| 审核员（reviewer） | 管理员授予 | 学生全部 + 审核队列 + 发布/驳回 + 改分类 |
+| 管理员（admin） | 手动指定 | 全部 + 仲裁 + 用户管理 + 强制下架 |
+
+**硬约束（数据库层，不是前端判断）**
+
+- `submitter_id != reviewer_id`：提交者不可审自己的条目（跨表条件 CHECK 写不了，用 D1 trigger `trg_reviews_not_self` 强制，见 §7.2）
+- 同一审核员对同一条目只能投一次：`UNIQUE(submission_id, reviewer_id)`
+- 盲审：第一份结论提交前，接口不返回其他审核员的结论
+
+---
+
+## 4. 核心流程
+
+### 4.1 浏览者
+
+```
+登录（邮箱验证码）→ 首页/搜索 → 资料详情 → 跳转 GitHub Release 下载
+```
+
+登录是硬门槛：未登录只能看到"共有 N 份资料"，看不到具体内容。
+
+### 4.2 提交者（核心流程）
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│ ① 选择文件（本地，不上传）                                     │
+│    · 读取 size / 扩展名 / SHA-256（流式增量哈希）               │
+│    · 校验：≤ 2GiB；扩展名在白名单内                            │
+└───────────────────────────┬─────────────────────────────────┘
+                            ↓
+┌─────────────────────────────────────────────────────────────┐
+│ ② 填写元数据                                                  │
+│    · 课程（代码 + 名称，可搜索选择）                            │
+│    · 学期、类型、标题、标签、简介                               │
+│    · 勾选授权声明（必选）                                      │
+│    · 实时生成规范化的 repo / tag / 资产名                      │
+└───────────────────────────┬─────────────────────────────────┘
+                            ↓
+┌─────────────────────────────────────────────────────────────┐
+│ ③ 跳转 GitHub（全部为预填链接）                                │
+│    · 无仓库 → github.com/new?name=xxx&description=xxx        │
+│    · 有仓库 → github.com/{o}/{r}/releases/new?tag=xxx&title=x │
+│    · 学生在 GitHub 页面创建并拖入同一个文件                     │
+└───────────────────────────┬─────────────────────────────────┘
+                            ↓
+┌─────────────────────────────────────────────────────────────┐
+│ ④ 回来校验                                                    │
+│    · 粘贴 Release 链接，或直接填 repo + tag                    │
+│    · 服务端调 GitHub API 逐项比对                              │
+│    · 全部通过 → 写入 submissions（status = pending）            │
+└─────────────────────────────────────────────────────────────┘
+```
+
+> 资产名无法通过 URL 预填：GitHub 直接采用本地文件名。所以第 ③ 步必须让用户**先把本地文件重命名为规范资产名**再拖进去，否则校验项 3 每次都会落到"警告放行"。
+> 另外，首次提交要先问一次 GitHub 用户名——没有 `{owner}` 就拼不出 release 预填链接。
+
+**① 的要点**
+
+- 文件一个字节都不离开浏览器
+- 哈希用增量实现：`crypto.subtle.digest` 需要整块内存，500MB 会崩标签页，改用 `hash-wasm` 的 `createSHA256()` 配合 `file.stream()`
+- 哈希结果暂存在前端状态里，第 ④ 步提交给服务端比对
+
+**④ 的要点**
+
+- 这是整个方案的价值锚点。没有它，站点只是一个生成链接的表单
+- 校验规则见第 6 章
+- 失败时给出**可执行的修复提示**，而不是"校验失败"
+
+### 4.3 审核员
+
+```
+审核队列（pending，按提交时间升序）
+  → 打开条目详情（不含其他审核员结论）
+  → 看四项：可下载 / 内容匹配 / 分类正确 / 无版权问题
+  → 通过 或 驳回（必填理由）
+  → 两票通过 → published；任一驳回 → 仲裁
+```
+
+### 4.4 管理员
+
+- 仲裁一过一拒的条目
+- 强制下架（版权投诉、举报成立）
+- 授予/撤销审核员
+
+---
+
+## 5. 命名规范
+
+命名规范不是审美问题，它直接决定**链接会不会因为空格、中文、大小写而失效**。
+
+### 5.1 规则
+
+| 对象 | 规则 | 示例 |
+|---|---|---|
+| 仓库 | `xmu-materials`，小写，用户可改（每个用户在自己的账号下，同名不冲突；**学号不进仓库名**） | `xmu-materials` |
+| tag | `{课程代码}-{学期}-{类型}-v{序号}` | `math101-2024f-notes-v1` |
+| 资产名 | `{课程代码}-{学期}-{类型}-{slug}.{ext}` | `math101-2024f-notes-final-review.pdf` |
+| 学期 | `{年份}{f\|s\|u}` | `2024f`（秋）/ `2024s`（春）/ `2024u`（夏） |
+
+### 5.2 字符集
+
+- 只允许 `a-z 0-9 - .`，小写
+- 禁用：空格、大写、中文、`_`、`()`、`#`、`&`
+- 单个组件长度 ≤ 64，总资产名 ≤ 200
+
+### 5.3 校验正则
+
+```js
+const TAG_RE      = /^[a-z0-9][a-z0-9-]{0,62}-v\d+$/;
+const ASSET_RE    = /^[a-z0-9][a-z0-9.-]{0,198}\.[a-z0-9]{1,10}$/;
+const REPO_RE     = /^[a-z0-9][a-z0-9-]{0,98}$/;
+```
+
+不合规时，前端**自动改写**并在页面上显示"已为你规范化为 xxx"，而不是报错让用户自己想。
+
+### 5.4 允许的扩展名
+
+```
+pdf ppt pptx doc docx xls xlsx md txt zip 7z tar gz
+py cpp c h java js ts ipynb r m sql
+png jpg jpeg
+```
+
+黑名单直接拒绝：`exe msi dmg apk bat cmd ps1 jar sh deb rpm`
+
+---
+
+## 6. GitHub 校验逻辑
+
+### 6.1 服务端步骤
+
+```
+输入：repo_owner, repo_name, tag, 期望资产名, 期望大小, 期望 sha256
+
+1. 查缓存  KV: gh:rel:{owner}/{repo}@{tag}  TTL 300s
+   命中 → 直接用；未命中 → 走 GitHub API
+2. GET https://api.github.com/repos/{owner}/{repo}/releases/tags/{tag}
+   Header: Authorization: Bearer <READONLY_PAT>
+           Accept: application/vnd.github+json
+           X-GitHub-Api-Version: 2022-11-28
+3. 逐项比对（见下表）
+4. 结果写缓存
+```
+
+### 6.2 校验项
+
+| # | 检查 | 来源 | 不通过时 |
+|---|---|---|---|
+| 1 | Release 存在 | HTTP 200 | 拒绝。提示"tag 不存在，请检查是否点错了发布按钮" |
+| 2 | 资产数量 ≥ 1 | `assets.length` | 拒绝。提示"release 里还没有文件" |
+| 3 | 资产名匹配 | `asset.name` | **警告**，允许人工放行（改名场景） |
+| 4 | 大小精确匹配 | `asset.size` | **拒绝**。提示"文件大小与本地不一致，可能传错了文件" |
+| 5 | SHA-256 匹配 | `asset.digest`（若有）vs 本地哈希 | **拒绝** |
+| 6 | 未被收录 | `sha256` 唯一索引 | 拒绝。提示"该文件已于 {date} 被 {user} 收录" |
+| 7 | 仓库存在且有默认分支 | 仓库元数据 | 拒绝 |
+| 8 | 仓库不是 fork | `repo.fork === false` | 警告 |
+
+> `digest` 字段不保证所有场景都返回。拿不到时，第 5 项降级为"仅依赖本地哈希 + 大小比对"，并在审核页标注"哈希未由 GitHub 背书"。
+
+### 6.3 错误码
+
+| code | 含义 | 前端提示 |
+|---|---|---|
+| `RELEASE_NOT_FOUND` | tag 不存在 | 检查 tag，或确认是否点了 Publish release |
+| `NO_ASSETS` | 没有附件 | 回到 release 页上传文件 |
+| `SIZE_MISMATCH` | 大小不一致 | 可能传错文件，请重新确认 |
+| `DIGEST_MISMATCH` | 哈希不一致 | 内容与提交的不一致 |
+| `DUPLICATE` | 已收录 | 显示已有条目链接 |
+| `NAME_INVALID` | 命名不合规 | 显示建议名称 |
+| `NO_TEACHER_AUTH` | 课件未命中教师授权白名单 | 换类型，或提示"该课程尚未获授课教师授权" |
+| `UPSTREAM_ERROR` | GitHub 5xx / 限流 | 稍后重试 |
+
+### 6.4 限流与缓存
+
+- 所有 GitHub 读取走 KV 缓存，TTL 300s（校验类）/ 3600s（详情展示类）
+- Worker 侧对 `api.github.com` 做单飞合并（同一 key 并发只打一次）
+- 剩余配额监控：读 `x-ratelimit-remaining` 响应头，低于 500 时告警并按更长时间缓存
+
+---
+
+## 7. 数据模型
+
+### 7.1 关系
+
+```
+users 1──n submissions
+submissions 1──n reviews
+submissions 1──n reports
+submissions 1──n link_checks
+courses 1──n submissions (by course_code)
+```
+
+### 7.2 DDL（D1 / SQLite）
+
+```sql
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE users (
+  id            TEXT PRIMARY KEY,              -- uuid v4
+  edu_email     TEXT NOT NULL UNIQUE,          -- 归一化小写
+  student_id    TEXT NOT NULL,                 -- 邮箱前缀；仅服务端使用，绝不写入仓库名/URL/详情页
+  github_login  TEXT,                          -- 用户自己的 GitHub 用户名，用于生成 release 预填链接
+  enroll_year   INTEGER,                       -- 学号前 4 位，解析失败为 NULL
+  college_code  TEXT,                          -- 学号中段，解析失败为 NULL
+  role          TEXT NOT NULL DEFAULT 'student'
+                CHECK (role IN ('student','reviewer','admin')),
+  status        TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active','suspended')),
+  created_at    INTEGER NOT NULL,
+  last_login_at INTEGER
+);
+
+CREATE TABLE courses (
+  code       TEXT PRIMARY KEY,                 -- 'math101'（小写）
+  name       TEXT NOT NULL,
+  college    TEXT,
+  aliases    TEXT,                             -- JSON 数组，用于搜索
+  created_at INTEGER NOT NULL
+);
+
+-- 教师课件授权白名单：只有命中这里的 (课程, 教师) 才允许提交 teacher_slides
+CREATE TABLE teacher_whitelist (
+  id            TEXT PRIMARY KEY,
+  course_code   TEXT NOT NULL,
+  teacher_name  TEXT NOT NULL,
+  evidence_url  TEXT,                          -- 授权凭证链接（群聊截图/邮件/公开页面）
+  evidence_note TEXT,                          -- 口头授权的记录：谁、何时、在哪说的
+  granted_by    TEXT REFERENCES users(id),     -- 录入人（管理员）
+  created_at    INTEGER NOT NULL,
+  status        TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active','revoked')),
+  revoked_at    INTEGER,
+  UNIQUE (course_code, teacher_name)
+);
+
+CREATE INDEX idx_wl_course ON teacher_whitelist(course_code, status);
+
+CREATE TABLE submissions (
+  id            TEXT PRIMARY KEY,
+  submitter_id  TEXT NOT NULL REFERENCES users(id),
+  status        TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending','published','rejected','suspended','removed')),
+
+  -- GitHub 定位
+  repo_owner    TEXT NOT NULL,
+  repo_name     TEXT NOT NULL,
+  tag           TEXT NOT NULL,
+  asset_id      INTEGER,
+  asset_name    TEXT NOT NULL,
+  asset_size    INTEGER NOT NULL,
+  sha256        TEXT NOT NULL,
+  download_url  TEXT NOT NULL,                 -- 规范化后的 release 链接
+
+  -- 资料元数据
+  title         TEXT NOT NULL,
+  description   TEXT,
+  course_code   TEXT NOT NULL,
+  course_name   TEXT,
+  teacher       TEXT,
+  term          TEXT NOT NULL,                 -- '2024f'
+  material_type TEXT NOT NULL                  -- INV-11：只有这 4 类，不设 code / other
+                CHECK (material_type IN ('lecture_notes','textbook_notes','exam_notes','teacher_slides')),
+  quoted_sources TEXT,                         -- JSON：引用的教材名/版次 或 考试场次，用于追溯与展示
+  tags          TEXT,                          -- JSON 数组
+
+  -- 来源与合规
+  source_type   TEXT NOT NULL                  -- INV-5：无默认值，必须由提交向导显式选择
+                CHECK (source_type IN ('self_authored','public_license','teacher_authorized','third_party_permission')),
+  evidence_url  TEXT,                          -- 授权凭证的公开链接
+  license_declared INTEGER NOT NULL DEFAULT 0,
+  declared_at   INTEGER NOT NULL,              -- 承诺勾选时间
+  declared_ip   TEXT NOT NULL,                 -- 承诺勾选 IP（审计用）
+
+  -- 归属认领
+  claim_token   TEXT,
+  claimed_at    INTEGER,
+
+  -- 审核
+  review_deadline INTEGER,
+
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL,
+  published_at  INTEGER,
+
+  UNIQUE (repo_owner, repo_name, tag, asset_name)
+);
+
+CREATE UNIQUE INDEX idx_sub_sha256 ON submissions(sha256);
+CREATE INDEX idx_sub_status      ON submissions(status, created_at);
+CREATE INDEX idx_sub_course      ON submissions(course_code, status);
+CREATE INDEX idx_sub_submitter   ON submissions(submitter_id);
+CREATE INDEX idx_sub_term        ON submissions(term);
+
+CREATE TABLE reviews (
+  id           TEXT PRIMARY KEY,
+  submission_id TEXT NOT NULL REFERENCES submissions(id),
+  reviewer_id   TEXT NOT NULL REFERENCES users(id),
+  decision      TEXT NOT NULL CHECK (decision IN ('approve','reject')),
+  reason_codes  TEXT,                          -- JSON 数组
+  notes         TEXT,
+  suggested_category TEXT,
+  created_at    INTEGER NOT NULL,
+  UNIQUE (submission_id, reviewer_id)
+);
+
+CREATE INDEX idx_rev_submission ON reviews(submission_id);
+
+-- INV-10：提交者不能审自己的条目。跨表条件 CHECK 做不到，用 trigger 兜底
+CREATE TRIGGER trg_reviews_not_self
+BEFORE INSERT ON reviews
+FOR EACH ROW
+WHEN (SELECT submitter_id FROM submissions WHERE id = NEW.submission_id) = NEW.reviewer_id
+BEGIN
+  SELECT RAISE(ABORT, 'submitter cannot review own submission');
+END;
+
+CREATE TABLE reports (
+  id            TEXT PRIMARY KEY,
+  submission_id TEXT NOT NULL REFERENCES submissions(id),
+  reporter_id   TEXT NOT NULL REFERENCES users(id),
+  reason        TEXT NOT NULL
+                CHECK (reason IN ('copyright','dead_link','wrong_category','spam','other')),
+  detail        TEXT,
+  status        TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open','accepted','rejected')),
+  created_at    INTEGER NOT NULL,
+  resolved_at   INTEGER,
+  resolved_by   TEXT
+);
+
+CREATE INDEX idx_report_status ON reports(status, created_at);
+
+CREATE TABLE link_checks (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  submission_id TEXT NOT NULL REFERENCES submissions(id),
+  checked_at    INTEGER NOT NULL,
+  ok            INTEGER NOT NULL,
+  http_status   INTEGER,
+  latency_ms    INTEGER
+);
+
+CREATE INDEX idx_lc_submission ON link_checks(submission_id, checked_at DESC);
+
+CREATE TABLE audit_log (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor_id    TEXT,
+  action      TEXT NOT NULL,                   -- 'publish' | 'reject' | 'suspend' | 'grant_role' ...
+  target_type TEXT,
+  target_id   TEXT,
+  payload     TEXT,                            -- JSON
+  created_at  INTEGER NOT NULL
+);
+
+CREATE INDEX idx_audit_target ON audit_log(target_type, target_id);
+
+CREATE TABLE email_codes (
+  email      TEXT PRIMARY KEY,
+  code_hash  TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  attempts   INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE blocklist (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind       TEXT NOT NULL CHECK (kind IN ('source','account','keyword')),
+  value      TEXT NOT NULL,                    -- 域名 / 用户名 / 关键词
+  note       TEXT,
+  created_by TEXT,
+  created_at INTEGER NOT NULL,
+  UNIQUE (kind, value)
+);
+
+CREATE TABLE rights_claims (
+  id            TEXT PRIMARY KEY,              -- 工单号，如 R-2026-0001
+  submission_id TEXT NOT NULL REFERENCES submissions(id),
+  claim_type    TEXT NOT NULL
+                CHECK (claim_type IN ('copyright','privacy','trademark','other')),
+  evidence_url  TEXT,
+  contact_email TEXT NOT NULL,
+  statement     TEXT NOT NULL,
+  status        TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open','upheld','rejected','withdrawn')),
+  created_at    INTEGER NOT NULL,
+  resolved_at   INTEGER,
+  resolved_by   TEXT,
+  resolution    TEXT
+);
+
+CREATE INDEX idx_claims_status     ON rights_claims(status, created_at);
+CREATE INDEX idx_claims_submission ON rights_claims(submission_id);
+
+CREATE TABLE submitter_standing (
+  user_id         TEXT PRIMARY KEY REFERENCES users(id),
+  strikes         INTEGER NOT NULL DEFAULT 0,  -- 成立的侵权次数
+  suspended_until INTEGER,
+  banned          INTEGER NOT NULL DEFAULT 0,
+  updated_at      INTEGER NOT NULL
+);
+```
+
+### 7.3 会话
+
+会话不放 D1，放 **KV**：`sess:{sid}` → `{user_id, role, exp}`，TTL 30 天。Cookie 只存随机 `sid`，`HttpOnly; Secure; SameSite=Lax`。
+
+---
+
+## 8. 状态机
+
+### 8.1 状态
+
+| 状态 | 含义 | 可见性 |
+|---|---|---|
+| `pending` | 已提交，待审 | 提交者、审核员 |
+| `published` | 已发布 | 所有人 |
+| `rejected` | 驳回 | 提交者（可见理由） |
+| `suspended` | 已发布但被挂起（死链/投诉） | 所有人（显示"暂不可用"） |
+| `removed` | 下架，终态 | 提交者 |
+
+### 8.2 迁移
+
+| 从 | 事件 | 到 | 谁触发 |
+|---|---|---|---|
+| — | 提交 | `pending` | 学生 |
+| `pending` | 第 1 票 approve | `pending`（进度 1/2） | 审核员 |
+| `pending` | 第 2 票 approve | `published` | 系统 |
+| `pending` | 任一 reject | `pending`（待仲裁） | 审核员 |
+| `pending` | 仲裁通过 | `published` | 管理员 |
+| `pending` | 仲裁驳回 | `rejected` | 管理员 |
+| `pending` | 7 天未处理 | `pending`（提醒 / 重派） | Cron |
+| `published` | 连续 3 次巡检失败 | `suspended` | Cron |
+| `published` | 举报成立 | `removed` | 管理员 |
+| `suspended` | 巡检恢复 或 人工确认 | `published` | Cron / 管理员 |
+| `suspended` | 30 天未恢复 | `removed` | Cron |
+
+### 8.3 业务规则
+
+1. 提交者不能审自己的条目（服务端校验 + `trg_reviews_not_self` 兜底）
+2. 同一审核员只能投一票
+3. 盲审：第一份结论提交前，接口不返回其他结论
+4. 一过一拒必须仲裁，不允许"再多找一个审核员"绕过
+5. 所有状态变更写 `audit_log`
+6. 驳回必须带 `reason_codes`（至少一项）
+
+---
+
+## 9. API 设计
+
+前缀 `/api`。除 `auth/*` 与 `materials` 列表外，均需登录。
+
+### 9.1 认证
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/auth/request-code` | `{email}` → 发 6 位验证码，10 分钟有效 |
+| POST | `/api/auth/verify` | `{email, code}` → 建会话 |
+| POST | `/api/auth/logout` | 清会话 |
+| GET | `/api/me` | 当前用户 |
+
+**限流**：同邮箱 1 次/分钟、5 次/小时；同 IP 20 次/小时；错 5 次锁 30 分钟。
+
+### 9.2 浏览
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/materials?q=&course=&term=&type=&tag=&sort=&page=&size=` | 列表（仅 published） |
+| GET | `/api/materials/:id` | 详情 |
+| GET | `/api/courses?q=` | 课程联想 |
+| GET | `/api/stats` | 站点统计 |
+
+搜索策略（MVP）：
+- `course_code` 精确匹配优先
+- 否则 `title / course_name / teacher` 做 `LIKE '%kw%'`
+- tags 用 JSON 包含判断
+- 排序：`published_at DESC`（后续再加热度）
+
+### 9.3 提交
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/submissions/naming` | 入参元数据 → 返回规范化 repo/tag/assetName + 两个预填 URL |
+| POST | `/api/submissions/verify` | 入参 repo/tag/assetName/size/sha256 → 返回校验结果 |
+| POST | `/api/submissions` | 创建（内部再校验一次，防绕过）；首次提交时把 GitHub 用户名写入 `users.github_login` |
+| GET | `/api/submissions/mine` | 我的提交 |
+| PATCH | `/api/submissions/:id` | 草稿/驳回后修改（仅本人、仅非 published） |
+
+**提交限流**：3 条/天/用户；同 sha256 全局唯一。
+
+**教师课件前置校验**：`material_type = 'teacher_slides'` 时，`(course_code, teacher_name)` 必须命中 `teacher_whitelist` 中 `status = 'active'` 的记录，否则返回 `NO_TEACHER_AUTH`。前端在**选择类型阶段**就应把该卡片置灰并说明原因，不要等到提交才报错。
+
+### 9.4 审核
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/review/queue?cursor=` | 待审列表（不含他人结论） |
+| GET | `/api/review/:id` | 详情 + 我的既有结论 |
+| POST | `/api/review/:id/decision` | `{decision, reason_codes, notes, suggested_category}` |
+
+### 9.5 管理
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/admin/arbitrate/:id` | `{decision, notes}` |
+| POST | `/api/admin/submissions/:id/status` | 强制改状态 |
+| POST | `/api/admin/users/:id/role` | 授予/撤销角色 |
+| POST | `/api/admin/whitelist` | 新增教师授权 `{course_code, teacher_name, evidence_url, evidence_note}` |
+| POST | `/api/admin/whitelist/:id/revoke` | 撤销授权；**同一事务内把该 `(course_code, teacher_name)` 下的全部 `teacher_slides` 条目置为 `suspended`**（不连带同课程其他老师的课件） |
+| GET | `/api/admin/whitelist` | 白名单列表（可按课程/教师筛） |
+| GET | `/api/admin/overview` | 待办计数：待仲裁 / 待处置投诉 / 待审 |
+| GET | `/api/admin/arbitrations?cursor=` | 一过一拒待仲裁列表 |
+| GET | `/api/admin/submissions?q=&status=&cursor=` | 全部条目（含非 published） |
+| GET | `/api/admin/rights?status=&cursor=` | 投诉工单列表 |
+| POST | `/api/admin/rights/:id/resolve` | `{decision:'upheld'\|'rejected', resolution}`；成立 → `removed`，不成立 → 恢复 `published`，同事务写 `audit_log` |
+| GET | `/api/admin/users?q=&cursor=` | 用户与角色列表 |
+| GET | `/api/admin/audit?target_type=&target_id=&actor_id=&cursor=` | 审计日志 |
+
+### 9.6 举报
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/reports` | `{submission_id, reason, detail}` |
+
+### 9.7 权利人通道（免登录）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/rights` | 投诉表单页，无需登录 |
+| POST | `/api/rights` | `{submission_id, claim_type, evidence_url, contact_email, statement}` → 建工单 + **立即 suspend 目标条目** |
+| GET | `/api/rights/:ticket` | 凭工单号 + 邮箱验证码查询进度 |
+
+**关键**：`POST /api/rights` 在**写入工单的同一个事务里**把条目置为 `suspended`。不做"先核实再下架"。
+
+---
+
+## 10. 前端设计
+
+### 10.1 页面清单
+
+| 路径 | 页面 | 说明 |
+|---|---|---|
+| `/` | 首页 | 搜索框 + 课程快捷入口 + 最新收录 |
+| `/search` | 搜索结果 | 筛选：课程 / 学期 / 类型 / 标签 |
+| `/m/:id` | 资料详情 | 元数据 + 下载按钮 + 举报入口 |
+| `/submit` | 提交向导 | 四步，单页状态机 |
+| `/review` | 审核队列 | 需 reviewer 角色 |
+| `/review/:id` | 审核详情 | 四项检查清单 |
+| `/me` | 个人中心 | 我的提交、状态 |
+| `/rights` | 权利人通道 | 免登录，提交侵权投诉，生成工单号 |
+| `/admin/*` | 管理后台 | 仅 admin：仲裁、条目、投诉、白名单、用户、审计，详见 §10.4 |
+
+### 10.2 提交向导交互细节
+
+**第 1 步：选文件**
+- 拖拽区
+- 选完立即显示：文件名、大小、SHA-256（计算中 → 计算完）
+- 大文件显示进度（读文件的进度，不是上传的）
+- 超 2GiB 直接拒绝并给出拆分建议
+
+**第 2 步：填表**
+- 课程输入框带联想（本地缓存 + `/api/courses?q=`）
+- 所有字段旁显示"生成结果"预览，实时更新
+- 用户改文件名时，自动规范化并在下方提示"已规范化"
+- 授权声明用 checkbox + 弹窗说明，不能默认勾选
+
+**第 2 步的分支：选择笔记类型后，表单随类型变化**
+
+| 类型 | 额外必填字段 | 必须显示的规则提示 |
+|---|---|---|
+| `lecture_notes` 课程笔记 | 无 | 无 |
+| `textbook_notes` 教材笔记 | 书名、版次、章节 | 不得整章摘录；摘录不超过全文 10% |
+| `exam_notes` 试卷笔记 | 考试场次（课程 + 学期 + 类型）、是否官方公开 | 仅限已公开真题；不超过 5 道；不得逐字转录题干 |
+| `teacher_slides` 教师课件 | 课程、授课教师 | **仅限已获授权的教师**；未命中白名单时该类型卡片置灰不可选 |
+
+类型卡片上直接写带禁止项的定义，不要只放名词：
+
+```
+┌─────────────────────────┐
+│ 教材笔记                 │
+│ 围绕教材的理解与梳理     │
+│ ✗ 不得整章摘录           │
+└─────────────────────────┘
+```
+
+**第 3 步：跳转**
+- 首次提交先收集 GitHub 用户名（拼 release 链接需要 owner）
+- 按钮上方提示："先把本地文件重命名成下面的规范名，再拖进 GitHub"
+- 两个大按钮：
+  - 「① 创建我的资料仓库」→ 新标签页打开预填链接
+  - 「② 发布这份资料」→ 新标签页打开预填 release 链接
+- 下方一张 3 格截图说明："点这里 → 拖文件进去 → 点 Publish"
+- 页面停留不刷新，保留已填内容
+
+**第 4 步：校验**
+- 输入框：粘贴 Release 链接，或"我已完成"
+- 点"我已完成" → 自动从第 2/3 步推导 repo/tag 并校验
+- 校验中显示进度条（3–10 秒）
+- 失败时按 6.3 错误码给具体修复动作
+- 成功 → 展示"已提交审核，预计 48 小时内处理"
+
+### 10.3 技术选型（前端）
+
+- 纯静态构建（Vite + 任一轻量框架），产物由 Workers Static Assets 托管
+- 无 SSR，无客户端路由外的复杂状态管理
+- SHA-256：`hash-wasm`（流式），不用 `crypto.subtle`（内存）
+- 不和 `api.github.com` 直接通信（见 D4）
+
+### 10.4 管理后台（`/admin`）
+
+管理员不裸调 API，所有管理动作都有页面。**访问控制**：`/admin/*` 一律服务端校验 `role = 'admin'`，未授权返回 **404**（不暴露页面存在），前端隐藏按钮不作为防线。注意：静态托管不会自己判角色，`/admin/*` 与 `/review/*` 必须由 Worker 在静态资源之前拦截后再鉴权。
+
+| 路径 | 页面 | 主要动作 |
+|---|---|---|
+| `/admin` | 总览 | 待仲裁、待处置投诉、待审条目计数 + 最近审计 |
+| `/admin/arbitrations` | 仲裁队列 | 一过一拒的条目列表 |
+| `/admin/arbitrations/:id` | 仲裁详情 | 看双方结论与理由，终审通过 / 驳回 |
+| `/admin/submissions` | 条目管理 | 筛选全部状态；强制改状态、下架 |
+| `/admin/rights` | 投诉工单 | 工单 + 凭证；成立 → `removed`，不成立 → 恢复 `published` |
+| `/admin/whitelist` | 教师授权 | 新增 / 撤销授权，展示凭证与影响范围 |
+| `/admin/users` | 用户与角色 | 授予 / 撤销 reviewer、封禁账号 |
+| `/admin/audit` | 审计日志 | 按目标、操作人、动作筛选 |
+
+**交互约定**
+
+- 布局：左侧固定导航 + 顶部待办计数；列表统一"筛选 / 分页 / 空状态"
+- 危险操作（下架、封禁、撤销授权）必须二次确认，弹窗写明**影响范围**（例如"将下架 3 条课件"）
+- 每个写操作在**同一次请求**里写 `audit_log`（INV-9），页面上的"操作记录"直接读审计表
+- 不做批量删除；最多做"批量标记待处理"
+- 审核员的 `/review` 与管理员后台是两套入口：审核员看不到 `/admin`，管理员可以兼任审核
+
+---
+
+## 11. 技术栈与部署
+
+| 层 | 选型 | 说明 |
+|---|---|---|
+| 运行时 | Cloudflare Workers | API + 静态资源 |
+| 数据库 | Cloudflare D1 | 元数据、审核、日志 |
+| 会话/缓存 | Cloudflare KV | session、GitHub 响应缓存、限流计数 |
+| 定时任务 | Cron Triggers | 每日死链巡检 |
+| 人机校验 | Turnstile | 登录与提交 |
+| 邮件 | Resend（或同类） | 验证码发送，Workers 无法直发邮件 |
+| 域名 | 自定义域名 `chuandeng.xyz` | `*.workers.dev` 国内不可用 |
+
+**环境变量（Secrets）**
+
+```
+GITHUB_PAT        只读公开仓库的 fine-grained PAT
+RESEND_API_KEY
+SESSION_SECRET
+TURNSTILE_SECRET
+```
+
+**成本预估（1k 用户 / 月）**
+
+- Workers 免费额度 100k 请求/天：够
+- D1 免费 5GB / 500 万行读/天：绰绰有余
+- KV 免费 10 万读/天：缓存后够用
+- Resend 免费 3000 封/月：够
+- 域名：约 ¥70/年
+- **合计：≈ ¥70/年**
+
+---
+
+## 12. 安全
+
+| 面 | 措施 |
+|---|---|
+| 会话 | 随机 128bit sid，HttpOnly + Secure + SameSite=Lax，KV 存储，30 天 |
+| CSRF | 写操作校验 `Origin`，外加自定义头 `X-Requested-With` |
+| XSS | 全部输出转义；不渲染用户 HTML；CSP 限制 script-src |
+| 注入 | 全部走 D1 预编译语句，不拼 SQL |
+| 枚举 | 邮箱验证码接口对"邮箱是否存在"不做区分 |
+| 限流 | OTP / 提交 / 校验 / 举报分别限流（KV 计数） |
+| 权限 | 每个接口服务端判角色，不依赖前端隐藏按钮 |
+| 后台 | `/admin/*` 服务端判 `admin`，非管理员返回 404；危险操作二次确认；写操作同事务写 `audit_log` |
+| Token | Worker 的 GitHub PAT 仅公开仓库只读，最小权限 |
+| 依赖 | 锁定版本，定期更新；不在前端引入第三方脚本 |
+
+---
+
+## 13. 合规与内容政策
+
+### 13.1 来源治理（第一红线）
+
+**本站只收录"本来就应该免费存在"的资料。** 这一条优先级高于任何功能，也高于任何增长目标。
+
+判断标准只有一个：**这份资料，有没有人靠它赚钱？**
+如果有，无论它在法律上多"公开"，一律不收。
+
+#### 来源类型（提交时强制选择，无默认值）
+
+| source_type | 含义 | 需要的凭证 | 审核强度 |
+|---|---|---|---|
+| `self_authored` | 本人原创：笔记、提纲、题解、代码、实验报告 | 无 | 双人 |
+| `public_license` | 已明确公开许可（CC / 公有领域 / 开源许可证） | 许可证链接 | 双人 + 核验链接 |
+| `teacher_authorized` | 教师明确授权传播的课件 | 授权凭证链接 | 双人 + 管理员终审 |
+| `third_party_permission` | 已取得权利人书面授权 | 授权凭证链接 | 双人 + 管理员终审 |
+
+**没有 `unknown` 选项。** 说不清来源的，提交入口直接不给过。
+
+#### 三级红线
+
+**一级 · 硬禁（见到即拒，不讨论，不留缓冲）**
+
+- 任何**正在被售卖**的资料：校内付费店铺、付费题库、付费社群、付费网盘
+- 整本教材、教辅的扫描件或电子版
+- 需要付费购买的真题、网课资源
+- **从他人网站、店铺、小程序、公众号爬取或转存的内容**
+
+**二级 · 需凭证（无凭证即拒）**
+
+- 教师课件（须有授权凭证）
+- 他人整理的笔记（须有授权凭证）
+- 标称"公开真题"但说不清获取渠道的
+
+**三级 · 可收**
+
+- 本人原创的笔记、提纲、总结、题解（**原创代码、实验报告不在收录范围**，见本节「四类内容」）
+- 带 CC / 开源许可的资料
+- 公开且无争议的历年真题——**只收围绕它的解答笔记，不收试卷原件**
+
+#### 四类内容（核心分类）
+
+**本站以「笔记」为主体；原始资料只有一条例外通道——经教师授权的课件。**
+
+| 类型 | `material_type` | 定义 | 合规规则 |
+|---|---|---|---|
+| **课程笔记** | `lecture_notes` | 课堂记录、自学整理，不依赖特定教材或试卷 | 无特殊限制（纯原创） |
+| **教材笔记** | `textbook_notes` | 围绕某一本教材的理解、梳理、思维导图 | 摘录 ≤ 全文 10%；**不得整章、整节复制**；须标注书名、版次、章节 |
+| **试卷笔记** | `exam_notes` | 针对**已由学校公开**的真题，写出解答、思路与考点总结 | ≤ 5 道题；**不得逐字转录题干**；须标注考试场次 |
+| **教师课件** | `teacher_slides` | 教师制作的课件原件 | **必须命中授权白名单**（见下）；否则不可提交 |
+
+**为什么课件能开这个口子**
+
+笔记是"原创为主体、引用为辅助"，靠的是合理使用；课件没有引用空间，它靠的是**授权**——不是推定，是明示。
+
+**教师授权白名单**
+
+```
+教师明确同意（群聊里说过 / 邮件 / 当面）
+        ↓
+管理员录入 teacher_whitelist（课程 + 教师 + 凭证）
+        ↓
+该课程的 teacher_slides 才可提交，详情页显示「已获授课教师授权」
+```
+
+- 匹配键是 `(course_code, teacher_name)`，换老师即失效
+- 凭证优先用链接（截图存 gist/图床），口头授权则写清"谁、何时、在哪说的"
+- 教师撤回授权 → `status = revoked` → **该 `(课程, 教师)` 下的全部课件条目自动 `suspended`**（同课程其他老师的课件不受影响）
+- 提交时未命中白名单 → 前端直接禁用该类型，接口返回 `NO_TEACHER_AUTH`
+
+**统一审核测试（审核员只做这一件事）**
+
+> 把引用部分遮住，剩下的内容还够不够称得上一份笔记？
+
+够 → 过。不够 → 驳回，理由码 `QUOTE_EXCESSIVE`。
+
+**必须拒收的形态**
+
+- 整本教材、整章扫描件、教材 PDF
+- 完整试卷、逐题转录
+- "某教材课后题全解"（题目是主体，实为教辅 → `NOT_A_NOTE`）
+- 任何未公开的、仍在使用的试卷
+- **未经教师授权的课件**（→ `NO_TEACHER_AUTH`）
+
+**分类名称即承诺**
+
+这三个分类名会出现在界面上，用户会据此理解规则。所以每个分类在提交向导里必须显示一句**带禁止项**的定义：
+
+- ❌ "教材笔记"
+- ✅ "教材笔记：围绕教材的理解与梳理，**不得整章摘录**"
+
+只写名词，用户会默认"什么都能传"。
+
+#### 提交向导中的固定提示
+
+> 本站只收**笔记**，不收原始资料。
+> 请勿上传整本教材、完整试卷、或在用的考题——这些一律拒收。
+> 笔记中引用他人内容时，请控制在辅助说明的范围内，并标明来源。
+> **请勿上传任何正在售卖的、或从他人处爬取的内容**——这是本站被封禁的最主要原因，也会让提交者本人承担责任。
+
+### 13.2 权利响应（通知—删除）
+
+#### 核心原则：宁可错下，不可迟下
+
+下架的成本是**不对称**的：
+
+- 错下一份索引，你损失一条记录
+- 迟下一步，你可能收到一封律师函
+
+所以本站采用 **先下架、后核实**，不做"先核实再决定要不要下架"。
+
+#### 权利人通道（`/rights`）
+
+- **免登录、免注册**，任何人均可提交
+- 表单字段：被侵权条目、权利类型、权利凭证（可选链接）、联系方式、声明
+- 提交后立即生成工单号（`R-2026-0001`）并邮件回执
+- 系统**同时**把目标条目置为 `suspended`，页面显示"应权利主张暂时下架"
+- 承诺时效：**24 小时初步响应，48 小时内处置完毕**
+
+> 这个通道存在的意义是：让权利人有一个"管用且体面"的入口。
+> 没有它，对方只能升级到找律师、找辅导员、寄匿名信——而那才是真正致命的路径。
+
+#### 处置流程
+
+| 阶段 | 动作 | 时限 |
+|---|---|---|
+| T+0 | 自动下架 + 邮件通知提交者 | 即时 |
+| T+24h | 人工核验凭证，回复工单 | 24h |
+| T+48h | 成立 → `removed`；不成立 → 恢复 `published` 并说明理由 | 48h |
+| T+72h | 提交者可提交反证申诉 | 72h |
+
+#### 重复侵权处理
+
+| 次数 | 处理 |
+|---|---|
+| 第 1 次成立 | 该提交者全部条目复审 + 书面警告 |
+| 第 2 次成立 | 暂停提交权限 90 天 |
+| 第 3 次成立 | 永久封禁 |
+
+依据：GitHub 对重复侵权者的处理同样是终止账号（[DMCA 政策](https://docs.github.com/en/site-policy/content-removal-policies/dmca-takedown-policy)）。具备并公开这套制度，本身也是"避风港"原则对平台的最低要求。
+
+### 13.3 提交者承诺与担保
+
+提交时必须逐条勾选，并记录**时间戳 + IP + User-Agent**，写入 `audit_log`：
+
+> 本人确认并承诺：
+> 1. 本人对该资料拥有著作权，或已取得权利人的明确授权；
+> 2. 该资料不含任何正在售卖的内容、他人隐私或违法信息；
+> 3. 该资料**未从他人网站、店铺或小程序爬取、转存**；
+> 4. 因本人提交引发的任何权利纠纷，由本人承担全部责任，并赔偿本站因此遭受的损失。
+
+这条的作用不是法律上百分百免责，而是两件很实际的事：
+
+- **筛掉心存侥幸的人。** 很多人在勾选前会重新想一遍。
+- **出事时能证明**：本站已明确告知，且提交者作出过书面承诺。
+
+### 13.4 黑名单
+
+| 类型 | 内容 | 生效方式 |
+|---|---|---|
+| 来源黑名单 | 校内付费店铺、付费题库站、付费社群的域名/名称 | 提交与审核时命中即拒 |
+| 账号黑名单 | 反复提交违规内容的 GitHub 用户 / 站内用户 | 提交入口封禁 |
+| 关键词黑名单 | 已知的商品化资料名称、店铺名、题库品牌 | 提交时提示，审核页高亮 |
+
+黑名单存 D1（`blocklist` 表），管理员可维护，所有命中记录写 `audit_log`。
+
+### 13.5 免责声明（页面固定文案）
+
+> 本站不存储、不上传、不中转任何资料文件。所有资料均由用户自行托管于其 GitHub 仓库，本站仅提供索引与分类信息。
+>
+> 站内每份资料均要求提交者声明来源并作出权利承诺，但**本站无法独立核实每一份资料的权属**。如您认为站内内容侵犯了您的权利，请通过「权利人通道 `chuandeng.xyz/rights`」提交，无需注册。**我们会在收到通知后立即下架该条目**，并在 24 小时内响应、48 小时内处置完毕。
+>
+> 本站仅面向厦门大学在校学生，不收取任何费用，站内资料不得用于商业用途。
+
+### 13.6 数据与隐私
+
+- 仅收集：学校邮箱、学号（从邮箱前缀解析，**仅服务端**）、GitHub 用户名、提交记录
+- 学号、IP 等**不得出现在任何公开字段**：仓库名统一为 `xmu-materials`，不含学号；公开页面只展示 GitHub 用户名
+- 不收集：手机号、真实姓名、身份证、位置
+- 日志留存 180 天
+- 用户可申请注销，注销后邮箱与学号做哈希处理，保留审核记录用于追溯
+
+---
+
+## 14. 运维
+
+### 14.1 死链巡检
+
+```
+每日 03:00（Cron）
+  → 取 published 且 7 天内未检查的条目，每次最多 200 条
+  → GET https://api.github.com/repos/{owner}/{repo}/releases/tags/{tag}
+     （走 Worker 的只读 PAT + KV 缓存，与 §6 同一条通道）
+  → 校验：release 存在 / 资产还在 / asset.digest 与库内 sha256 一致
+  → 写 link_checks
+  → 连续 3 次失败 → status = suspended，通知提交者
+  → digest 不一致（内容被换）→ 立即 suspended，通知提交者与管理员
+```
+
+- 不要打下载 URL（302 到签名地址，成本高）
+- 也不要只 HEAD `releases/tag/{tag}` 这个 HTML 页：资产被删而 tag 还在时它照样 200，死链永远发现不了
+- 200 条/天对 PAT 的 5000 次/小时配额毫无压力，不必为省额度牺牲检测能力
+- 失败要区分 404（真死）与 429/5xx（限流，不计入连续失败）
+
+### 14.2 监控指标
+
+- 提交量 / 通过率 / 驳回原因分布
+- 平均审核时长（目标 < 24h）
+- 校验失败率（按错误码）
+- 死链率
+- GitHub API 剩余配额
+
+### 14.3 备份
+
+- D1 每日导出到 R2（`sqlite3 .backup` 或 `wrangler d1 export`）
+- 保留 30 天
+- **不备份任何资料文件**——本来就不在我们这
+
+### 14.4 应急响应手册（收到催告函时）
+
+收到律师函 / 催告函 / 平台投诉 / 学校询问时，**按顺序执行，不要跳步**：
+
+1. **当天：立即下架相关条目。** 不核实、不等对方举证、不先判断对错。
+2. **当天：书面回复。** 只写三件事——已下架、本站性质（不存储文件、仅索引）、愿配合处理。
+   **不要争辩，不要评价对方，不要引用任何法律条文。**
+3. **当天：通知提交者。** 要求 48 小时内说明来源并提供凭证，逾期按违规处理。
+4. **当天：保留全部证据。** 提交记录、审核记录、承诺勾选、IP 与时间戳，全部导出备份。
+5. **主动告知辅导员。** 这一步反直觉但极其重要——**主动说明和被举报后被动解释，结果完全不同。**
+6. **不在任何群聊、社交平台讨论此事。** 一句话都不要说。
+7. 若对方要求赔偿或道歉，**不要当场答应**，先咨询学校法律援助或学院意见。
+
+> 记住鹭岛书阁的教训：他们法律上未必输，但输在**被辅导员找、被院系问、被派出所叫去调解**。
+> 你真正要避免的从来不是败诉，是这些。
+
+---
+
+## 15. MVP 范围与里程碑
+
+### M1 · 骨架（3 天）
+- Worker 项目初始化，D1 建表，KV 绑定
+- 静态资源托管跑通
+- 自定义域名解析
+
+### M2 · 认证（2 天）
+- 邮箱验证码（Resend）
+- 会话、`/api/me`
+- Turnstile
+
+### M3 · 提交向导（5 天）
+- 前端四步流程
+- 命名生成器 + 规范化
+- 流式 SHA-256
+- 预填链接
+
+### M4 · 校验（3 天）
+- Worker 侧 GitHub 读取 + 缓存
+- 校验逻辑与错误码
+- 提交写入 D1
+
+### M5 · 审核、权利治理与管理后台（8 天）
+- 队列、详情、双人盲审
+- 状态机、审计日志
+- 管理员仲裁
+- **权利人通道 `/rights`（免登录 + 提交即自动下架）**
+- **来源类型选择 + 承诺勾选留痕**
+- **管理后台 `/admin/*`（总览、仲裁、条目、投诉、白名单、用户、审计；服务端判角色，见 §10.4）**
+
+### M6 · 浏览与搜索（3 天）
+- 列表、详情、筛选
+- 课程联想
+
+### M7 · 上线收尾（2 天）
+- 免责声明、提交须知
+- 基础监控
+- 种子数据（手工录入 50–100 条真实资料）
+
+**合计约 26 个工作日。**
+
+### 明确推迟
+
+- 举报系统（先靠人工渠道）
+- 死链巡检（前 3 个月条目少，手工看）
+- 认领机制
+- 评分、评论、收藏
+- 全文检索
+
+---
+
+## 16. 风险清单
+
+| 风险 | 影响 | 缓解 |
+|---|---|---|
+| 国内访问 GitHub 慢/失败 | 下载体验差 | 引导多镜像；详情页标注"国内可能较慢，建议使用多线程下载工具" |
+| 上传者删 release 或改 tag | 链接失效 | 巡检 + `suspended` 状态 + 通知提交者 |
+| 发布后资产被同名重传替换 | 用户下载到的内容与审核时不一致 | 巡检比对 `asset.digest`；不一致立即下架并通知 |
+| 提交者误删整个仓库 | 名下全部条目失效 | 按用户维度告知影响，巡检批量标记 |
+| 审核人力不足 | 队列积压 | 风险分级（低风险单人 + 抽检）作为后续优化 |
+| 版权投诉 | 条目下架、投诉人追责 | 红线明确 + 24h 响应 + 记录留痕 |
+| Cloudflare 国内可达性 | 站点本身打不开 | 自定义域名；必要时考虑香港反代（超出本文档范围） |
+| `@stu.xmu.edu.cn` 毕业后停用 | 老用户无法登录 | 账号与身份解耦，毕业后转只读；或保留历史条目匿名展示 |
+| **收到律师函 / 催告函** | 关站、学校介入、个人承压 | §13.1 来源治理（从源头消灭动机）+ §13.2 权利响应 + §14.4 应急手册 |
+| **被匿名举报到院系** | 辅导员约谈、项目终止 | 提前向导师/辅导员报备；常备《项目合规说明》一页纸 |
+| 运营群里的不当言论被截图 | 成为谈判筹码 | 不建用户群；只建只读公告频道；所有沟通走书面 |
+
+---
+
+## 17. 待确认问题
+
+1. **课程代码体系**：厦大用的具体格式是什么？是否需要一张全量课程表？从哪拿？
+2. **学生邮箱验证码送达率**：Coremail 对第三方来信是否有限制/进垃圾箱风险？需要实测。
+3. **是否要求提交者必须拥有该仓库**（认领机制是否前移到 MVP）？
+4. **审核员从哪来**：学生会？学院？还是自己找几个同学？
+5. **是否需要校内组织背书**：影响备案、域名、以及"能不能公开宣传"。
+6. **教材类**：已定（§13.1）——教材**笔记**可收，教材整本 / 扫描件 / 教辅不收。此问题关闭。
+
+---
+
+## 附录 A · 提交须知（前端文案）
+
+> **提交前请确认**
+>
+> 1. 文件将上传到**你自己的 GitHub 账号**，本站不保存任何文件。
+> 2. 文件名请使用页面生成的规范名称，不要用中文或空格。
+> 3. 请如实选择**来源类型**——说不清来源的资料，本站无法收录。
+> 4. **绝对不要上传**：任何正在售卖的资料、从他人店铺或网站爬取的内容、整本教材扫描件、含他人个人信息的材料。
+> 5. 提交后需经两位审核员通过才会公开，通常 48 小时内完成。
+> 6. 你可以随时在 GitHub 上删除或更新这份资料，本站会在巡检时同步状态。
+> 7. 若资料权利人对收录有异议，本站将**先行下架**再沟通——如有异议请通过 `/rights` 提交。
+
+## 附录 B · 驳回理由代码
+
+| code | 文案 |
+|---|---|
+| `COPYRIGHT` | 涉嫌侵犯版权（教材/付费资料） |
+| `PRIVACY` | 含他人个人信息 |
+| `WRONG_COURSE` | 课程归属错误 |
+| `WRONG_TYPE` | 资料类型不符 |
+| `LOW_QUALITY` | 内容无法使用（空文件/乱码/损坏） |
+| `DUPLICATE` | 与已有资料重复 |
+| `NAMING` | 命名不符合规范 |
+| `UNRELATED` | 与学习资料无关 |
+| `SOURCE_UNKNOWN` | 无法说明来源 |
+| `SOLD_CONTENT` | 涉嫌收录正在售卖的资料 |
+| `QUOTE_EXCESSIVE` | 引用比例过高，主体应为原创内容 |
+| `NOT_A_NOTE` | 实为原始资料（教材/试卷/教辅）而非笔记 |
+| `NO_TEACHER_AUTH` | 课件未获授课教师授权 |
+
+## 附录 C · 项目合规说明（一页纸）
+
+> 用于被学院、辅导员、信息与网络中心询问时，**当天就能发出去**的材料。
+
+**一、项目性质**
+
+个人发起的非官方学习资料检索工具，非学校项目，不收费、不投放广告、不盈利。
+
+**二、本站不做什么**
+
+1. **不存储任何文件。** 所有资料由提交者自行托管于其 GitHub 仓库，本站仅保存标题、课程、链接等索引信息。
+2. **不复制、不转存、不爬取。** 本站无任何自动抓取功能，所有条目均由用户主动提交。
+3. **不代理下载。** 用户点击下载时直接跳转至 GitHub。
+
+**三、内容治理**
+
+1. 提交需经**两位审核员独立审核**后才公开。
+2. 提交者须书面承诺拥有权利或已获授权，承诺记录（时间、IP）留档。
+3. **硬性拒收**：任何正在售卖的资料、整本教材、从他人处爬取的内容。
+4. 提供**免登录**的权利人投诉通道，收到投诉后**立即下架**，24 小时内响应，48 小时内处置完毕。
+5. 对重复侵权者实行三级处罚直至永久封禁。
+
+**四、联系与配合**
+
+如对本项目有任何疑问或异议，可通过 `{联系邮箱}` 联系，我方将配合处理。
+如学院认为本项目不宜存在，我将立即停止运营。
+
+---
+
+## 附录 D · 运营行为守则
+
+1. **不建用户群。** 如需通知渠道，只建只读公告频道。
+2. **不在任何公开场合争论**本站该不该存在、他人资料该不该收费。
+3. 所有对外沟通走邮件，保留书面记录。
+4. 不公开点名校内任何商家或个人。
+5. 不与其他资料站比较、不评价、不引流。
+6. 遇到投诉，一律走 §14.4 流程，不在群里"解释一下"。

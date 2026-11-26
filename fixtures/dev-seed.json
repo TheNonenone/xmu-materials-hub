@@ -1,0 +1,189 @@
+{
+  "_note": "本地开发用种子数据。sha256 是为了让页面与审核流程可点通而编造的值，不是真实文件哈希；GitHub 链接指向 demo 账号，不会真的下载到东西。",
+  "users": [
+    {
+      "email": "dev.admin@stu.xmu.edu.cn",
+      "github_login": "chuandeng-admin",
+      "role": "admin"
+    },
+    {
+      "email": "dev.reviewer1@stu.xmu.edu.cn",
+      "github_login": "reviewer-one",
+      "role": "reviewer"
+    },
+    {
+      "email": "dev.reviewer2@stu.xmu.edu.cn",
+      "github_login": "reviewer-two",
+      "role": "reviewer"
+    },
+    {
+      "email": "dev.student@stu.xmu.edu.cn",
+      "github_login": "student-demo",
+      "role": "student"
+    }
+  ],
+  "courses": [
+    {
+      "code": "math101",
+      "name": "高等数学 A",
+      "college": "数学科学学院",
+      "aliases": ["高数", "高数A", "微积分"]
+    },
+    {
+      "code": "cs101",
+      "name": "程序设计基础",
+      "college": "信息学院",
+      "aliases": ["C语言", "程设"]
+    },
+    {
+      "code": "stat201",
+      "name": "概率论与数理统计",
+      "college": "经济学院",
+      "aliases": ["概率论", "概统"]
+    },
+    {
+      "code": "phys101",
+      "name": "大学物理",
+      "college": "物理科学与技术学院",
+      "aliases": ["大物"]
+    }
+  ],
+  "teacher_whitelist": [
+    {
+      "course_code": "phys101",
+      "teacher_name": "张三",
+      "evidence_note": "2026-09-15 课程群内老师同意公开课件（开发演示数据）"
+    }
+  ],
+  "submissions": [
+    {
+      "title": "高数 A 期末复习提纲（极限到级数）",
+      "description": "按章节整理的公式与典型题型，附 12 道自编例题。适合期末两周冲刺。",
+      "course_code": "math101",
+      "course_name": "高等数学 A",
+      "term": "2026f",
+      "material_type": "lecture_notes",
+      "source_type": "self_authored",
+      "tags": ["期末", "复习", "公式"],
+      "repo_owner": "chuandeng-demo",
+      "repo_name": "xmu-materials",
+      "tag": "math101-2026f-notes-v1",
+      "asset_name": "math101-2026f-notes-final-review.pdf",
+      "asset_size": 1258291,
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "submitter_email": "dev.student@stu.xmu.edu.cn",
+      "published_at": "2026-11-20T10:00:00+08:00",
+      "source_note": "开发者手写演示数据，非真实资料"
+    },
+    {
+      "title": "高数 A 期中真题思路整理（2025 秋）",
+      "description": "只收解题思路与考点，不转录题干。共 5 题。",
+      "course_code": "math101",
+      "course_name": "高等数学 A",
+      "term": "2025f",
+      "material_type": "exam_notes",
+      "source_type": "self_authored",
+      "tags": ["期中", "真题", "思路"],
+      "quoted_sources": {
+        "exam_session": "2025 秋期中（学校已公开）",
+        "official_public": true
+      },
+      "repo_owner": "chuandeng-demo",
+      "repo_name": "xmu-materials",
+      "tag": "math101-2025f-examnotes-v1",
+      "asset_name": "math101-2025f-examnotes-midterm-ideas.pdf",
+      "asset_size": 815000,
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "submitter_email": "dev.student@stu.xmu.edu.cn",
+      "published_at": "2026-11-18T15:30:00+08:00",
+      "source_note": "开发者手写演示数据，非真实资料"
+    },
+    {
+      "title": "C 语言指针与内存笔记",
+      "description": "指针与数组的区别、堆栈、常见越界坑，配调试截图说明。",
+      "course_code": "cs101",
+      "course_name": "程序设计基础",
+      "term": "2026s",
+      "material_type": "lecture_notes",
+      "source_type": "self_authored",
+      "tags": ["指针", "内存", "C语言"],
+      "repo_owner": "chuandeng-demo",
+      "repo_name": "xmu-materials",
+      "tag": "cs101-2026s-notes-v1",
+      "asset_name": "cs101-2026s-notes-pointer-memory.pdf",
+      "asset_size": 2140000,
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "submitter_email": "dev.reviewer1@stu.xmu.edu.cn",
+      "published_at": "2026-11-15T09:12:00+08:00",
+      "source_note": "开发者手写演示数据，非真实资料"
+    },
+    {
+      "title": "概率论与数理统计 第 4 版 学习笔记",
+      "description": "按教材章节梳理，摘录控制在辅助说明范围内，配 6 张思维导图。",
+      "course_code": "stat201",
+      "course_name": "概率论与数理统计",
+      "term": "2026f",
+      "material_type": "textbook_notes",
+      "source_type": "self_authored",
+      "tags": ["教材笔记", "思维导图"],
+      "quoted_sources": {
+        "book": "概率论与数理统计",
+        "edition": "第 4 版",
+        "chapter": "第 1–6 章"
+      },
+      "repo_owner": "chuandeng-demo",
+      "repo_name": "xmu-materials",
+      "tag": "stat201-2026f-tbnotes-v1",
+      "asset_name": "stat201-2026f-tbnotes-study-guide.pdf",
+      "asset_size": 3350000,
+      "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+      "submitter_email": "dev.reviewer2@stu.xmu.edu.cn",
+      "published_at": "2026-11-10T20:05:00+08:00",
+      "source_note": "开发者手写演示数据，非真实资料"
+    },
+    {
+      "title": "大学物理 力学部分课件",
+      "description": "张三老师 2026 秋季学期课件，已获老师授权公开。",
+      "course_code": "phys101",
+      "course_name": "大学物理",
+      "teacher": "张三",
+      "term": "2026f",
+      "material_type": "teacher_slides",
+      "source_type": "teacher_authorized",
+      "evidence_url": "https://example.com/authorization-demo",
+      "tags": ["课件", "力学"],
+      "repo_owner": "chuandeng-demo",
+      "repo_name": "xmu-materials",
+      "tag": "phys101-2026f-slides-v1",
+      "asset_name": "phys101-2026f-slides-mechanics.pptx",
+      "asset_size": 5242880,
+      "sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+      "submitter_email": "dev.student@stu.xmu.edu.cn",
+      "published_at": "2026-11-08T11:40:00+08:00",
+      "source_note": "开发者手写演示数据（含教师授权演示），非真实资料"
+    },
+    {
+      "title": "程序设计基础往年题考点总结",
+      "description": "2021–2024 年公开题目的考点分布与答题模板，不逐题转录。",
+      "course_code": "cs101",
+      "course_name": "程序设计基础",
+      "term": "2025f",
+      "material_type": "exam_notes",
+      "source_type": "self_authored",
+      "tags": ["期末", "考点"],
+      "quoted_sources": {
+        "exam_session": "2021–2024 秋期末（学校已公开）",
+        "official_public": true
+      },
+      "repo_owner": "chuandeng-demo",
+      "repo_name": "xmu-materials",
+      "tag": "cs101-2025f-examnotes-v1",
+      "asset_name": "cs101-2025f-examnotes-key-points.pdf",
+      "asset_size": 660000,
+      "sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+      "submitter_email": "dev.student@stu.xmu.edu.cn",
+      "published_at": "2026-11-02T16:20:00+08:00",
+      "source_note": "开发者手写演示数据，非真实资料"
+    }
+  ]
+}
