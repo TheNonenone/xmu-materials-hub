@@ -8,40 +8,40 @@
     "directory": "./web/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    // Worker 先跑，才能在静态资源之前拦 /api/*、/admin/*、/review/*
+    // Worker 先跑，才能在静态资源之前拦 /api/*、/admin/*、/review/*、/admin/quiz
     "run_worker_first": true
   },
   "observability": {
     "enabled": true
   },
+  // 暂以 workers.dev 作为 staging（国内不可达，正式上线要绑定自定义域名）
+  "workers_dev": true,
+  "preview_urls": false,
   "vars": {
-    // 部署到 chuandeng.xyz 后改成 https://chuandeng.xyz
-    "APP_ORIGIN": "http://127.0.0.1:8787",
-    // 本地是 development；部署时改成 production（DEV_* 开关会被硬性拒绝）
-    "ENVIRONMENT": "development",
+    // 绑定 chuandeng.xyz 后改成 https://chuandeng.xyz
+    "APP_ORIGIN": "https://chuandeng.1431979019.workers.dev",
+    "ENVIRONMENT": "production",
     "RESEND_FROM": "传灯 <no-reply@chuandeng.xyz>"
     // TURNSTILE_SITE_KEY 是公开值，启用 Turnstile 后加到 vars 里
   },
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "chuandeng-db",
-      // 部署前用 `wrangler d1 create chuandeng-db` 生成真实 id 替换这里
-      "database_id": "00000000-0000-0000-0000-000000000001",
+      "database_name": "chuandeng",
+      "database_id": "5108bbb9-de0c-4879-b368-9c1c288aa226",
       "migrations_dir": "migrations"
     }
   ],
   "kv_namespaces": [
     {
       "binding": "KV",
-      // 部署前用 `wrangler kv namespace create KV` 生成真实 id 替换这里
-      "id": "00000000000000000000000000000001"
+      "id": "f97cb0985cdf4d4a9d90b3bc6275bf34"
     }
   ],
   "triggers": {
     // M1 只保留 binding：死链巡检按 DESIGN §15 推迟，暂不写逻辑
     "crons": ["0 3 * * *"]
   }
-  // 绑定自定义域名（*.workers.dev 国内不可访问）时取消注释：
+  // 域名解析到本账号后取消注释（*.workers.dev 国内不可访问）：
   // "routes": [{ "pattern": "chuandeng.xyz", "custom_domain": true }]
 }

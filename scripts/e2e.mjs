@@ -472,7 +472,7 @@ async function main() {
   const ownerAudit = await call('/api/admin/audit?action=owner_veto_publish', { session: admin });
   ok((ownerAudit.data?.total ?? 0) >= 1, '一票动作写进审计日志');
 
-  // INV-10：一票权也不能用在自己的条目上
+  // 用户明确要求：站点所有者可以一票处理自己的条目（最高权限的例外）
   const selfSub = await submit(
     admin,
     {
@@ -487,9 +487,10 @@ async function main() {
   const selfVeto = await call(`/api/owner/verdict/${selfSub.createRes.data?.id}`, {
     method: 'POST',
     session: admin,
-    body: { decision: 'publish', notes: '自己审自己' },
+    body: { decision: 'publish', notes: '自己的条目，我确认后直接发布' },
   });
-  eq(selfVeto.status, 403, '所有者也不能一票通过自己的条目（INV-10）');
+  eq(selfVeto.status, 200, '所有者可以一票处理自己的条目');
+  eq(selfVeto.data?.status, 'published', '自己的条目一票通过后也立即发布');
 
   section('M5 权利投诉：提交即下架');
   const claim = await call('/api/rights', {

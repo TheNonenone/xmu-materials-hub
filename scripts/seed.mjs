@@ -180,7 +180,7 @@ const target = local ? '--local' : '--remote';
 const wranglerBin = resolve('node_modules/wrangler/bin/wrangler.js');
 execFileSync(
   process.execPath,
-  [wranglerBin, 'd1', 'execute', 'chuandeng-db', target, `--file=${out}`, '--yes'],
+  [wranglerBin, 'd1', 'execute', 'chuandeng', target, `--file=${out}`, '--yes'],
   { stdio: 'inherit' },
 );
 console.log('种子数据已写入。所有条目都带 seed_import 审计记录。');

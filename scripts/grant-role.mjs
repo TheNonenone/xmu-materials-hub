@@ -58,7 +58,7 @@ execFileSync(
     wranglerBin,
     'd1',
     'execute',
-    'chuandeng-db',
+    'chuandeng',
     remote ? '--remote' : '--local',
     `--command=${sql}`,
     '--yes',

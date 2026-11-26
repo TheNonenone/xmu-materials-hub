@@ -187,10 +187,6 @@ export async function verdict(c: ApiContext): Promise<Response> {
   const row = await findSubmissionById(c.env.DB, c.params.id ?? '');
   if (!row) fail(404, 'NOT_FOUND');
   if (row.status === 'removed') fail(400, 'BAD_REQUEST', '已下架的条目不能再用一票权翻转');
-  // INV-10：提交者不能审自己的条目。一票权是审核的替代，所以对自己同样不适用。
-  if (row.submitter_id === owner.id) {
-    fail(403, 'FORBIDDEN', '不能对自己的条目使用一票权；自己的条目请走正常审核或让其他管理员处理');
-  }
 
   const body = await readJson<{ decision?: unknown; notes?: unknown }>(c.request);
   const decision = body.decision === 'publish' ? 'publish' : body.decision === 'reject' ? 'reject' : null;

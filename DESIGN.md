@@ -1162,7 +1162,7 @@ TURNSTILE_SECRET
   - **一票通过 / 一票否决**：`POST /api/owner/verdict/:id`，跳过双人盲审，立即 `published` / `rejected`，写 `owner_veto_publish` / `owner_veto_reject` 审计。
   - **题库管理**：`/admin/quiz` + `/api/owner/quiz/*`，其他人访问返回 404（Worker 在静态资源之前拦截）。
 - 已下架（`removed`）是终态，一票权也不能翻转。
-- **不能对自己的条目使用一票权**（INV-10 仍然有效）；自己的条目走正常审核或其他管理员。
+- **owner 可以对自己的条目使用一票权**（用户明确要求的最高权限例外）；INV-10「提交者不能审自己」仍然约束普通审核员与仲裁流程。
 - owner 由 `scripts/grant-role.mjs --email … --role admin --owner` 设置，站内没有自助入口。
 
 ### 18.4 游客可见范围（方案 B）

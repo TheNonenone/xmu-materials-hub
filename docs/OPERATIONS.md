@@ -40,7 +40,7 @@ pnpm dev              # = build + wrangler dev，http://127.0.0.1:8787
 ```bash
 pnpm typecheck   # worker + web 两套 TS
 pnpm test        # 55 个单元/组件测试（命名、校验、判卷、哈希、页面渲染）
-pnpm e2e         # 113 项端到端检查（需先 pnpm dev 起着）
+pnpm e2e         # 114 项端到端检查（需先 pnpm dev 起着）
 ```
 
 `pnpm e2e` 每次用全新的 `+<runid>` 邮箱登录，不依赖种子账号，也不会撞验证码限流。
@@ -58,16 +58,30 @@ pnpm web:dev       # Vite 在 5173，/api 代理到 8787
 
 ## 2. 部署（拿到凭据后照这个顺序做）
 
-> 当前只验证了本地。以下步骤需要：Cloudflare 账号、已注册的 `chuandeng.xyz`、
-> 只读 `GITHUB_PAT`、Resend key、Turnstile secret。**没有这些之前不要对外发 `*.workers.dev` 地址**（国内打不开）。
+### 2.0 当前部署状态（2026-11-26）
 
-### 2.1 建资源
+| 项 | 状态 |
+|---|---|
+| Cloudflare 账号 | 已登录（OAuth），Account ID `6a0dab5f9f62f7641535809a71855e1c` |
+| D1 | `chuandeng`，ID `5108bbb9-de0c-4879-b368-9c1c288aa226`，0001/0002 已迁移 |
+| KV | `chuandeng-kv`，ID `f97cb0985cdf4d4a9d90b3bc6275bf34` |
+| Worker | 已部署：`https://chuandeng.1431979019.workers.dev`（**国内 DNS 污染，打不开；仅作 staging**） |
+| 站点所有者 | 你的校园邮箱已预置为 `admin` + `is_owner=1` + `probation=0` |
+| SESSION_SECRET | 已设置（随机 32 字节） |
+| 自定义域名 | ⬜ 账号里**没有任何 zone**，`chuandeng.xyz` 尚未注册/接入 Cloudflare |
+| 缺失 secrets | `RESEND_API_KEY`、`GITHUB_PAT`、`TURNSTILE_SECRET`、`TURNSTILE_SITE_KEY` |
+
+> 因此：静态页与聚合摘要可以打开，但**登录会返回 503（邮件未配置）**，也就是管理员目前进不了后台。
+> 补上 Resend key 后登录即可用；补上 PAT 后 GitHub 校验可用；补上 Turnstile 后提交/投诉可用。
+> `workers.dev` 在国内不可达，正式对外必须先有域名。
+
+### 2.1 建资源（已完成，留作重新初始化时参考）
 
 ```bash
 pnpm exec wrangler login
-pnpm exec wrangler d1 create chuandeng-db        # 把返回的 database_id 填进 wrangler.jsonc
-pnpm exec wrangler kv namespace create KV        # 同上，填 id
-pnpm exec wrangler d1 migrations apply chuandeng-db --remote
+pnpm exec wrangler d1 create chuandeng        # 已创建：5108bbb9-de0c-4879-b368-9c1c288aa226
+pnpm exec wrangler kv namespace create chuandeng-kv   # 已创建：f97cb0985cdf4d4a9d90b3bc6275bf34
+pnpm exec wrangler d1 migrations apply chuandeng --remote
 ```
 
 ### 2.2 改 `wrangler.jsonc`
@@ -92,10 +106,13 @@ pnpm exec wrangler secret put TURNSTILE_SECRET
 
 ```bash
 pnpm deploy
-# 先用自己的校园邮箱登录一次（users 表里要有记录），然后：
+# 生产上第一个管理员：可以先用下面这条把账号写进 D1（无需先登录）
 node scripts/grant-role.mjs --email you@stu.xmu.edu.cn --role admin --owner --remote
 node scripts/grant-role.mjs --email ta@stu.xmu.edu.cn  --role reviewer --remote
 ```
+
+当前账号的 owner 已通过 `wrangler d1 execute --remote` 预置，不需要再跑一次；
+以后新增管理员/审核员，等对方登录过一次（或用 SQL 先建行）后再跑脚本。
 
 `--owner` 会把 `users.is_owner` 设为 1，授予**一票通过/否决**与**题库管理**权限；
 只有你能用，其他人即使也是 admin 也打不开 `/admin/quiz`。`/admin` 只对 `role=admin` 返回 200，其他人一律 404。
@@ -150,7 +167,7 @@ node scripts/seed.mjs --local  --file fixtures/dev-seed.json --dry-run   # 只�
 ### 3.5 备份
 
 ```bash
-pnpm exec wrangler d1 export chuandeng-db --remote --output backup-$(date +%F).sql
+pnpm exec wrangler d1 export chuandeng --remote --output backup-$(date +%F).sql
 ```
 
 保留 30 天。**不备份资料文件**——本来就不在我们这（INV-1/2）。

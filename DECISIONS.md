@@ -43,8 +43,13 @@
 - 2026-11-26 答题接口只返回分数、不返回每题对错与正确答案，避免靠反复试错把题库试穿；答题记录仅供 owner 查看。
 - 2026-11-26 题库 CRUD 与答题记录只有 owner 可访问：`/api/owner/quiz/*` 与 `/admin/quiz` 对其他人一律 404（页面由 Worker 在静态资源前拦截）。
 - 2026-11-26 新增 `users.is_owner` 与一票通过/否决接口（`POST /api/owner/verdict/:id`），owner 可跳过双人盲审直接发布或驳回，动作写 `audit_log`。
-- 2026-11-26 owner 的一票权不能用于自己提交的条目，因为 INV-10 规定提交者不能审自己；自己的条目走正常审核或其他管理员。
+- 2026-11-26 owner 的一票权**可以**用于自己提交的条目（用户明确要求：最高权限者要能直接让自己的笔记通过）；INV-10「提交者不能审自己」仍然约束普通审核员与仲裁流程。
 - 2026-11-26 owner 可手动「免答放行」（`POST /api/owner/users/:id/probation`），用于答题故障或已确认身份的人，同样写审计。
 - 2026-11-26 本地开发接口 `/api/dev/role` 在授予角色时同时清掉 probation，并把 admin 视为 owner，方便 E2E 与演示（生产环境整个路由 404）。
+- 2026-11-26 部署用 wrangler OAuth（在 Edge 里点一次 Authorize），后续全部走 CLI/API，不再驱动浏览器，避免触发账号风控。
+- 2026-11-26 D1 沿用账号里已存在的 `chuandeng`（而不是文档里的 `chuandeng-db`），避免重复建库；本地库名同步改成 `chuandeng`。
+- 2026-11-26 先部署到 `chuandeng.1431979019.workers.dev` 作为 staging，并关闭 Preview URLs；`workers.dev` 在国内 DNS 污染、打不开，正式上线必须绑定自定义域名。
+- 2026-11-26 站点所有者账号在 D1 里预置（手机端邮箱 + admin + is_owner），不依赖「先登录再授权」，因为 Resend key 未到位前登录不可用。
+
 
 

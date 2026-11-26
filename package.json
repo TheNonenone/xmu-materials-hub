@@ -16,7 +16,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit && vitest run",
-    "db:migrate": "wrangler d1 migrations apply chuandeng-db --local",
+    "db:migrate": "wrangler d1 migrations apply chuandeng --local",
     "db:seed": "node scripts/seed.mjs --local --file fixtures/dev-seed.json",
     "grant:role": "node scripts/grant-role.mjs",
     "e2e": "node scripts/e2e.mjs",
