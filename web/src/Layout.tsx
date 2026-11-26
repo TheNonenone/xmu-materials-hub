@@ -46,9 +46,15 @@ export default function Layout() {
             <NavLink to="/search" className={({ isActive }) => (isActive ? 'active' : '')}>
               找资料
             </NavLink>
-            <NavLink to="/submit" className={({ isActive }) => (isActive ? 'active' : '')}>
-              分享笔记
-            </NavLink>
+            {user?.probation && user.role === 'student' && !user.is_owner ? (
+              <NavLink to="/quiz" className={({ isActive }) => (isActive ? 'active' : '')}>
+                答题转正
+              </NavLink>
+            ) : (
+              <NavLink to="/submit" className={({ isActive }) => (isActive ? 'active' : '')}>
+                分享笔记
+              </NavLink>
+            )}
             {(user?.role === 'reviewer' || user?.role === 'admin') && (
               <NavLink to="/review" className={({ isActive }) => (isActive ? 'active' : '')}>
                 审核台
@@ -68,6 +74,8 @@ export default function Layout() {
                 <Link to="/me" className="user-chip">
                   <span className="avatar">{initial.toUpperCase()}</span>
                   <span>{user.github_login ?? user.edu_email.split('@')[0]}</span>
+                  {user.is_owner ? <span className="badge badge-lamp">站点所有者</span> : null}
+                  {user.probation ? <span className="badge badge-blue">临时</span> : null}
                 </Link>
                 <button type="button" className="link-btn small" onClick={logout}>
                   退出

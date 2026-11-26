@@ -22,21 +22,25 @@ pnpm dev              # = build + wrangler dev，http://127.0.0.1:8787
 
 演示账号（种子数据，任意一个都能登录）：
 
-| 邮箱 | 角色 |
-|---|---|
-| `dev.admin@stu.xmu.edu.cn` | 管理员 |
-| `dev.reviewer1@stu.xmu.edu.cn` | 审核员 |
-| `dev.reviewer2@stu.xmu.edu.cn` | 审核员 |
-| `dev.student@stu.xmu.edu.cn` | 学生 |
+| 邮箱 | 角色 | 身份 |
+|---|---|---|
+| `dev.admin@stu.xmu.edu.cn` | 管理员 | **站点所有者**（可一票通过/否决、管题库） |
+| `dev.reviewer1@stu.xmu.edu.cn` | 审核员 | 正式 |
+| `dev.reviewer2@stu.xmu.edu.cn` | 审核员 | 正式 |
+| `dev.student@stu.xmu.edu.cn` | 学生 | 正式 |
 
 登录方式：打开 `/login` 填邮箱 → 页面直接显示验证码（开发模式）。
+登录不要求 Turnstile；Turnstile 只在提交资料与权利投诉时出现。
+
+新注册用户是**临时身份**：能浏览搜索，但要先在 `/quiz` 答对全部题目才能提交资料。
+种子账号已预设为正式身份；想体验临时身份，用任意新邮箱（如 `dev.new@stu.xmu.edu.cn`）登录一次即可。
 
 ### 验证命令
 
 ```bash
 pnpm typecheck   # worker + web 两套 TS
-pnpm test        # 47 个单元/组件测试（命名、校验、哈希、页面渲染）
-pnpm e2e         # 81 项端到端检查（需先 pnpm dev 起着）
+pnpm test        # 55 个单元/组件测试（命名、校验、判卷、哈希、页面渲染）
+pnpm e2e         # 113 项端到端检查（需先 pnpm dev 起着）
 ```
 
 `pnpm e2e` 每次用全新的 `+<runid>` 邮箱登录，不依赖种子账号，也不会撞验证码限流。
@@ -89,11 +93,12 @@ pnpm exec wrangler secret put TURNSTILE_SECRET
 ```bash
 pnpm deploy
 # 先用自己的校园邮箱登录一次（users 表里要有记录），然后：
-node scripts/grant-role.mjs --email you@stu.xmu.edu.cn --role admin --remote
+node scripts/grant-role.mjs --email you@stu.xmu.edu.cn --role admin --owner --remote
 node scripts/grant-role.mjs --email ta@stu.xmu.edu.cn  --role reviewer --remote
 ```
 
-`/admin` 只对 `role=admin` 返回 200，其他人一律 404（服务端在静态资源之前拦截）。
+`--owner` 会把 `users.is_owner` 设为 1，授予**一票通过/否决**与**题库管理**权限；
+只有你能用，其他人即使也是 admin 也打不开 `/admin/quiz`。`/admin` 只对 `role=admin` 返回 200，其他人一律 404。
 
 ### 2.5 上线前必须实测的两件事（AGENTS §5、§8）
 
@@ -113,7 +118,23 @@ node scripts/grant-role.mjs --email ta@stu.xmu.edu.cn  --role reviewer --remote
 - 撤销教师授权：`/admin/whitelist`，只会下架该「课程 + 教师」的课件，同课程其他老师不受影响。
 - 所有写操作都进 `audit_log`，`/admin/audit` 可查；这是出事时的自证材料（INV-9）。
 
-### 3.2 种子数据
+### 3.2 临时身份与答题转正
+
+- 新用户：`probation = 1`。能浏览/搜索/看详情，**不能提交资料**（提交向导会引导去答题）。
+- 题库：`/admin/quiz`（只有 owner 能打开）。新增题目：题干 + 2–6 个选项 + 勾选正确答案，可设排序与启停。
+- 判卷规则：**全部答对才转正**；答错可重试，每小时最多 5 次；只返回分数，不返回每题对错。
+- 记录：每次作答写 `quiz_attempts`，`/admin/quiz` 底部可看谁在什么时候答了多少分。
+- 手动放行：`/admin/users` 里，owner 可以给临时用户点「免答放行」（写 `owner_set_probation` 审计）。
+- 题目建议覆盖：收什么/不收什么、来源类型、教师课件授权、权利投诉流程。文案直接抄 `/guide`。
+
+### 3.3 站点所有者的一票权
+
+- 只有 `users.is_owner = 1` 的账号能看到「一票通过 / 一票否决」按钮：条目管理、仲裁详情、审核详情三处。
+- 效果：跳过双人盲审，立即 `published` 或 `rejected`；写 `owner_veto_publish` / `owner_veto_reject` 审计。
+- 限制：`removed` 是终态不可翻转；**不能对自己的条目使用一票权**（INV-10）。
+- 需要临时撤销某人权限时，用 `scripts/grant-role.mjs` 改回 `--role student`，并手工把 `is_owner` 置 0。
+
+### 3.4 种子数据
 
 ```bash
 node scripts/seed.mjs --local  --file fixtures/dev-seed.json
@@ -124,8 +145,9 @@ node scripts/seed.mjs --local  --file fixtures/dev-seed.json --dry-run   # 只�
 - 只做录入，**不做抓取**（INV-3）。
 - 每条 `submissions` 必须带 `source_note`，否则脚本拒绝执行。
 - 每条导入都会写一条 `audit_log`（`action = seed_import`）。
+- 可选的 `quiz_questions` 数组可以顺带导入题目（本地演示数据里有两道【演示题】，正式题目请用 `/admin/quiz` 维护）。
 
-### 3.3 备份
+### 3.5 备份
 
 ```bash
 pnpm exec wrangler d1 export chuandeng-db --remote --output backup-$(date +%F).sql
@@ -133,7 +155,7 @@ pnpm exec wrangler d1 export chuandeng-db --remote --output backup-$(date +%F).s
 
 保留 30 天。**不备份资料文件**——本来就不在我们这（INV-1/2）。
 
-### 3.4 死链巡检
+### 3.6 死链巡检
 
 当前状态：`wrangler.jsonc` 里保留了每日 03:00 的 Cron binding，`src/index.ts` 的 `scheduled`
 只打日志。按 DESIGN §15，前 3 个月条目少，人工看。
@@ -145,7 +167,7 @@ pnpm exec wrangler d1 export chuandeng-db --remote --output backup-$(date +%F).s
 - 区分 404（真死）与 429/5xx（限流，不计连续失败）
 - 连续 3 次失败 → `suspended`，并通知提交者
 
-### 3.5 收到律师函 / 催告函时
+### 3.7 收到律师函 / 催告函时
 
 严格按 `DESIGN.md` §14.4 执行：当天先下架、当天书面回复（只写已下架/本站性质/愿配合，不争辩）、
 当天通知提交者、保留证据、主动告知辅导员、不在任何群聊讨论。
@@ -156,15 +178,16 @@ pnpm exec wrangler d1 export chuandeng-db --remote --output backup-$(date +%F).s
 
 ```
 src/
-  index.ts          路由入口、页面鉴权、安全响应头、Cron 占位
-  api/              auth / materials / submissions / review / admin / rights / dev(仅本地)
+  index.ts          路由入口、页面鉴权（/admin、/review、/admin/quiz）、安全响应头、Cron 占位
+  api/              auth / materials / submissions / review / admin / rights / quiz / public / owner / dev(仅本地)
   auth/             邮箱验证码、会话(KV)、Turnstile、权限守卫
   db/               D1 查询与事务（batch）
   github/           只读客户端 + KV 缓存 + 单飞 + 8 项校验
   lib/              http、路由、限流、时间、crypto、dev 闸门
+  quiz.ts           判卷纯函数（全部答对才通过）
 shared/             前后端共享：类型、分类定义、命名规范
 web/                React + Vite 前端（产物由 Workers Static Assets 托管）
-migrations/         D1 SQL
+migrations/         D1 SQL（0001 初始化、0002 临时身份/owner/题库）
 scripts/            seed / grant-role / e2e
 tests/              单元测试 + 页面冒烟测试
 ```
@@ -183,7 +206,9 @@ tests/              单元测试 + 页面冒烟测试
 ## 5. 已知边界
 
 - 站内不存文件、不预览、不代理下载（INV-1/2）。所以没有全文检索。
-- 未登录只能看到资料总数，看不到条目（`/api/materials` 返回 401）。
+- 未登录只能看到「课程 + 类型 + 数量」的聚合摘要，看不到条目（`/api/materials` 返回 401）。
+- 新用户是临时身份，答对全部题目才转正；题库与答题记录只有 owner 可访问。
+- owner 的一票权是双人盲审的显式例外，且不能用于自己的条目（INV-10）。
 - 举报系统、认领、评分、评论、死链巡检逻辑按 DESIGN §15 推迟；`reports` / `link_checks` 表已建好。
 - 黑名单只做了提交时检查（`blocklist` 表），还没做管理界面；需要时用 SQL 录入。
 - KV 限流不是原子计数，高并发下可能少记一两次；硬约束在 D1 唯一索引与状态机。

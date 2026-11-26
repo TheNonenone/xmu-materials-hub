@@ -56,7 +56,7 @@ for (const u of users) {
   const studentId = u.student_id ?? u.email.split('@')[0];
   const enroll = /^\d{4}/.test(studentId) ? Number(studentId.slice(0, 4)) : null;
   lines.push(
-    `INSERT OR IGNORE INTO users (id, edu_email, student_id, github_login, enroll_year, college_code, role, status, created_at, last_login_at) VALUES (${q(id)}, ${q(u.email.toLowerCase())}, ${q(studentId)}, ${q(u.github_login ?? null)}, ${n(enroll)}, NULL, ${q(u.role ?? 'student')}, 'active', ${n(u.created_at ?? now)}, NULL);`,
+    `INSERT OR IGNORE INTO users (id, edu_email, student_id, github_login, enroll_year, college_code, role, status, is_owner, probation, created_at, last_login_at) VALUES (${q(id)}, ${q(u.email.toLowerCase())}, ${q(studentId)}, ${q(u.github_login ?? null)}, ${n(enroll)}, NULL, ${q(u.role ?? 'student')}, 'active', ${u.is_owner === true ? 1 : 0}, ${u.probation === true ? 1 : 0}, ${n(u.created_at ?? now)}, NULL);`,
   );
 }
 
@@ -87,8 +87,33 @@ for (const w of whitelist) {
   );
 }
 
-const submissions = data.submissions ?? [];
-for (const s of submissions) {
+const quizQuestions = data.quiz_questions ?? [];
+for (const item of quizQuestions) {
+  if (!item.question || typeof item.question !== 'string') {
+    errors.push('题目缺少 question');
+    continue;
+  }
+  if (!Array.isArray(item.options) || item.options.length < 2 || item.options.length > 6) {
+    errors.push(`题目选项需为 2–6 个：${item.question}`);
+    continue;
+  }
+  if (
+    typeof item.correct_index !== 'number' ||
+    !Number.isInteger(item.correct_index) ||
+    item.correct_index < 0 ||
+    item.correct_index >= item.options.length
+  ) {
+    errors.push(`题目 correct_index 越界：${item.question}`);
+    continue;
+  }
+  const id = item.id ?? uuidFrom(`quiz:${item.question}`);
+  lines.push(
+    `INSERT OR IGNORE INTO quiz_questions (id, question, options, correct_index, explanation, position, active, created_at, updated_at)
+     VALUES (${q(id)}, ${q(item.question)}, ${q(JSON.stringify(item.options))}, ${n(item.correct_index)}, ${q(item.explanation ?? null)}, ${n(item.position ?? 0)}, 1, ${n(now)}, ${n(now)});`,
+  );
+}
+
+const submissions = data.submissions ?? [];for (const s of submissions) {
   const problems = [];
   if (!s.title) problems.push('缺少 title');
   if (!s.course_code) problems.push('缺少 course_code');
@@ -142,7 +167,9 @@ if (errors.length) {
 mkdirSync('.tmp', { recursive: true });
 const out = resolve('.tmp/seed.sql');
 writeFileSync(out, lines.join('\n'), 'utf8');
-console.log(`已生成 SQL：${out}（${users.length} 用户 / ${courses.length} 课程 / ${submissions.length} 条目 / ${whitelist.length} 授权）`);
+console.log(
+  `已生成 SQL：${out}（${users.length} 用户 / ${courses.length} 课程 / ${submissions.length} 条目 / ${whitelist.length} 授权 / ${quizQuestions.length} 题目）`,
+);
 
 if (dryRun) {
   console.log('--dry-run：只生成 SQL，不写数据库。');

@@ -13,6 +13,7 @@ import EditSubmission from './pages/EditSubmission';
 import ReviewQueue from './pages/ReviewQueue';
 import ReviewDetail from './pages/ReviewDetail';
 import Rights from './pages/Rights';
+import Quiz from './pages/Quiz';
 import Admin from './pages/Admin';
 import { Disclaimer, Guide, NotFound } from './pages/Static';
 
@@ -35,6 +36,14 @@ export default function App() {
         <Route path="rights" element={<Rights />} />
         <Route path="guide" element={<Guide />} />
         <Route path="disclaimer" element={<Disclaimer />} />
+        <Route
+          path="quiz"
+          element={
+            <RequireAuth>
+              <Quiz />
+            </RequireAuth>
+          }
+        />
         <Route
           path="submit"
           element={

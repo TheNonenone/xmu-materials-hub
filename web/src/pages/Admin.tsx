@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { Link, NavLink, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
+import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { Card, Empty, ErrorBox, Field, Loading, formatBytes, formatDate } from '../ui';
 import { MATERIAL_TYPES, sourceTypeMeta } from '../../../shared/types';
 import { termLabel } from '../../../shared/naming';
-import { ACTION_LABELS, Modal, adminNav } from './AdminParts';
+import { ACTION_LABELS, Modal, OwnerVerdict, adminNav } from './AdminParts';
 import { AuditPage, RightsPage, SubmissionsPage, UsersPage, WhitelistPage } from './AdminManage';
+import AdminQuiz from './AdminQuiz';
 
 interface Overview {
   stats: {
@@ -16,6 +18,7 @@ interface Overview {
     published: number;
     suspended: number;
     users: number;
+    probation: number;
     whitelistActive: number;
   };
   recent_audit: AuditItem[];
@@ -87,14 +90,16 @@ interface ArbitrationDetail {
 }
 
 export default function Admin() {
+  const { user } = useAuth();
   const overview = useAsync<Overview>(() => api.get<Overview>('/api/admin/overview'), []);
   const stats = overview.data?.stats;
+  const nav = adminNav.filter((item) => !item.ownerOnly || user?.is_owner);
 
   return (
     <div className="admin-shell">
       <aside className="admin-side">
         <div className="label">管理后台</div>
-        {adminNav.map((item) => (
+        {nav.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
@@ -117,6 +122,7 @@ export default function Admin() {
           <Route path="rights" element={<RightsPage />} />
           <Route path="whitelist" element={<WhitelistPage />} />
           <Route path="users" element={<UsersPage />} />
+          <Route path="quiz" element={<AdminQuiz />} />
           <Route path="audit" element={<AuditPage />} />
           <Route path="*" element={<Empty title="页面不存在" hint="后台没有这个页面。" />} />
         </Routes>
@@ -127,6 +133,7 @@ export default function Admin() {
 
 function OverviewPage({ data, loading, error }: { data: Overview | null; loading: boolean; error: unknown }) {
   useDocumentTitle('后台总览');
+  const { user } = useAuth();
   if (loading) return <Loading />;
   if (error) return <ErrorBox error={error} />;
   if (!data) return null;
@@ -139,6 +146,12 @@ function OverviewPage({ data, loading, error }: { data: Overview | null; loading
           <p className="sub">待办、库存与最近的操作记录</p>
         </div>
       </div>
+      {user?.is_owner ? (
+        <div className="notice notice-info" style={{ marginBottom: 16 }}>
+          你是<strong>站点所有者</strong>：在「条目管理」里可以直接一票通过 / 一票否决任何条目，
+          也可以在「题库与答题」里维护转正题目。这两个入口只有你能打开。
+        </div>
+      ) : null}
       <div className="stat-grid">
         <Link className="stat-card" to="/admin/arbitrations" style={{ color: 'inherit' }}>
           <b className={s.arbitrations > 0 ? '' : ''}>{s.arbitrations}</b>
@@ -159,6 +172,10 @@ function OverviewPage({ data, loading, error }: { data: Overview | null; loading
         <div className="stat-card">
           <b>{s.suspended}</b>
           <span>已挂起</span>
+        </div>
+        <div className="stat-card">
+          <b>{s.probation}</b>
+          <span>临时身份（待转正）</span>
         </div>
         <div className="stat-card">
           <b>{s.whitelistActive}</b>
@@ -260,6 +277,7 @@ function ArbitrationsPage() {
 function ArbitrationDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { data, error, loading, reload } = useAsync<ArbitrationDetail>(
     () => api.get<ArbitrationDetail>(`/api/admin/arbitrations/${id}`),
     [id],
@@ -400,6 +418,14 @@ function ArbitrationDetailPage() {
                 终审驳回
               </button>
             </div>
+            {user?.is_owner ? (
+              <div className="notice mt-2">
+                <strong>站点所有者：</strong>也可以跳过仲裁表单直接一票处理。
+                <div className="mt-1">
+                  <OwnerVerdict submissionId={item.id} onDone={() => navigate('/admin/arbitrations')} />
+                </div>
+              </div>
+            ) : null}
           </Card>
         </div>
       </div>

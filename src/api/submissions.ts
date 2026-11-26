@@ -95,10 +95,20 @@ function checkExtension(filename: string): { ext: string } {
 
 async function assertCanSubmit(env: ApiContext['env'], userId: string): Promise<void> {
   const standing = await env.DB.prepare(
-    'SELECT strikes, suspended_until, banned FROM submitter_standing WHERE user_id = ?',
+    'SELECT u.role, u.is_owner, u.probation, s.strikes, s.suspended_until, s.banned FROM users u LEFT JOIN submitter_standing s ON s.user_id = u.id WHERE u.id = ?',
   )
     .bind(userId)
-    .first<{ strikes: number; suspended_until: number | null; banned: number }>();
+    .first<{
+      role: string;
+      is_owner: number;
+      probation: number;
+      strikes: number | null;
+      suspended_until: number | null;
+      banned: number | null;
+    }>();
+  if (standing && standing.probation === 1 && standing.role === 'student' && standing.is_owner === 0) {
+    fail(403, 'QUIZ_REQUIRED');
+  }
   if (standing?.banned === 1) fail(403, 'ACCOUNT_SUSPENDED', '账号已被封禁');
   if (standing?.suspended_until && standing.suspended_until > nowSec()) {
     const until = new Date(standing.suspended_until * 1000).toLocaleDateString('zh-CN');
@@ -120,6 +130,7 @@ async function teacherCheck(
 /** 第 2 步：生成规范名与两个预填链接 */
 export async function naming(c: ApiContext): Promise<Response> {
   const user = await requireUser(c.env, c.request);
+  await assertCanSubmit(c.env, user.id);
   const body = await readJson<Record<string, unknown>>(c.request);
   const courseCode = str(body.course_code, 'course_code', { min: 1, max: 64 });
   const term = normalizeTerm(str(body.term, 'term', { min: 2, max: 10 }));

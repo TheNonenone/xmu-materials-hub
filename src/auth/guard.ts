@@ -32,6 +32,18 @@ export async function requireAdmin(env: Env, request: Request): Promise<UserRow>
   return user;
 }
 
+/** 最高权限者：管理员 + 一票通过/否决权 + 题库管理权。角色不足一律 404。 */
+export async function requireOwner(env: Env, request: Request): Promise<UserRow> {
+  const user = await requireUser(env, request);
+  if (user.is_owner !== 1) fail(404, 'NOT_FOUND');
+  return user;
+}
+
+/** 临时身份：浏览不受限，提交资料前必须先通过入门答题 */
+export function isProbation(user: UserRow): boolean {
+  return user.probation === 1 && user.role === 'student' && user.is_owner === 0;
+}
+
 export function publicUser(user: UserRow) {
   return {
     id: user.id,
@@ -39,6 +51,8 @@ export function publicUser(user: UserRow) {
     github_login: user.github_login,
     role: user.role,
     status: user.status,
+    is_owner: user.is_owner === 1,
+    probation: user.probation === 1,
     created_at: user.created_at,
     last_login_at: user.last_login_at,
   };

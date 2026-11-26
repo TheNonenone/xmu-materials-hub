@@ -1129,3 +1129,44 @@ TURNSTILE_SECRET
 4. 不公开点名校内任何商家或个人。
 5. 不与其他资料站比较、不评价、不引流。
 6. 遇到投诉，一律走 §14.4 流程，不在群里"解释一下"。
+
+---
+
+## 18. 2026-11-26 增补（用户拍板，实现以此为准）
+
+本节记录上线前确认的三项产品规则，优先级等同 §8 状态机与 §13 来源治理。细节与理由见 `DECISIONS.md`。
+
+### 18.1 登录不再要求 Turnstile
+
+- 登录只靠「校园邮箱验证码 + 限流 + 错 5 次锁 30 分钟」证明身份。
+- Turnstile 只保留在**提交资料**与**权利投诉**两处。
+- 理由：能收到校园邮箱验证码已同时证明真人与邮箱所有权；Turnstile 在大陆校园网是否可加载仍是未实测风险，不能让它卡死登录。
+
+### 18.2 临时身份与答题转正
+
+| 项 | 规则 |
+|---|---|
+| 新用户 | `users.probation = 1`（临时身份） |
+| 临时身份权限 | 浏览、搜索、查看详情、权利通道；**不能提交资料** |
+| 转正方式 | 在 `/quiz` 答对全部启用题目（可重试，每小时 5 次） |
+| 题库 | `quiz_questions`，单选，2–6 个选项；只有 owner 能增删改 |
+| 记录 | 每次作答写 `quiz_attempts`；转正写 `audit_log.action = quiz_passed` |
+| 手动放行 | owner 可在用户页「免答放行」，写 `owner_set_probation` 审计 |
+
+接口：`GET /api/quiz`、`POST /api/quiz/submit`；管理：`/api/owner/quiz/questions*`、`/api/owner/quiz/attempts`、`/api/owner/users/:id/probation`。
+答题接口不下发 `correct_index`，判卷只在服务端。
+
+### 18.3 站点所有者与一票权
+
+- 新增 `users.is_owner`。owner 具备管理员全部权限，另外拥有：
+  - **一票通过 / 一票否决**：`POST /api/owner/verdict/:id`，跳过双人盲审，立即 `published` / `rejected`，写 `owner_veto_publish` / `owner_veto_reject` 审计。
+  - **题库管理**：`/admin/quiz` + `/api/owner/quiz/*`，其他人访问返回 404（Worker 在静态资源之前拦截）。
+- 已下架（`removed`）是终态，一票权也不能翻转。
+- **不能对自己的条目使用一票权**（INV-10 仍然有效）；自己的条目走正常审核或其他管理员。
+- owner 由 `scripts/grant-role.mjs --email … --role admin --owner` 设置，站内没有自助入口。
+
+### 18.4 游客可见范围（方案 B）
+
+- `GET /api/public/summary` 公开返回：收录总数、按课程的数量、按类型的数量。
+- 不含标题、下载链接、提交者、任何个人信息；`/api/materials` 对未登录仍是 401。
+- 首页与搜索页对游客展示该摘要 + 登录入口。

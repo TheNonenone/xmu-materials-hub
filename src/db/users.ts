@@ -26,16 +26,22 @@ export async function findUserById(db: D1Database, id: string): Promise<UserRow 
 
 export async function createUser(db: D1Database, args: CreateUserArgs): Promise<UserRow> {
   const id = crypto.randomUUID();
+  // 新注册一律是临时身份；管理员/审核员是手动授予的，不受答题限制
+  const probation = (args.role ?? 'student') === 'student' ? 1 : 0;
   await db
     .prepare(
-      `INSERT INTO users (id, edu_email, student_id, github_login, enroll_year, college_code, role, status, created_at, last_login_at)
-       VALUES (?, ?, ?, NULL, ?, NULL, ?, 'active', ?, ?)`,
+      `INSERT INTO users (id, edu_email, student_id, github_login, enroll_year, college_code, role, status, is_owner, probation, created_at, last_login_at)
+       VALUES (?, ?, ?, NULL, ?, NULL, ?, 'active', 0, ?, ?, ?)`,
     )
-    .bind(id, args.email, args.studentId, args.enrollYear, args.role ?? 'student', args.now, args.now)
+    .bind(id, args.email, args.studentId, args.enrollYear, args.role ?? 'student', probation, args.now, args.now)
     .run();
   const row = await findUserById(db, id);
   if (!row) throw new Error('user insert failed');
   return row;
+}
+
+export async function setProbation(db: D1Database, id: string, probation: boolean): Promise<void> {
+  await db.prepare('UPDATE users SET probation = ? WHERE id = ?').bind(probation ? 1 : 0, id).run();
 }
 
 export async function touchLogin(db: D1Database, id: string, now: number): Promise<void> {

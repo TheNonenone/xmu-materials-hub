@@ -130,6 +130,8 @@ export const ERROR_CODES = {
   TURNSTILE_FAILED: '人机校验未通过，请刷新页面重试。',
   ACCOUNT_SUSPENDED: '该账号已被暂停使用。',
   RIGHTS_EMAIL_MISMATCH: '工单号与邮箱不匹配。',
+  QUIZ_REQUIRED: '你目前是临时身份。先完成入门答题转正，才能提交资料。',
+  QUIZ_NOT_READY: '题库还没有配置，暂时无法答题。请联系站点管理员。',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;
@@ -168,6 +170,29 @@ export interface PublicUser {
   id: string;
   github_login: string | null;
   role: 'student' | 'reviewer' | 'admin';
+  is_owner: boolean;
+  probation: boolean;
+}
+
+/** 游客可见的聚合摘要：只有课程 / 类型 / 数量，不含标题、链接与任何个人信息 */
+export interface PublicSummary {
+  total: number;
+  courses: { code: string; name: string | null; count: number }[];
+  types: { material_type: MaterialType; count: number }[];
+  generated_at: number;
+}
+
+export interface QuizQuestionPublic {
+  id: string;
+  question: string;
+  options: string[];
+}
+
+export interface QuizResult {
+  passed: boolean;
+  score: number;
+  total: number;
+  probation: boolean;
 }
 
 export interface MaterialListItem {

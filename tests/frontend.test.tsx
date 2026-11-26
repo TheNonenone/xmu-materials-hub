@@ -11,8 +11,20 @@ const user = {
   github_login: 'chuandeng-admin',
   role: 'admin',
   status: 'active',
+  is_owner: true,
+  probation: false,
   created_at: 1760000000,
   last_login_at: 1760000000,
+};
+
+let sessionUser: typeof user | null = { ...user };
+let quizQuestions: { id: string; question: string; options: string[] }[] = [];
+
+const summary = {
+  total: 6,
+  courses: [{ code: 'math101', name: '高等数学 A', count: 3 }],
+  types: [{ material_type: 'lecture_notes', count: 4 }],
+  generated_at: 1760000000,
 };
 
 const material = {
@@ -76,7 +88,23 @@ function json(data: unknown, status = 200): Response {
 function route(url: URL): Response {
   const p = url.pathname;
   if (p === '/api/config') return json({ edu_domain: 'stu.xmu.edu.cn', turnstile_site_key: null, dev_mode: true });
-  if (p === '/api/me') return json({ user });
+  if (p === '/api/me') {
+    return sessionUser
+      ? json({ user: sessionUser })
+      : json({ error: { code: 'UNAUTHORIZED', message: '请先登录' } }, 401);
+  }
+  if (p === '/api/public/summary') return json(summary);
+  if (p === '/api/quiz') {
+    return json({
+      required: sessionUser?.probation === true,
+      can_submit: quizQuestions.length > 0,
+      questions: quizQuestions,
+      attempts: 0,
+      last_attempt: null,
+    });
+  }
+  if (p === '/api/owner/quiz/questions') return json({ items: [] });
+  if (p === '/api/owner/quiz/attempts') return json({ items: [] });
   if (p === '/api/stats') return json({ published: 6, courses: 4, generated_at: 1760000000 });
   if (p === '/api/courses') return json({ items: [] });
   if (p === '/api/materials') return json({ items: [material], total: 1, page: 1, size: 20 });
@@ -96,6 +124,8 @@ function route(url: URL): Response {
 }
 
 beforeEach(() => {
+  sessionUser = { ...user };
+  quizQuestions = [{ id: 'q1', question: '以下哪类资料本站绝对不收？', options: ['整本教材扫描件', '本人原创笔记'] }];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
@@ -164,6 +194,8 @@ describe('前端页面冒烟测试', () => {
     await waitFor(() => expect(screen.getByText('四项检查')).toBeTruthy());
     expect(screen.getByText(/把引用别人的部分遮住/)).toBeTruthy();
     expect(screen.getByText('给出你的结论')).toBeTruthy();
+    // 当前 mock 用户是站点所有者，应额外看到一票权入口
+    expect(screen.getByText('站点所有者一票权')).toBeTruthy();
   });
 
   it('权利通道渲染', async () => {
@@ -188,6 +220,7 @@ describe('前端页面冒烟测试', () => {
       '/admin/rights',
       '/admin/whitelist',
       '/admin/users',
+      '/admin/quiz',
       '/admin/audit',
     ];
     for (const p of paths) {
@@ -195,6 +228,34 @@ describe('前端页面冒烟测试', () => {
       await waitFor(() => expect(view.container.textContent ?? '').toContain('管理后台'));
       cleanup();
     }
+  });
+
+  it('游客首页展示聚合摘要（课程 + 类型 + 数量）', async () => {
+    sessionUser = null;
+    renderAt('/');
+    await waitFor(() => expect(screen.getByText(/站内已收录 6 份资料/)).toBeTruthy());
+    expect(screen.getByText(/math101/)).toBeTruthy();
+  });
+
+  it('临时身份打不开提交向导，会被引导去答题', async () => {
+    sessionUser = { ...user, role: 'student', is_owner: false, probation: true };
+    renderAt('/submit');
+    await waitFor(() => expect(screen.getByText('你目前是临时身份')).toBeTruthy());
+    expect(screen.getByText('去答题转正')).toBeTruthy();
+  });
+
+  it('临时身份可以打开入门答题并看到题目', async () => {
+    sessionUser = { ...user, role: 'student', is_owner: false, probation: true };
+    renderAt('/quiz');
+    await waitFor(() => expect(screen.getByText('入门答题')).toBeTruthy());
+    expect(screen.getByText(/以下哪类资料本站绝对不收/)).toBeTruthy();
+    expect(screen.getByText('提交答案')).toBeTruthy();
+  });
+
+  it('题库管理页只对站点所有者渲染', async () => {
+    renderAt('/admin/quiz');
+    await waitFor(() => expect(screen.getByText('新增题目')).toBeTruthy());
+    expect(screen.getByText(/只有站点所有者/)).toBeTruthy();
   });
 
   it('未知路径显示 404 页', async () => {

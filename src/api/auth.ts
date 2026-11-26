@@ -5,7 +5,6 @@ import { devAuthBypass } from '../lib/dev';
 import { generateOtp, hashOtp, constantTimeEqual } from '../lib/crypto';
 import { nowSec } from '../lib/time';
 import { normalizeEduEmail, sendOtpEmail } from '../auth/email';
-import { assertTurnstile } from '../auth/turnstile';
 import { createSession, destroySession } from '../auth/session';
 import { loadUser, publicUser, requireUser } from '../auth/guard';
 import { consume, isLocked, lock, unlock } from '../lib/rate-limit';
@@ -23,7 +22,9 @@ export async function requestCode(c: ApiContext): Promise<Response> {
   const ip = clientIp(c.request);
   const bypass = devAuthBypass(c.env, c.url);
 
-  await assertTurnstile(c.env, typeof body.turnstileToken === 'string' ? body.turnstileToken : null, ip, bypass);
+  // 登录不挂 Turnstile（用户拍板的方案 A）：
+  // 能收到校园邮箱验证码，已经同时证明了"真人"与"邮箱所有权"；
+  // Turnstile 仍然放在提交资料与权利投诉两处，挡刷量与匿名滥用。
 
   if (await isLocked(c.env, `login:${email}`)) {
     fail(429, 'DEVICE_LOCKED');

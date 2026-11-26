@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, qs } from '../api';
+import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import {
   Card,
@@ -15,7 +16,7 @@ import {
 } from '../ui';
 import { STATUSES, STATUS_LABELS, type SubmissionStatus } from '../../../shared/types';
 import { termLabel } from '../../../shared/naming';
-import { ACTION_LABELS, Modal } from './AdminParts';
+import { ACTION_LABELS, Modal, OwnerVerdict } from './AdminParts';
 
 const PAGE_SIZE = 25;
 
@@ -37,6 +38,7 @@ interface AdminSubmission {
 
 export function SubmissionsPage() {
   useDocumentTitle('条目管理');
+  const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const status = params.get('status') ?? '';
   const q = params.get('q') ?? '';
@@ -153,7 +155,7 @@ export function SubmissionsPage() {
                       <br />
                       发布 {formatDate(item.published_at)}
                     </td>
-                    <td className="right">
+                    <td className="right nowrap">
                       <button
                         className="btn btn-ghost btn-sm"
                         onClick={() => {
@@ -165,6 +167,11 @@ export function SubmissionsPage() {
                       >
                         改状态
                       </button>
+                      {user?.is_owner ? (
+                        <div className="mt-1">
+                          <OwnerVerdict submissionId={item.id} onDone={reload} />
+                        </div>
+                      ) : null}
                     </td>
                   </tr>
                 ))}
@@ -605,12 +612,15 @@ interface AdminUser {
   github_login: string | null;
   role: 'student' | 'reviewer' | 'admin';
   status: string;
+  is_owner: boolean;
+  probation: boolean;
   created_at: number;
   last_login_at: number | null;
 }
 
 export function UsersPage() {
   useDocumentTitle('用户与角色');
+  const { user: me } = useAuth();
   const [q, setQ] = useState('');
   const [qInput, setQInput] = useState('');
   const { data, error, loading, reload } = useAsync<{ items: AdminUser[]; total: number }>(
@@ -647,6 +657,19 @@ export function UsersPage() {
         reason: banReason || undefined,
       });
       setBanReason('');
+      reload();
+    } catch (err) {
+      setActionError(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function clearProbation(user: AdminUser) {
+    setBusy(user.id);
+    setActionError(null);
+    try {
+      await api.post(`/api/owner/users/${user.id}/probation`, { probation: false });
       reload();
     } catch (err) {
       setActionError(err);
@@ -695,6 +718,7 @@ export function UsersPage() {
                 <th>邮箱</th>
                 <th>GitHub</th>
                 <th>角色</th>
+                <th>身份</th>
                 <th>状态</th>
                 <th>最近登录</th>
                 <th />
@@ -707,6 +731,15 @@ export function UsersPage() {
                   <td className="tiny">{u.github_login ?? '—'}</td>
                   <td>
                     <span className="badge badge-lamp">{u.role}</span>
+                  </td>
+                  <td>
+                    {u.is_owner ? (
+                      <span className="badge badge-lamp">站点所有者</span>
+                    ) : u.probation ? (
+                      <span className="badge badge-blue">临时（待答题）</span>
+                    ) : (
+                      <span className="badge badge-green">正式</span>
+                    )}
                   </td>
                   <td>
                     <span className={`badge ${u.status === 'active' ? 'badge-green' : 'badge-red'}`}>
@@ -725,6 +758,15 @@ export function UsersPage() {
                     >
                       改角色
                     </button>{' '}
+                    {me?.is_owner && u.probation ? (
+                      <button
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => clearProbation(u)}
+                        disabled={busy === u.id}
+                      >
+                        免答放行
+                      </button>
+                    ) : null}{' '}
                     <button className="btn btn-danger btn-sm" onClick={() => toggleBan(u)} disabled={busy === u.id}>
                       {u.status === 'active' ? '封禁' : '解封'}
                     </button>

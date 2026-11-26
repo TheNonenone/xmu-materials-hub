@@ -167,10 +167,11 @@ pnpm dev                            # http://127.0.0.1:8787
 
 | 邮箱 | 角色 |
 |---|---|
-| `dev.admin@stu.xmu.edu.cn` | 管理员 |
+| `dev.admin@stu.xmu.edu.cn` | 管理员 · **站点所有者**（一票通过/否决、管题库） |
 | `dev.reviewer1@stu.xmu.edu.cn` | 审核员 |
 | `dev.student@stu.xmu.edu.cn` | 学生（可提交） |
 
+- 新注册账号是**临时身份**，要先在 `/quiz` 答对全部题目才能提交资料；种子账号已转正。
 - 本地不会真发邮件、也不访问 `api.github.com`（由 `DEV_*` 开关模拟），生产环境这三项都会被硬性关闭。
 - 验证：`pnpm typecheck`、`pnpm test`、`pnpm e2e`（后者需要 `pnpm dev` 正在运行）。
 - 部署、首个管理员、备份与应急流程见 [docs/OPERATIONS.md](docs/OPERATIONS.md)。
@@ -196,7 +197,7 @@ pnpm dev                            # http://127.0.0.1:8787
 - ✅ 内容分类（四类）与教师授权白名单机制完成
 - ✅ 权利响应与应急处理方案完成
 - ✅ 品牌与域名确定（`chuandeng.xyz`）
-- ✅ 代码开发（M1–M7，本地：47 个单元/组件测试 + 81 项端到端检查通过）
+- ✅ 代码开发（M1–M7 + 临时身份答题转正 / 站点所有者一票权，本地：55 个单元/组件测试 + 113 项端到端检查通过）
 - ⬜ 域名注册
 - ⬜ 部署（Cloudflare D1 / KV / 自定义域名）
 - ⬜ 实测 Resend → Coremail 送达、Turnstile 在大陆校园网可用性

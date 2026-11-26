@@ -1,10 +1,11 @@
 {
-  "_note": "本地开发用种子数据。sha256 是为了让页面与审核流程可点通而编造的值，不是真实文件哈希；GitHub 链接指向 demo 账号，不会真的下载到东西。",
+  "_note": "本地开发用种子数据。sha256 是为了让页面与审核流程可点通而编造的值，不是真实文件哈希；GitHub 链接指向 demo 账号，不会真的下载到东西。quiz_questions 是两道【演示题】，正式题库请用站点所有者在 /admin/quiz 里替换。",
   "users": [
     {
       "email": "dev.admin@stu.xmu.edu.cn",
       "github_login": "chuandeng-admin",
-      "role": "admin"
+      "role": "admin",
+      "is_owner": true
     },
     {
       "email": "dev.reviewer1@stu.xmu.edu.cn",
@@ -46,6 +47,30 @@
       "name": "大学物理",
       "college": "物理科学与技术学院",
       "aliases": ["大物"]
+    }
+  ],
+  "quiz_questions": [
+    {
+      "question": "【演示题】以下哪一类资料本站绝对不收？",
+      "options": [
+        "本人原创的课程笔记",
+        "整本教材扫描件",
+        "对已公开真题的解题思路整理"
+      ],
+      "correct_index": 1,
+      "explanation": "整本教材、扫描件、教辅一律不收，见提交须知「不收什么」。",
+      "position": 0
+    },
+    {
+      "question": "【演示题】教师课件要在本站公开，必须满足什么条件？",
+      "options": [
+        "课程群里发过就算",
+        "老师口头说过一次就算",
+        "命中「课程 + 教师」授权白名单，且老师可随时撤回"
+      ],
+      "correct_index": 2,
+      "explanation": "课件没有引用空间，只能靠明示授权，不能靠推定。",
+      "position": 1
     }
   ],
   "teacher_whitelist": [

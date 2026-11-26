@@ -349,6 +349,8 @@ export async function users(c: ApiContext): Promise<Response> {
       github_login: u.github_login,
       role: u.role,
       status: u.status,
+      is_owner: u.is_owner === 1,
+      probation: u.probation === 1,
       created_at: u.created_at,
       last_login_at: u.last_login_at,
     })),

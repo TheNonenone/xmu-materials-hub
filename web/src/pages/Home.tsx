@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { Card, Empty, Loading, formatBytes, formatDate } from '../ui';
+import { PublicSummaryPanel } from '../PublicSummary';
 import { MATERIAL_TYPES, type MaterialListItem, type Paginated } from '../../../shared/types';
 import { termLabel } from '../../../shared/naming';
 
@@ -75,15 +76,7 @@ export default function Home() {
       </div>
 
       {!user ? (
-        <Card className="center" style={{ padding: '34px 22px' }}>
-          <p className="muted">站内共有 {stats.data?.published ?? 0} 份资料。登录后即可搜索、查看与跳转下载。</p>
-          <div className="mt-2">
-            <Link className="btn btn-primary" to="/login?next=%2F">
-              用校园邮箱登录
-            </Link>
-          </div>
-          <p className="tiny muted mt-2">没有账号？不需要注册，验证一次邮箱即可。</p>
-        </Card>
+        <PublicSummaryPanel />
       ) : latest.loading ? (
         <Loading />
       ) : latest.data && latest.data.items.length > 0 ? (

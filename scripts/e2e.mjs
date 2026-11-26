@@ -196,6 +196,19 @@ async function main() {
   const student = await login(studentEmail);
   const observer = await login(observerEmail);
   const qa = await login(qaEmail);
+  // 新用户默认是临时身份；本地开发接口同时解除 probation，让后续提交流程可测
+  for (const [sess, email] of [
+    [student, studentEmail],
+    [observer, observerEmail],
+    [qa, qaEmail],
+  ]) {
+    const granted = await call('/api/dev/role', {
+      method: 'POST',
+      session: sess,
+      body: { email, role: 'student' },
+    });
+    eq(granted.status, 200, `本地开发：${email} 解除临时身份`);
+  }
 
   const guestMat = await call('/api/materials');
   eq(guestMat.status, 401, '未登录看不到条目（401）');
@@ -233,7 +246,81 @@ async function main() {
   }
   eq(lastWrong.status, 429, '连续 5 次错误验证码后锁定 30 分钟');
 
+  section('新身份组：临时身份 + 答题转正');
+  const quizEmail = `dev.quiz+${RUN}@stu.xmu.edu.cn`;
+  const quizUser = await login(quizEmail);
+  const meProbation = await call('/api/me', { session: quizUser });
+  eq(meProbation.data?.user?.probation, true, '新注册用户默认是临时身份');
+  const blockedSubmit = await call('/api/submissions/naming', {
+    method: 'POST',
+    session: quizUser,
+    body: {
+      course_code: 'math101',
+      term: '2024f',
+      material_type: 'lecture_notes',
+      title: '临时身份测试',
+      extension: 'pdf',
+    },
+  });
+  eq(blockedSubmit.status, 403, '临时身份不能提交资料');
+  eq(blockedSubmit.data?.error?.code, 'QUIZ_REQUIRED', '返回 QUIZ_REQUIRED');
+
+  for (let i = 0; i < 2; i += 1) {
+    const created = await call('/api/owner/quiz/questions', {
+      method: 'POST',
+      session: admin,
+      body: {
+        question: `E2E 规则题 ${RUN}-${i}：以下哪一项符合本站收录范围？`,
+        options: ['本人原创的课程笔记', '整本教材扫描件', '正在售卖的付费题库'],
+        correct_index: 0,
+        position: 100 + i,
+      },
+    });
+    eq(created.status, 201, `站点所有者可以录入题目 ${i + 1}`);
+  }
+  const ownerQuestions = await call('/api/owner/quiz/questions', { session: admin });
+  const correctById = new Map((ownerQuestions.data?.items ?? []).map((q) => [q.id, q.correct_index]));
+  const quizSheet = await call('/api/quiz', { session: quizUser });
+  ok((quizSheet.data?.questions ?? []).length >= 2, '临时身份能取到题目');
+  ok(!JSON.stringify(quizSheet.data).includes('correct_index'), '答题接口不下发正确答案');
+  const wrongAnswers = (quizSheet.data?.questions ?? []).map(
+    (q) => ((correctById.get(q.id) ?? 0) + 1) % q.options.length,
+  );
+  const wrongTry = await call('/api/quiz/submit', {
+    method: 'POST',
+    session: quizUser,
+    body: { answers: wrongAnswers },
+  });
+  eq(wrongTry.data?.passed, false, '答错不通过');
+  const rightAnswers = (quizSheet.data?.questions ?? []).map((q) => correctById.get(q.id) ?? 0);
+  const rightTry = await call('/api/quiz/submit', {
+    method: 'POST',
+    session: quizUser,
+    body: { answers: rightAnswers },
+  });
+  eq(rightTry.data?.passed, true, '全部答对后通过');
+  const mePromoted = await call('/api/me', { session: quizUser });
+  eq(mePromoted.data?.user?.probation, false, '答题通过后转为正式身份');
+  const attemptsList = await call('/api/owner/quiz/attempts', { session: admin });
+  ok((attemptsList.data?.items ?? []).some((a) => a.edu_email === quizEmail), '所有者能看到答题记录');
+  const nonOwnerQuiz = await call('/api/owner/quiz/questions', { session: student });
+  eq(nonOwnerQuiz.status, 404, '非所有者不能访问题库接口');
+  const nonOwnerQuizPage = await call('/admin/quiz', { session: student });
+  eq(nonOwnerQuizPage.status, 404, '非所有者打不开题库管理页');
+  const ownerQuizPage = await call('/admin/quiz', { session: admin });
+  eq(ownerQuizPage.status, 200, '所有者可以打开题库管理页');
+
   section('M6 浏览与搜索');
+  const pub = await call('/api/public/summary');
+  eq(pub.status, 200, '游客能拿到聚合摘要（方案 B）');
+  ok((pub.data?.total ?? 0) >= 6, '摘要里有收录总数');
+  ok((pub.data?.courses ?? []).length > 0, '摘要里有课程维度');
+  ok((pub.data?.types ?? []).length > 0, '摘要里有类型维度');
+  ok(!JSON.stringify(pub.data).includes('"title"'), '聚合摘要不含条目标题');
+  ok(!JSON.stringify(pub.data).includes('download_url'), '聚合摘要不含下载链接');
+  const pubPage = await call('/search');
+  eq(pubPage.status, 200, '游客可以打开搜索页（只看到摘要）');
+
   const list = await call('/api/materials?size=50', { session: student });
   eq(list.status, 200, '登录后能拿到列表');
   ok((list.data?.total ?? 0) >= 6, '列表里有种子数据');
@@ -348,6 +435,61 @@ async function main() {
   });
   eq(arb.status, 200, '管理员仲裁通过');
   eq(arb.data?.status, 'published', '仲裁后状态为 published');
+
+  section('C 站点所有者一票通过 / 一票否决');
+  const vetoMeta = {
+    title: `E2E veto-publish ${RUN}`,
+    course_code: 'math101',
+    course_name: '高等数学 A',
+    term: '2024f',
+    material_type: 'lecture_notes',
+  };
+  const vetoSub = await submit(quizUser, vetoMeta, { size: 777 });
+  const vetoId = vetoSub.createRes.data?.id;
+  eq(vetoSub.createRes.status, 201, '提交一条待审条目');
+  const notOwnerVeto = await call(`/api/owner/verdict/${vetoId}`, {
+    method: 'POST',
+    session: r1,
+    body: { decision: 'publish', notes: '越权尝试' },
+  });
+  eq(notOwnerVeto.status, 404, '非所有者不能使用一票权');
+  const vetoPublish = await call(`/api/owner/verdict/${vetoId}`, {
+    method: 'POST',
+    session: admin,
+    body: { decision: 'publish', notes: '我确认过内容，直接发布' },
+  });
+  eq(vetoPublish.status, 200, '所有者一票通过');
+  eq(vetoPublish.data?.status, 'published', '一票通过后状态为已发布');
+  const vetoVisible = await call(`/api/materials/${vetoId}`, { session: observer });
+  eq(vetoVisible.status, 200, '一票通过后立即对他人可见');
+  const vetoSub2 = await submit(quizUser, { ...vetoMeta, title: `E2E veto-reject ${RUN}` }, { size: 778 });
+  const vetoReject = await call(`/api/owner/verdict/${vetoSub2.createRes.data?.id}`, {
+    method: 'POST',
+    session: admin,
+    body: { decision: 'reject', notes: '不符合收录范围' },
+  });
+  eq(vetoReject.data?.status, 'rejected', '所有者一票否决');
+  const ownerAudit = await call('/api/admin/audit?action=owner_veto_publish', { session: admin });
+  ok((ownerAudit.data?.total ?? 0) >= 1, '一票动作写进审计日志');
+
+  // INV-10：一票权也不能用在自己的条目上
+  const selfSub = await submit(
+    admin,
+    {
+      title: `E2E owner-self ${RUN}`,
+      course_code: 'math101',
+      course_name: '高等数学 A',
+      term: '2024f',
+      material_type: 'lecture_notes',
+    },
+    { size: 779 },
+  );
+  const selfVeto = await call(`/api/owner/verdict/${selfSub.createRes.data?.id}`, {
+    method: 'POST',
+    session: admin,
+    body: { decision: 'publish', notes: '自己审自己' },
+  });
+  eq(selfVeto.status, 403, '所有者也不能一票通过自己的条目（INV-10）');
 
   section('M5 权利投诉：提交即下架');
   const claim = await call('/api/rights', {

@@ -3,7 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api, qs } from '../api';
 import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
-import { Card, Empty, ErrorBox, Loading, LoginGate, Pager, formatBytes, formatDate } from '../ui';
+import { Card, Empty, ErrorBox, Loading, Pager, formatBytes, formatDate } from '../ui';
+import { PublicSummaryPanel } from '../PublicSummary';
 import { MATERIAL_TYPES, type MaterialListItem, type Paginated } from '../../../shared/types';
 import { termLabel } from '../../../shared/naming';
 
@@ -51,7 +52,19 @@ export default function Search() {
   }
 
   if (authLoading) return <Loading />;
-  if (!user) return <LoginGate next="/search" />;
+  if (!user) {
+    return (
+      <>
+        <div className="page-head">
+          <div>
+            <h1>找资料</h1>
+            <p className="sub">登录后可按课程代码、教师、学期、类型检索具体条目；未登录只能看到数量。</p>
+          </div>
+        </div>
+        <PublicSummaryPanel />
+      </>
+    );
+  }
 
   return (
     <>

@@ -316,6 +316,37 @@ export default function Submit() {
 
   if (!user) return null;
 
+  if (user.probation && user.role === 'student' && !user.is_owner) {
+    return (
+      <>
+        <div className="page-head">
+          <div>
+            <h1>分享笔记</h1>
+            <p className="sub">提交资料前需要先完成入门答题。</p>
+          </div>
+        </div>
+        <Card style={{ maxWidth: 620, margin: '14px auto' }}>
+          <div className="center" style={{ padding: '8px 0' }}>
+            <div style={{ fontSize: 36 }}>🔒</div>
+            <h2 style={{ fontSize: 21, marginTop: 8 }}>你目前是临时身份</h2>
+            <p className="muted small mt-1">
+              新账号需要先答对一套关于「本站收什么、不收什么」的题目才能转正。
+              现在你也可以正常浏览和搜索，只是还不能提交。
+            </p>
+          </div>
+          <div className="row mt-3" style={{ justifyContent: 'center' }}>
+            <Link className="btn btn-primary" to="/quiz">
+              去答题转正
+            </Link>
+            <Link className="btn btn-ghost" to="/guide">
+              先看提交须知
+            </Link>
+          </div>
+        </Card>
+      </>
+    );
+  }
+
   if (step === 5 && created) {
     return (
       <div style={{ maxWidth: 640, margin: '20px auto' }}>

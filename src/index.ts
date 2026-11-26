@@ -11,12 +11,17 @@ import * as review from './api/review';
 import * as admin from './api/admin';
 import * as rights from './api/rights';
 import * as dev from './api/dev';
+import * as quiz from './api/quiz';
+import * as publicApi from './api/public';
+import * as owner from './api/owner';
 
 const routes: Route[] = [
   // 健康检查 / 配置 / 统计
   { method: 'GET', path: '/api/health', handler: health.health },
   { method: 'GET', path: '/api/config', handler: auth.config },
   { method: 'GET', path: '/api/stats', handler: materials.stats },
+  // 游客可见的聚合摘要：课程 + 类型 + 数量，不含条目
+  { method: 'GET', path: '/api/public/summary', handler: publicApi.summary },
 
   // 认证
   { method: 'POST', path: '/api/auth/request-code', handler: auth.requestCode },
@@ -67,6 +72,19 @@ const routes: Route[] = [
   { method: 'POST', path: '/api/rights/track/request', handler: rights.trackRequest },
   { method: 'POST', path: '/api/rights/track/verify', handler: rights.trackVerify },
 
+  // 临时身份答题转正
+  { method: 'GET', path: '/api/quiz', handler: quiz.getQuiz },
+  { method: 'POST', path: '/api/quiz/submit', handler: quiz.submitQuiz },
+
+  // 最高权限者：题库管理 + 一票通过/否决
+  { method: 'GET', path: '/api/owner/quiz/questions', handler: owner.listQuestions },
+  { method: 'POST', path: '/api/owner/quiz/questions', handler: owner.addQuestion },
+  { method: 'PATCH', path: '/api/owner/quiz/questions/:id', handler: owner.editQuestion },
+  { method: 'DELETE', path: '/api/owner/quiz/questions/:id', handler: owner.removeQuestion },
+  { method: 'GET', path: '/api/owner/quiz/attempts', handler: owner.attempts },
+  { method: 'POST', path: '/api/owner/users/:id/probation', handler: owner.setUserProbation },
+  { method: 'POST', path: '/api/owner/verdict/:id', handler: owner.verdict },
+
   // 仅本地开发：E2E 用全新邮箱跑，需要临时授予角色（生产环境一律 404）
   { method: 'POST', path: '/api/dev/role', handler: dev.setRole },
 ];
@@ -115,8 +133,10 @@ async function serveSpa(env: Env, request: Request, url: URL, status = 200): Pro
   return new Response(assetRes.body, { status, headers });
 }
 
-function isGuardedPage(pathname: string): 'admin' | 'review' | null {
+function isGuardedPage(pathname: string): 'admin' | 'review' | 'owner' | null {
   const p = pathname.replace(/\/+$/, '') || '/';
+  // 题库管理只有 owner 能进；比 /admin 更严，先判
+  if (p === '/admin/quiz' || p.startsWith('/admin/quiz/')) return 'owner';
   if (p === '/admin' || p.startsWith('/admin/')) return 'admin';
   if (p === '/review' || p.startsWith('/review/')) return 'review';
   return null;
@@ -148,7 +168,11 @@ export default {
       const allowed =
         user &&
         user.status === 'active' &&
-        (guard === 'admin' ? user.role === 'admin' : user.role === 'reviewer' || user.role === 'admin');
+        (guard === 'owner'
+          ? user.is_owner === 1
+          : guard === 'admin'
+            ? user.role === 'admin'
+            : user.role === 'reviewer' || user.role === 'admin');
       if (!allowed) {
         return withHeaders(await serveSpa(env, request, url, 404), url);
       }

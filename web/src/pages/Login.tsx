@@ -3,12 +3,11 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { useDocumentTitle } from '../lib/hooks';
-import { Turnstile } from '../Turnstile';
 import { Card, ErrorBox, Field } from '../ui';
 
 export default function Login() {
   useDocumentTitle('登录');
-  const { user, config, refresh } = useAuth();
+  const { user, refresh } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const next = new URLSearchParams(location.search).get('next') || '/';
@@ -17,7 +16,6 @@ export default function Login() {
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
   const [devCode, setDevCode] = useState<string | null>(null);
-  const [token, setToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -32,7 +30,6 @@ export default function Login() {
     try {
       const res = await api.post<{ dev_code?: string }>('/api/auth/request-code', {
         email,
-        turnstileToken: token,
       });
       setSent(true);
       setDevCode(res.dev_code ?? null);
@@ -83,7 +80,7 @@ export default function Login() {
                 required
               />
             </Field>
-            <Turnstile siteKey={config?.turnstile_site_key ?? null} devMode={config?.dev_mode ?? false} onToken={setToken} />
+            <p className="turnstile-note">登录不要求人机校验：能收到校园邮箱验证码，已经证明是本人。</p>
             <button className="btn btn-primary btn-block" type="submit" disabled={busy || !email}>
               {busy ? '正在发送…' : '发送验证码'}
             </button>

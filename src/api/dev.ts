@@ -27,14 +27,18 @@ export async function setRole(c: ApiContext): Promise<Response> {
   const user = await findUserByEmail(c.env.DB, email);
   if (!user) fail(404, 'NOT_FOUND', '这个邮箱还没登录过');
   await setUserRole(c.env.DB, user.id, role as 'student' | 'reviewer' | 'admin');
+  // 本地测试用：授予角色的同时解除临时身份；admin 视为 owner，方便测一票否决与题库管理
+  await c.env.DB.prepare('UPDATE users SET probation = 0, is_owner = ? WHERE id = ?')
+    .bind(role === 'admin' ? 1 : 0, user.id)
+    .run();
   await writeAudit(c.env.DB, {
     actorId: user.id,
     action: 'dev_set_role',
     targetType: 'user',
     targetId: user.id,
-    payload: { role, email },
+    payload: { role, email, probation: false, is_owner: role === 'admin' },
     now: nowSec(),
   });
-  console.log(`[dev] 已将 ${email} 设为 ${role}`);
+  console.log(`[dev] 已将 ${email} 设为 ${role}（probation=0${role === 'admin' ? ', owner=1' : ''}）`);
   return json({ ok: true, role });
 }

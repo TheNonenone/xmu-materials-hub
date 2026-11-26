@@ -9,8 +9,37 @@ export interface UserRow {
   college_code: string | null;
   role: 'student' | 'reviewer' | 'admin';
   status: 'active' | 'suspended';
+  is_owner: number;
+  probation: number;
   created_at: number;
   last_login_at: number | null;
+}
+
+export interface QuizQuestionRow {
+  id: string;
+  question: string;
+  options: string;
+  correct_index: number;
+  explanation: string | null;
+  position: number;
+  active: number;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface QuizAttemptRow {
+  id: string;
+  user_id: string;
+  answers: string;
+  score: number;
+  total: number;
+  passed: number;
+  created_at: number;
+}
+
+export interface QuizAttemptJoinedRow extends QuizAttemptRow {
+  edu_email: string | null;
+  github_login: string | null;
 }
 
 export interface CourseRow {

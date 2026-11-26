@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { Card, ErrorBox, Field, Loading, formatBytes, formatDate } from '../ui';
+import { OwnerVerdict } from './AdminParts';
+import { useAuth } from '../auth';
 import {
   MATERIAL_TYPES,
   REASON_CODES,
@@ -54,6 +56,7 @@ interface MyReview {
 export default function ReviewDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { data, error, loading, reload } = useAsync<{ item: ReviewItem; my_review: MyReview | null }>(
     () => api.get<{ item: ReviewItem; my_review: MyReview | null }>(`/api/review/${id}`),
     [id],
@@ -240,6 +243,15 @@ export default function ReviewDetail() {
         </div>
 
         <div>
+          {user?.is_owner ? (
+            <Card style={{ marginBottom: 12 }}>
+              <h2 style={{ fontSize: 16, marginBottom: 8 }}>站点所有者一票权</h2>
+              <p className="small muted" style={{ marginBottom: 10 }}>
+                跳过双人盲审，直接决定这条的去留。操作会写进审计日志。
+              </p>
+              <OwnerVerdict submissionId={item.id} onDone={() => navigate('/review')} />
+            </Card>
+          ) : null}
           {my_review ? (
             <Card>
               <h2 style={{ fontSize: 16 }}>你已经投过票</h2>
