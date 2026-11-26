@@ -244,6 +244,13 @@ describe('前端页面冒烟测试', () => {
     expect(screen.getByText('去答题转正')).toBeTruthy();
   });
 
+  it('登录页渲染邮箱表单（防路由遮蔽回归）', async () => {
+    sessionUser = null;
+    renderAt('/login');
+    await waitFor(() => expect(screen.getByText('用校园邮箱登录')).toBeTruthy());
+    expect(screen.getByText('发送验证码')).toBeTruthy();
+  });
+
   it('临时身份可以打开入门答题并看到题目', async () => {
     sessionUser = { ...user, role: 'student', is_owner: false, probation: true };
     renderAt('/quiz');

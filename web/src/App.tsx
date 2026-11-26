@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Route, Routes, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import Layout from './Layout';
 import { useAuth } from './auth';
@@ -94,7 +94,6 @@ export default function App() {
         />
         <Route path="404" element={<NotFound />} />
         <Route path="*" element={<NotFound />} />
-        <Route path="login/" element={<Navigate to="/login" replace />} />
       </Route>
     </Routes>
   );
