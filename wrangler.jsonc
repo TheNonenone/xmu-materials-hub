@@ -20,8 +20,9 @@
   "vars": {
     "APP_ORIGIN": "https://chuandeng.xyz",
     "ENVIRONMENT": "production",
-    "RESEND_FROM": "传灯 <no-reply@chuandeng.xyz>"
-    // TURNSTILE_SITE_KEY 是公开值，启用 Turnstile 后加到 vars 里
+    "RESEND_FROM": "传灯 <no-reply@chuandeng.xyz>",
+    // Turnstile 的 Site Key 是公开值；Secret 用 wrangler secret put TURNSTILE_SECRET 配置
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGVilw9JW4Fww9FH"
   },
   "d1_databases": [
     {

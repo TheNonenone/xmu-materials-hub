@@ -82,3 +82,5 @@
 - 2026-11-27 v2：增加 PWA（manifest + service worker + 图标）；只缓存壳与静态资源，API 永远走网络；SW 仅生产环境注册。
 - 2026-11-27 更新生产 `RESEND_API_KEY` 为新的只发信 key。
 - 2026-11-27 **明确偏离 AGENTS.md 的 INV-5 / INV-11**：按用户 v2 指示不再要求「来源类型必填」与「四类 + 教师授权白名单」，改为三类且课件无需白名单。数据库仍保留 source_type 字段（新上传固定 self_authored）与教师白名单表（历史数据/后台仍可查）。这是用户明确拍板的产品取舍，风险由站点所有者承担；如需回到原约束，恢复上传表单字段与 link API 的白名单校验即可。
+
+- 2026-11-27 启用 Turnstile：Site Key 写入 `wrangler.jsonc` 的 `vars.TURNSTILE_SITE_KEY`，Secret 用 `wrangler secret put TURNSTILE_SECRET` 写入；提交与投诉强制校验，登录不校验。Site Key 与 Secret 必须成对存在：只删 Site Key 会导致前端无 token、服务端仍强制而全部 403，撤下时要两个一起删。
