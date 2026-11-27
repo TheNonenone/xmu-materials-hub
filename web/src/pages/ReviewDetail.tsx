@@ -37,7 +37,6 @@ interface ReviewItem {
   submitter_github: string | null;
   created_at: number;
   declared_at: number;
-  declared_ip: string;
   verify_warnings: string[];
   verify_mocked: number;
   verified_at: number | null;
@@ -223,9 +222,7 @@ export default function ReviewDetail() {
                 </>
               ) : null}
               <dt>承诺时间</dt>
-              <dd>
-                {formatDate(item.declared_at, true)} · IP {item.declared_ip}
-              </dd>
+              <dd>{formatDate(item.declared_at, true)}</dd>
             </dl>
             {item.preview_url ? <img className="help-img" src={item.preview_url} alt="预览" /> : null}
             {item.description ? (

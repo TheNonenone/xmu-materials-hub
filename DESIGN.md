@@ -1272,7 +1272,7 @@ TURNSTILE_SECRET
 
 ### 21.4 邮件可达性
 
-- 增加 `Reply-To`（站点所有者）、`Auto-Submitted: auto-generated`、`X-Auto-Response-Suppress`、`X-Entity-Ref-ID`。
+- 增加 `Auto-Submitted: auto-generated`、`X-Auto-Response-Suppress`、`X-Entity-Ref-ID`；`Reply-To` 曾指向站点所有者，2026-11-28 已移除（见 §39）。
 - 登录页与邮件正文提示检查垃圾箱/加入白名单。
 - DNS 侧建议见 OPERATIONS 3.10：DMARC rua、独立发信子域、预热、学校白名单。
 
@@ -1436,3 +1436,14 @@ TURNSTILE_SECRET
 - 「没收到验证码？」按钮改为验证码发送后才出现，发送前不显示（避免被当成「先点这里」）。
 - 头像上限从 200KB 放宽到 800KB，前后端一起改，仍存 KV；预览图仍是 600KB。
 - 资料详情页下载框去掉「每次成功下载都会占用一次额度；同一资料只计一次下载量。」和「来源：域名」两行；来源仍在详情信息区展示。
+
+---
+
+## 39. 2026-11-28 隐私加固、答题提示与题库修正
+
+- 邮件不再设置 `Reply-To`：移除 `MAIL_REPLY_TO` 配置、`Env` 字段与 `email.ts` 中的硬编码个人邮箱；权利回执与下架通知改为引导到站内 `/rights` 与「提建议」。
+- 审核详情不再向审核员返回/显示提交者 IP（`declared_ip` 仍存 D1，后台 admin-only 详情可查）。
+- 答题未通过时页面显示得分与「回去对照提交须知」的提示；不透露具体哪题错，避免试答案。
+- 题库第二题「下面说法错误的是：」的 `correct_index` 修正为「网站可以收集正在被售卖的资料…」一项，排序从 0/0 改为 0/1。
+- 管理端删除选项时同步修正正确答案下标（`web/src/lib/quiz-form.ts`），避免删除正确项前面的选项后答案错位。
+- `.tmp/` 中的生产库导出与带个人浏览器的整屏截图已清理；源码仓库暂无 remote，若公开需先重写 git 历史。

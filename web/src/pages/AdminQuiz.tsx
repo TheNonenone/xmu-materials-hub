@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
+import { removeOptionAt } from '../lib/quiz-form';
 import { Card, Empty, ErrorBox, Field, Loading, Modal, formatDate } from '../ui';
 
 interface QuestionRow {
@@ -63,10 +64,22 @@ export default function AdminQuiz() {
   const [deleting, setDeleting] = useState<QuestionRow | null>(null);
 
   function reset() {
-    setForm(EMPTY);
+    setForm({ ...EMPTY, position: nextPosition() });
     setEditing(null);
     setError(null);
   }
+
+  function nextPosition(): number {
+    const items = questions.data?.items ?? [];
+    return items.length ? Math.max(...items.map((q) => q.position)) + 1 : 0;
+  }
+
+  // 新题默认排在最后，避免所有题都写 0 导致顺序不可控
+  useEffect(() => {
+    if (editing) return;
+    setForm((f) => ({ ...f, position: nextPosition() }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [questions.data?.items.length]);
 
   function edit(q: QuestionRow) {
     setEditing(q.id);
@@ -139,10 +152,8 @@ export default function AdminQuiz() {
 
   function removeOption(i: number) {
     setForm((f) => {
-      if (f.options.length <= 2) return f;
-      const options = f.options.filter((_, idx) => idx !== i);
-      const correct = f.correct_index >= options.length ? options.length - 1 : f.correct_index;
-      return { ...f, options, correct_index: correct };
+      const next = removeOptionAt(f.options, f.correct_index, i);
+      return { ...f, options: next.options, correct_index: next.correctIndex };
     });
   }
 
@@ -211,7 +222,7 @@ export default function AdminQuiz() {
           </div>
 
           <div className="form-grid">
-            <Field label="答错后的说明（可选）" hint="最多 500 字">
+            <Field label="出题备注（可选）" hint="仅自己可见，不会下发给答题者">
               <input
                 className="input"
                 value={form.explanation}

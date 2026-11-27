@@ -81,7 +81,6 @@ export async function detail(c: ApiContext): Promise<Response> {
       is_mine: row.submitter_id === user.id,
       created_at: row.created_at,
       declared_at: row.declared_at,
-      declared_ip: row.declared_ip,
       verify_warnings: parseJsonArray(row.verify_warnings),
       verify_mocked: row.verify_mocked,
       verified_at: row.verified_at,

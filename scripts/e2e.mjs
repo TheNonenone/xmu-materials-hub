@@ -465,6 +465,7 @@ async function main() {
   eq(r1approve.data?.status, 'pending', '一票通过后仍未发布');
   const blind = await call(`/api/review/${subId}`, { session: r2 });
   eq(blind.data?.my_review, null, '第二位审核员看不到前一票内容');
+  ok(blind.data?.item && !('declared_ip' in blind.data.item), '审核详情不再返回提交者 IP');
   ok(blind.data?.item?.review_count === 1, '只暴露进度，不暴露结论');
   const r2approve = await approve(r2, subId);
   eq(r2approve.data?.status, 'published', '两票通过后自动发布');

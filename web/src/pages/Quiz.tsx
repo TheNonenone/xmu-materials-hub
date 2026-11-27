@@ -137,6 +137,17 @@ export default function Quiz() {
           ))}
 
           <Card>
+            {result && !result.passed ? (
+              <div className="notice notice-warn" role="status" style={{ marginBottom: 14 }}>
+                <strong>
+                  这次没通过：答对 {result.score} / {result.total}
+                </strong>
+                <p className="tiny" style={{ marginTop: 4 }}>
+                  答案都在 <Link to="/guide">提交须知</Link> 里，回去对照后再试。
+                  答错不会告诉你是哪一题，避免反复试出答案。
+                </p>
+              </div>
+            ) : null}
             <div className="row-between">
               <p className="small muted">必须全部答对才能转正。答错可以重试，但每小时最多 5 次。</p>
               <div className="row">

@@ -267,15 +267,16 @@ tests/              单元测试 + 页面冒烟测试
 
 代码侧已经做了：
 - 同时发 `text` 和简单 `html`，无外链、无图片、无短链；
-- `Reply-To` 指向站点所有者邮箱；
+- 不设置 `Reply-To`（2026-11-28 起）：默认回复进 `no-reply@`，避免把任何个人邮箱写进邮件头；
 - `Auto-Submitted: auto-generated`、`X-Auto-Response-Suppress: All`、`X-Entity-Ref-ID`；
 - 登录页提示“先看垃圾箱、把 no-reply@chuandeng.xyz 加入白名单”。
 
 建议按顺序做：
 1. **让用户标记非垃圾**：前 20–50 封最重要，让收件人点「不是垃圾邮件」并把发件人加入联系人，能明显改善 Coremail/Gmail 的域信誉。
-2. **补 DMARC 报告**：把 `_dmarc` TXT 改成
-   `v=DMARC1; p=none; rua=mailto:22920242203515@stu.xmu.edu.cn; fo=1; adkim=r; aspf=r`
-   观察 2–4 周；确认没有误杀后改 `p=quarantine; pct=25`，再逐步到 100。
+2. **补 DMARC 报告**（用中性别名，不要用个人邮箱）：
+   把 `_dmarc` TXT 改成
+   `v=DMARC1; p=none; rua=mailto:contact@chuandeng.xyz; fo=1; adkim=r; aspf=r`
+   观察 2–4 周；确认没有误杀后改 `p=quarantine; pct=25`，再逐步到 100。没有 `contact@` 别名时先不加 `rua`。
 3. **用独立发信子域**（推荐）：在 Resend 添加 `mail.chuandeng.xyz`，按它给的记录加 DNS；把 `RESEND_FROM` 改成 `传灯 <no-reply@mail.chuandeng.xyz>` 并重新部署；再给 `_dmarc.mail.chuandeng.xyz` 加同样的 DMARC。这样发信信誉与主域隔离，主域不会被邮件问题拖累。
 4. **控制发送节奏**：新域名不要短时间群发；Resend 共享 IP 的信誉不可控，量大后再考虑专用 IP（付费）。
 5. **找学校邮件管理员**：如果 Coremail 仍拦截，可请网络中心把 `chuandeng.xyz` 与 Resend 的发送 IP 加入白名单；这是最直接的办法。
@@ -396,3 +397,13 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
 - 「没收到验证码？」按钮只在验证码发送成功后出现；发送前不显示。
 - 头像上限 800KB（`src/api/profile.ts` 的 `AVATAR_MAX_BYTES` 与「我的」页读取限制一致）。
 - 资料详情页下载框去掉额度说明与「来源：域名」；来源仍在详情信息区的「来源」一行展示。
+
+### 3.23 隐私加固、答题提示与题库修正（2026-11-28）
+
+- 邮件移除 `Reply-To`：`wrangler.jsonc` 不再有 `MAIL_REPLY_TO`，`src/auth/email.ts` 也不再带硬编码个人邮箱；权利回执与下架通知改为引导到站内 `/rights` 与「提建议」。
+- 审核详情接口与页面不再返回/显示提交者 IP；IP 仍保留在 D1，后台条目详情（admin-only）可查。
+- `.tmp/` 里的生产库导出、带个人浏览器标签页的整屏截图、下载的题库文件已删除；`.tmp/`、`.dev.vars` 仍被 gitignore，但不要把整个工作区打包分享。
+- 仓库当前没有 git remote；**如果以后公开源码，先重写 git 历史**：`wrangler.jsonc` 与 `docs/OPERATIONS.md` 的历史版本里出现过学号邮箱与 QQ（当前工作区已清理）。
+- 账号安全：Cloudflare、Resend、GitHub 都开 2FA；D1 导出不要放在项目目录。
+- 题库第二题「下面说法错误的是：」原来的 `correct_index` 配错（指向了正确说法），已改为「网站可以收集正在被售卖的资料…」这一项；同时把排序从 0/0 改为 0/1。
+- 管理端删除选项时会同步修正“正确答案”下标（`web/src/lib/quiz-form.ts`）；答题未通过时页面会显示得分与「回去对照提交须知」的提示。

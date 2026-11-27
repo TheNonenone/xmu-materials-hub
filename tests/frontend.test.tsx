@@ -101,7 +101,6 @@ const reviewItem = {
   tag: 'math101-2026f-notes-v1',
   submitter_github: 'student-demo',
   declared_at: 1760000000,
-  declared_ip: '127.0.0.1',
   verify_warnings: [],
   verify_mocked: 1,
   verified_at: 1760000000,
@@ -131,6 +130,7 @@ function route(url: URL): Response {
   }
   if (p === '/api/public/summary') return json(summary);
   if (p === '/api/auth/request-code') return json({ ok: true, dev_code: '123456' });
+  if (p === '/api/quiz/submit') return json({ passed: false, score: 0, total: 1, probation: true });
   if (p === '/api/quiz') {
     return json({
       required: sessionUser?.probation === true,
@@ -390,6 +390,16 @@ describe('前端页面冒烟测试', () => {
     await waitFor(() => expect(screen.getByText('入门答题')).toBeTruthy());
     expect(screen.getByText(/以下哪类资料本站绝对不收/)).toBeTruthy();
     expect(screen.getByText('提交答案')).toBeTruthy();
+  });
+
+  it('答题没通过时给出分数提示', async () => {
+    sessionUser = { ...user, role: 'student', is_owner: false, probation: true };
+    renderAt('/quiz');
+    await waitFor(() => expect(screen.getByText(/以下哪类资料本站绝对不收/)).toBeTruthy());
+    fireEvent.click(screen.getAllByRole('radio')[0]!);
+    fireEvent.click(screen.getByRole('button', { name: '提交答案' }));
+    await waitFor(() => expect(screen.getByText(/这次没通过：答对 0 \/ 1/)).toBeTruthy());
+    expect(screen.getByText(/回去对照后再试/)).toBeTruthy();
   });
 
   it('题库管理页只对站点所有者渲染', async () => {

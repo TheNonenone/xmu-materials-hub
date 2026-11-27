@@ -9,7 +9,6 @@ export interface Env {
   GITHUB_PAT?: string;
   RESEND_API_KEY?: string;
   RESEND_FROM?: string;
-  MAIL_REPLY_TO?: string;
   SESSION_SECRET?: string;
   TURNSTILE_SECRET?: string;
   TURNSTILE_SITE_KEY?: string;
