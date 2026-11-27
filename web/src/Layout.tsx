@@ -8,8 +8,8 @@ import { ThemeToggle } from './theme';
 function FlameMark() {
   return (
     <svg className="brand-mark" viewBox="0 0 64 64" aria-hidden>
-      <path d="M32 9c5 7 9 12 9 18a9 9 0 1 1-18 0c0-6 4-11 9-18Z" fill="currentColor" />
-      <path d="M32 22c2.4 3.2 4.3 5.7 4.3 8.6a4.3 4.3 0 1 1-8.6 0c0-2.9 1.9-5.4 4.3-8.6Z" fill="var(--lamp-soft)" />
+      <path d="M32 9c5 7 9 12 9 18a9 9 0 1 1-18 0c0-6 4-11 9-18Z" fill="var(--logo-red)" />
+      <path d="M32 22c2.4 3.2 4.3 5.7 4.3 8.6a4.3 4.3 0 1 1-8.6 0c0-2.9 1.9-5.4 4.3-8.6Z" fill="var(--logo-red-core)" />
       <rect x="22" y="40" width="20" height="4" rx="2" fill="currentColor" />
       <rect x="25" y="47" width="14" height="3.5" rx="1.75" fill="currentColor" />
       <rect x="28" y="53" width="8" height="3" rx="1.5" fill="currentColor" />

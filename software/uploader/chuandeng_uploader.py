@@ -1050,7 +1050,7 @@ class ChuandengUploaderApp:
         toolbar = ttk.Frame(frame)
         toolbar.grid(row=0, column=0, sticky="ew", pady=(0, self._px(4)))
         toolbar.columnconfigure(0, weight=1)
-        ttk.Label(toolbar, text="双击记录可以复制链接",
+        ttk.Label(toolbar, text="双击复制链接；可标记是否已上传或删除记录",
                   style="Hint.TLabel").grid(row=0, column=0, sticky="w")
 
         self.copy_history_button = ttk.Button(
@@ -1061,29 +1061,39 @@ class ChuandengUploaderApp:
             toolbar, text="打开链接", width=9,
             command=self._open_selected_history, state="disabled")
         self.open_history_button.grid(row=0, column=2, padx=(0, self._px(4)))
+        self.toggle_history_button = ttk.Button(
+            toolbar, text="标记未上传", width=12,
+            command=self._toggle_selected_history_uploaded, state="disabled")
+        self.toggle_history_button.grid(row=0, column=3, padx=(0, self._px(4)))
+        self.delete_history_button = ttk.Button(
+            toolbar, text="删除记录", width=9,
+            command=self._delete_selected_history, state="disabled")
+        self.delete_history_button.grid(row=0, column=4, padx=(0, self._px(4)))
         self.refresh_history_button = ttk.Button(
             toolbar, text="刷新", width=6,
             command=self._reload_history_from_disk)
-        self.refresh_history_button.grid(row=0, column=3)
+        self.refresh_history_button.grid(row=0, column=5)
 
         tree_frame = ttk.Frame(frame)
         tree_frame.grid(row=1, column=0, sticky="nsew")
         tree_frame.columnconfigure(0, weight=1)
         tree_frame.rowconfigure(0, weight=1)
 
-        columns = ("time", "file", "url")
+        columns = ("uploaded", "time", "file", "url")
         self.history_tree = ttk.Treeview(
             tree_frame, columns=columns, show="headings", height=4,
             selectmode="browse")
         headings = {
+            "uploaded": ("状态", self._px(78)),
             "time": ("上传时间", self._px(125)),
-            "file": ("文件", self._px(220)),
-            "url": ("下载链接", self._px(420)),
+            "file": ("文件", self._px(210)),
+            "url": ("下载链接", self._px(380)),
         }
         for key, (text, width) in headings.items():
             self.history_tree.heading(key, text=text)
-            self.history_tree.column(key, width=width, minwidth=self._px(70),
+            self.history_tree.column(key, width=width, minwidth=self._px(60),
                                      stretch=True, anchor="w")
+        self.history_tree.column("uploaded", stretch=False)
         self.history_tree.column("time", stretch=False)
 
         y_scroll = ttk.Scrollbar(tree_frame, orient="vertical",
@@ -1933,6 +1943,7 @@ class ChuandengUploaderApp:
                 "size": result.get("size") or file_size,
                 "repo": result.get("repo_full") or repo_full,
                 "release_url": str((result.get("release") or {}).get("html_url") or ""),
+                "uploaded": True,
             }
             self._add_history_record(record)
             self._set_var(self.repo_var, result.get("repo") or repo)
@@ -1977,7 +1988,9 @@ class ChuandengUploaderApp:
     # ---- 历史记录 ----------------------------------------------------------
 
     def _record_values(self, record: dict):
+        uploaded = bool(record.get("uploaded", True))
         return (
+            "已上传" if uploaded else "未上传",
             format_history_time(record.get("time")),
             one_line(record.get("file_name"), 120),
             one_line(record.get("url"), 500),
@@ -2031,7 +2044,7 @@ class ChuandengUploaderApp:
         self._refresh_history_tree()
         self._set_status(f"历史记录已刷新，共 {len(self.history)} 条。")
 
-    def _selected_history_record(self):
+    def _selected_history_index(self):
         selection = self.history_tree.selection()
         if not selection:
             return None
@@ -2039,11 +2052,75 @@ class ChuandengUploaderApp:
             index = int(selection[0])
         except (TypeError, ValueError):
             return None
-        if 0 <= index < len(self.history):
-            record = self.history[index]
-            if isinstance(record, dict):
-                return record
+        if 0 <= index < len(self.history) and isinstance(self.history[index], dict):
+            return index
         return None
+
+    def _selected_history_record(self):
+        index = self._selected_history_index()
+        if index is None:
+            return None
+        return self.history[index]
+
+    def _save_history_or_warn(self) -> bool:
+        try:
+            save_json_file(HISTORY_PATH, self.history)
+            return True
+        except OSError as exc:
+            log_error(f"保存历史失败 {HISTORY_PATH}: {exc}")
+            messagebox.showerror(
+                "保存失败",
+                f"历史记录无法写入：\n{HISTORY_PATH}\n\n{exc}",
+                parent=self.root,
+            )
+            return False
+
+    def _toggle_selected_history_uploaded(self) -> None:
+        index = self._selected_history_index()
+        if index is None:
+            messagebox.showinfo("请先选择记录",
+                                "请在下方表格中选中一条上传记录。",
+                                parent=self.root)
+            return
+        record = self.history[index]
+        was_uploaded = bool(record.get("uploaded", True))
+        record["uploaded"] = not was_uploaded
+        if not self._save_history_or_warn():
+            record["uploaded"] = was_uploaded
+            return
+        self._refresh_history_tree()
+        try:
+            self.history_tree.selection_set(str(index))
+            self.history_tree.focus(str(index))
+        except tk.TclError:
+            pass
+        self._update_history_buttons()
+        self._set_status(
+            "已标记为「已上传」。" if record["uploaded"] else "已标记为「未上传」。")
+
+    def _delete_selected_history(self) -> None:
+        index = self._selected_history_index()
+        if index is None:
+            messagebox.showinfo("请先选择记录",
+                                "请在下方表格中选中一条上传记录。",
+                                parent=self.root)
+            return
+        record = self.history[index]
+        name = one_line(record.get("file_name"), 120) or "这条记录"
+        if not messagebox.askyesno(
+            "删除上传记录",
+            f"只删除本机的这条上传记录，不会删除 GitHub 上的文件。\n\n"
+            f"{name}\n\n确定删除吗？",
+            parent=self.root,
+        ):
+            return
+        removed = self.history.pop(index)
+        if not self._save_history_or_warn():
+            self.history.insert(index, removed)
+            return
+        self._refresh_history_tree()
+        self._update_history_buttons()
+        self._set_status(f"已删除记录：{name}")
 
     def _on_history_select(self, _event=None) -> None:
         self._update_history_buttons()
@@ -2053,6 +2130,14 @@ class ChuandengUploaderApp:
         state = "normal" if record is not None else "disabled"
         self.copy_history_button.configure(state=state)
         self.open_history_button.configure(state=state)
+        self.toggle_history_button.configure(state=state)
+        self.delete_history_button.configure(state=state)
+        if record is not None:
+            uploaded = bool(record.get("uploaded", True))
+            self.toggle_history_button.configure(
+                text="标记未上传" if uploaded else "标记已上传")
+        else:
+            self.toggle_history_button.configure(text="标记未上传")
 
     def _copy_selected_history(self) -> None:
         record = self._selected_history_record()
