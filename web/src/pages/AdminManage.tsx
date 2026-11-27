@@ -14,7 +14,7 @@ import {
   formatBytes,
   formatDate,
 } from '../ui';
-import { STATUSES, STATUS_LABELS, type SubmissionStatus } from '../../../shared/types';
+import { MATERIAL_TYPES, STATUSES, STATUS_LABELS, type SubmissionStatus } from '../../../shared/types';
 import { termLabel } from '../../../shared/naming';
 import { ACTION_LABELS, Modal, OwnerVerdict } from './AdminParts';
 
@@ -34,6 +34,7 @@ interface AdminSubmission {
   published_at: number | null;
   needs_arbitration: number;
   asset_size: number;
+  content_kind: 'github' | 'link';
 }
 
 export function SubmissionsPage() {
@@ -138,7 +139,8 @@ export function SubmissionsPage() {
                     <td>
                       <div style={{ fontWeight: 600 }}>{item.title}</div>
                       <div className="tiny muted">
-                        {item.material_type} · {formatBytes(item.asset_size)}
+                        {MATERIAL_TYPES.find((t) => t.value === item.material_type)?.label ?? item.material_type} ·{' '}
+                        {item.content_kind === 'link' ? '链接' : formatBytes(item.asset_size)}
                         {item.needs_arbitration ? ' · 待仲裁' : ''}
                       </div>
                     </td>

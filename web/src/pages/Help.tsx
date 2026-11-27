@@ -42,10 +42,11 @@ export default function Help() {
 
       <Card className="mt-2">
         <h2 className="help-h2" style={{ marginTop: 0 }}>4. 上传助手（Windows）</h2>
-        <div className="help-step"><b>①</b><span>在项目 `software/uploader/` 里双击「启动上传助手」。</span></div>
-        <div className="help-step"><b>②</b><span>粘贴 GitHub token → 验证 → 一键建仓库。</span></div>
-        <div className="help-step"><b>③</b><span>选文件 → 填 tag → 上传；完成后复制链接，回到本站「上传」页粘贴。</span></div>
-        <img className="help-img" src="/help/uploader.png" alt="上传助手示意图" loading="lazy" />
+        <div className="help-step"><b>①</b><span>在项目 `software/uploader/` 里双击「启动上传助手」；右上角「使用说明」可打开完整文档。</span></div>
+        <div className="help-step"><b>②</b><span>粘贴 GitHub 令牌 → 点「连接 GitHub」；再点「创建/检查仓库」。顶部两条状态都变绿就准备好了。</span></div>
+        <div className="help-step"><b>③</b><span>点大按钮「选择文件…」→ 等准备完成 → 点「上传到 GitHub」→ 点「复制下载链接」。</span></div>
+        <p className="tiny muted">Tag、资产名等收在「高级设置」里，一般不用改。</p>
+        <img className="help-img" src="/help/uploader.png" alt="上传助手界面" loading="lazy" />
         <p className="small muted mt-2">
           详细图文说明：见项目里的 <span className="mono">docs/help/</span>（网站使用 / GitHub 注册 / 上传助手）。
         </p>

@@ -99,6 +99,11 @@ export function termLabel(term: string): string {
   return `${p.year} 年${p.season === 'f' ? '秋' : p.season === 's' ? '春' : '夏'}季学期`;
 }
 
+/** 课程展示名：没有课程名时，把内部占位代码 general 显示为「未分类」 */
+export function courseLabel(code: string, name: string | null | undefined): string {
+  return name || (code === 'general' ? '未分类' : code);
+}
+
 export interface NamingInput {
   courseCode: string;
   term: string;

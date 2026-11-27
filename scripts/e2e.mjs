@@ -124,7 +124,7 @@ async function submit(session, meta, opts = {}) {
       tags: meta.tags ?? ['e2e'],
       source_type: 'source_type' in meta ? meta.source_type : 'self_authored',
       evidence_url: meta.evidence_url,
-      commitments: [true, true, true, true],
+      commitments: [true, true, true],
       github_login: 'e2e-student',
       file: {
         repo_owner: 'chuandeng-demo',
@@ -612,7 +612,7 @@ async function main() {
         { url: 'http://127.0.0.1/evil.pdf' },
       ],
       preview_url: preview.data.url,
-      commitments: [true, true, true, true],
+      commitments: [true, true, true],
     },
   });
   eq(bulk.status, 201, '批量链接提交成功');
@@ -639,6 +639,36 @@ async function main() {
   eq(coursePage.status, 200, '课程页可公开访问');
   ok((coursePage.data?.items ?? []).some((x) => x.id === linkId), '课程页聚合到这份资料');
   ok((coursePage.data?.stats?.count ?? 0) >= 1, '课程页有统计');
+
+  // v3：所有者自己上传的条目也要出现在审核页，并能用一票权处理
+  const ownLink = `https://example.com/${RUN}/owner-own.pdf`;
+  const ownBulk = await call('/api/submissions/links', {
+    method: 'POST',
+    session: admin,
+    body: {
+      title: `E2E 所有者自传 ${RUN}`,
+      material_type: 'lecture_notes',
+      links: [{ url: ownLink }],
+      commitments: [true, true, true],
+    },
+  });
+  eq(ownBulk.status, 201, '所有者可以提交链接');
+  const ownId = ownBulk.data?.created?.[0]?.id;
+  ok(Boolean(ownId), '拿到所有者自己的条目 ID');
+  const ownerQueue = await call('/api/review/queue?limit=50', { session: admin });
+  ok(
+    (ownerQueue.data?.items ?? []).some((x) => x.id === ownId),
+    '所有者在审核队列能看到自己的提交',
+  );
+  const ownDetail = await call(`/api/review/${ownId}`, { session: admin });
+  eq(ownDetail.status, 200, '所有者能打开自己条目的审核详情');
+  eq(ownDetail.data?.item?.is_mine, true, '详情标明这是自己的条目');
+  const ownVerdict = await call(`/api/owner/verdict/${ownId}`, {
+    method: 'POST',
+    session: admin,
+    body: { decision: 'publish', notes: '自己的链接，核对后发布' },
+  });
+  eq(ownVerdict.data?.status, 'published', '所有者一票发布自己的条目');
 
   const dw1 = await call(`/api/materials/${linkId}/download`, { session: student });
   eq(dw1.status, 302, '下载跳转');

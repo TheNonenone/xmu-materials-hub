@@ -4,8 +4,8 @@ import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { Card, Empty, ErrorBox, Loading, LoginGate, StatusPill, formatBytes, formatDate } from '../ui';
-import { MATERIAL_TYPES, STATUS_LABELS, sourceTypeMeta, type MaterialDetail } from '../../../shared/types';
-import { termLabel } from '../../../shared/naming';
+import { MATERIAL_TYPES, STATUS_LABELS, type MaterialDetail } from '../../../shared/types';
+import { courseLabel, termLabel } from '../../../shared/naming';
 
 export default function Detail() {
   const { id } = useParams();
@@ -37,8 +37,11 @@ export default function Detail() {
   if (!item) return null;
 
   const typeMeta = MATERIAL_TYPES.find((t) => t.value === item.material_type);
-  const sourceMeta = sourceTypeMeta(item.source_type);
   const unavailable = item.status !== 'published';
+  const sourceHref =
+    item.content_kind === 'github' && item.repo_owner && item.repo_name && item.tag
+      ? `https://github.com/${item.repo_owner}/${item.repo_name}/releases/tag/${item.tag}`
+      : item.source_url ?? item.download_url;
   const host = (() => {
     try {
       return new URL(item.source_url ?? item.download_url).hostname;
@@ -49,12 +52,17 @@ export default function Detail() {
 
   async function toggleLike() {
     if (!item) return;
+    const baseLiked = likeState?.liked ?? item.liked_by_me;
+    const baseCount = likeState?.count ?? item.like_count;
+    // 先乐观更新，网络请求在后台确认；失败再回滚
+    setLikeState({ liked: !baseLiked, count: Math.max(0, baseCount + (baseLiked ? -1 : 1)) });
     setLiking(true);
     setLikeError(null);
     try {
       const res = await api.post<{ liked: boolean; like_count: number }>(`/api/materials/${item.id}/like`);
       setLikeState({ liked: res.liked, count: res.like_count });
     } catch (err) {
+      setLikeState({ liked: baseLiked, count: baseCount });
       setLikeError(err);
     } finally {
       setLiking(false);
@@ -93,7 +101,7 @@ export default function Detail() {
           <span className="badge badge-lamp">{typeMeta?.label ?? item.material_type}</span>
           <span className="badge">{termLabel(item.term)}</span>
           <Link className="badge" to={`/c/${item.course_code}`}>
-            {item.course_name || item.course_code}
+            {courseLabel(item.course_code, item.course_name)}
           </Link>
           {item.college ? <span className="badge">{item.college}{item.department ? ` · ${item.department}` : ''}</span> : null}
           {item.teacher_authorized ? <span className="badge badge-green">已获教师授权</span> : null}
@@ -102,7 +110,12 @@ export default function Detail() {
         <h1 style={{ fontSize: 26 }}>{item.title}</h1>
 
         <div className="row mt-2" style={{ gap: 14 }}>
-          <button className={`like-btn ${liked ? 'liked' : ''}`} onClick={toggleLike} disabled={liking}>
+          <button
+            className={`like-btn ${liked ? 'liked' : ''}`}
+            onClick={toggleLike}
+            disabled={liking}
+            aria-pressed={liked}
+          >
             ♥ {likeCount}
           </button>
           <span className="counts">↓ {item.download_count} 次下载</span>
@@ -137,7 +150,9 @@ export default function Detail() {
             </dd>
             <dt>来源</dt>
             <dd>
-              {sourceMeta?.label ?? item.source_type}
+              <a className="mono tiny" href={sourceHref} target="_blank" rel="noreferrer noopener" style={{ wordBreak: 'break-all' }}>
+                {sourceHref}
+              </a>
               {item.evidence_url ? (
                 <>
                   {' · '}

@@ -6,7 +6,7 @@ import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { readImageAsDataUrl } from '../lib/files';
 import { Card, Empty, ErrorBox, Loading, StatusPill, formatDate } from '../ui';
 import { MATERIAL_TYPES, STATUS_HINTS, type MaterialType, type SubmissionStatus } from '../../../shared/types';
-import { termLabel } from '../../../shared/naming';
+import { courseLabel, termLabel } from '../../../shared/naming';
 
 interface MineItem {
   id: string;
@@ -184,7 +184,7 @@ export default function Me() {
                     {item.status === 'published' ? <Link to={`/m/${item.id}`}>{item.title}</Link> : item.title}
                   </h3>
                   <p className="mat-meta">
-                    <span>{item.course_code}</span>
+                    <span>{courseLabel(item.course_code, item.course_name)}</span>
                     <span>{termLabel(item.term)}</span>
                     {item.college ? <span>{item.college}</span> : null}
                     <span>{formatDate(item.created_at)}</span>

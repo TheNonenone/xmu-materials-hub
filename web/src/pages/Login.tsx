@@ -86,7 +86,7 @@ export default function Login() {
           </form>
         ) : (
           <form className="stack mt-2" onSubmit={verify}>
-            <Field label="6 位验证码" required hint="没收到？检查垃圾邮件，或退回重发。">
+            <Field label="6 位验证码" required hint="没收到？先看垃圾邮件；把 no-reply@chuandeng.xyz 加入白名单，或退回重发。">
               <input
                 className="input"
                 inputMode="numeric"
@@ -99,6 +99,9 @@ export default function Login() {
                 required
               />
             </Field>
+            <p className="tiny muted">
+              邮件可能被 Coremail 放进垃圾箱。点「不是垃圾邮件」并加入白名单后，以后会正常送达。
+            </p>
             {devCode ? <div className="dev-code">本地开发验证码：{devCode}</div> : null}
             <button className="btn btn-primary btn-block" type="submit" disabled={busy || code.length !== 6}>
               {busy ? '正在验证…' : '登录'}

@@ -158,7 +158,7 @@ export function reasonLabel(code: string): string {
 export const REVIEW_CHECKLIST = [
   '文件能打开，内容可用',
   '内容与所选课程 / 类型匹配',
-  '分类正确，且确实是笔记（不是原始资料）',
+  '类型选择正确：笔记 / 试卷 / 课件',
   '没有版权问题：非售卖、非爬取、无他人隐私',
 ] as const;
 

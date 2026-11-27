@@ -1,96 +1,219 @@
-# 传灯 · GitHub Release 上传助手
+# 传灯 GitHub 上传助手
 
-一个给不熟悉 GitHub Release 的同学用的 Windows 小工具。它把「建仓库 → 建 Release → 上传文件 → 复制下载链接」压成三步，文件直接从你的电脑传到**你自己的 GitHub**，不经过传灯服务器。
+一个给**不太懂 GitHub 的同学**用的 Windows 桌面小工具。
 
-## 文件
+它只做三件事：
+
+1. 连接你的 GitHub 账号
+2. 准备一个放资料的仓库
+3. 选文件、上传、复制下载链接
+
+资料文件**直接从你的电脑传到你的 GitHub**，不经过传灯服务器。传灯只保存课程、类型、链接这些索引信息。
+
+## 文件说明
 
 ```
 software/
-├── README.md                    # 本文件
-└── uploader/
-    ├── chuandeng_uploader.py    # 主程序（Python 3 + 仅标准库）
-    ├── 启动上传助手.cmd           # 双击启动（无黑框）
-    └── 启动上传助手-调试.cmd      # 出问题时用，保留控制台看报错
+├─ README.md                         # 本文件
+└─ uploader/
+   ├─ chuandeng_uploader.py          # 主程序（Python 3 + 仅标准库）
+   ├─ 启动上传助手.cmd               # 双击启动，不显示黑色控制台
+   └─ 启动上传助手-调试.cmd          # 出问题时用，保留控制台看报错
 ```
 
 ## 运行要求
 
-- Windows 10/11
-- 已安装 Python 3，并且 `python` / `pythonw` 在 PATH 里（命令行输入 `python --version` 能看到版本）
-- 不需要 `pip install` 任何东西
+- Windows 11
+- 已安装 Python 3，并且 `python` / `pythonw` 在 PATH 里
+- 不需要 `pip install` 任何东西；只使用 Python 标准库和 tkinter
 
-双击 `uploader/启动上传助手.cmd` 即可。
+首次使用直接双击 **`启动上传助手.cmd`**。双击没反应时，改用 **`启动上传助手-调试.cmd`** 看错误。
 
-## 绑定 GitHub
+> 软件右上角有一个 **「使用说明」** 按钮，任何时候点它都会打开本文件。
 
-1.进入**github**界面完成登录，点击**右上角头像**，点击setting
+---
 
-2.**左侧菜单栏最下面**(注意不要缩放网页，不然可能加载不出来左侧的菜单栏)，点击**Developer Settings**
+## 界面怎么看
 
-<img src="C:\Users\Administrator\AppData\Roaming\Typora\typora-user-images\image-20261127175338809.png" alt="image-20261127175338809" style="zoom:33%;" />
+软件上方有两个彩色状态条，先看它们：
 
-3.**Personal access tokens** ---> **Fine-grained tokens** --->**Generate new token**
+| 状态 | 意思 |
+|---|---|
+| 绿色 `● 已连接 @用户名` | GitHub 账号已经连上了 |
+| 红色 `● GitHub 未连接` | 还没连接，或者令牌有问题 |
+| 绿色 `● 仓库已就绪 github.com/...` | 仓库已经准备好了，可以上传 |
+| 红色 `● 仓库未准备` | 还没检查仓库，或者仓库是私有的 |
 
-<img src="C:\Users\Administrator\AppData\Roaming\Typora\typora-user-images\image-20261127175607703.png" alt="image-20261127175607703" style="zoom:50%;" />
+下面只有三个步骤，按顺序做就行。
 
-4.随便填个Token name  ， **Expiration**是token有效期，建议选90days
+---
 
-5.选**All repositories**  点击**Add** **permissions** ,找到 **Administration**和**Contents** ，将他们的Access都改为 **Read and write**      
+## 三步使用
 
-<img src="C:\Users\Administrator\AppData\Roaming\Typora\typora-user-images\image-20261127180043489.png" alt="image-20261127180043489" style="zoom:50%;" />
+### 第 1 步：连接 GitHub
 
-6.然后点 **Generate token**
+1. 按下面「如何创建令牌」生成一个 GitHub 令牌。
+2. 把令牌粘贴到「GitHub 令牌」输入框。
+3. 点 **「连接 GitHub」**。
+4. 上方变成绿色 `● 已连接 @你的用户名`，就成功了。
 
-7.点击复制按钮，把出现的token粘贴到软件的顶部  **重要！！！  token不要发送给别人**
-
-<img src="C:\Users\Administrator\AppData\Roaming\Typora\typora-user-images\image-20261127180248947.png" alt="image-20261127180248947" style="zoom: 67%;" />
-
-Token 保存在本机：
+令牌会保存在：
 
 ```
 %APPDATA%\ChuandengUploader\config.json
 ```
 
-**明文保存，只在本机使用。** 不要把 `config.json` 发给别人，也不要截图发群；怀疑泄露就去 GitHub 吊销该 token。
+**这是明文保存，只在这台电脑上用。** 不要把 `config.json` 发给别人，也不要截图发群。怀疑泄露就去 GitHub 撤销令牌。
 
-### 2. 创建 / 检查仓库
+输入框默认显示圆点；需要核对时勾选「显示」。
 
-1. 仓库名默认 `xmu-materials`，可改。
-2. 点「创建 / 检查仓库」：
-   - 不存在 → 自动建一个**公开**仓库，并自动生成 README 作为初始 commit
-   - 已存在 → 直接显示地址
+### 第 2 步：准备仓库
 
-> GitHub 的空仓库不能创建 Release，所以软件会自动补一个 README；已有空仓库在上传时也会自动补。
+1. 仓库名默认是 `xmu-materials`，一般不用改。
+2. 点 **「创建/检查仓库」**。
+   - 没有这个仓库：软件自动创建一个**公开仓库**。
+   - 已经有：直接检查通过。
+3. 上方变成绿色 `● 仓库已就绪 github.com/你的用户名/仓库名`，就成功了。点这个绿色条可以打开仓库网页。
 
-### 3. 选择文件并上传
+> GitHub 的空仓库不能发 Release，所以软件会自动生成一个 README 作为初始文件。这是正常的，不用管它。
+>
+> 如果提示「仓库是私有的」，别人打不开你的下载链接。请到 GitHub 仓库的 Settings → General 把可见性改成 Public。
 
-1. 点「选择文件…」，选一个 ≤2GiB 的文件。
-2. 软件会流式计算 SHA-256（大文件要等一会儿），并显示大小。
-3. 检查自动填好的字段：
-   - **Tag**：默认按文件名生成，如 `math101-2024f-notes-v1`；同名再传会自动变 `-v2`
-   - **Release 标题**：默认同 Tag，可改
-   - **资产名**：自动转成「小写 ASCII + 连字符」，保留扩展名（`数学分析 Notes.pdf` → `notes.pdf`）；可手动改，但必须是 ASCII
-4. 点「开始上传」，等进度到 100%。
-5. 成功后点「复制链接」，到 <https://chuandeng.xyz/submit> 粘贴。
+### 第 3 步：选择文件并上传
 
-历史记录会保留每次上传的时间、文件名、tag、资产名、大小、SHA-256 和链接；双击某条即可复制链接，选中后表格上方会显示完整 SHA-256。
+1. 点左边最大的按钮 **「选择文件…」**。
+2. 选一个不超过 **2 GiB** 的文件。选好后会显示文件名和大小。
+3. 等一小会儿，进度条走完，状态变成「文件准备好了」。
+4. 点 **「上传到 GitHub」**。
+5. 上传成功后：
+   - 下方会出现醒目的绿色提示和一大行下载链接；
+   - 点大按钮 **「复制下载链接」**，按钮会变成「已复制！」；
+   - 点 **「去传灯提交页」**，把链接粘贴到 <https://chuandeng.xyz/submit>。
+
+> 大文件上传时请不要关窗口。网络断了也不会卡死，再点一次「上传到 GitHub」即可重试。
+
+### 想自己起名字？点「高级设置」
+
+正常情况下**完全不用打开**。软件会自动按文件名生成：
+
+- 版本名（Tag），例如 `math101-2024f-notes-v1`
+- GitHub 上的标题
+- 文件名（资产名），例如 `math101-2024f-notes.pdf`
+
+只有想自己命名时，才点 **「高级设置（一般不用改）」**：
+
+- **版本名**：给这次上传起个版本号，只能英文、数字、点、横线。
+- **GitHub 标题**：显示在 GitHub Release 上的标题。
+- **文件名**：下载时的文件名，**只能用英文、数字、点、横线、下划线**，不能有中文或空格。
+
+不打开也没关系，默认值可以直接上传。
+
+---
+
+## 如何创建令牌
+
+打开：<https://github.com/settings/personal-access-tokens/new>
+
+1. **Token name**：随便填，例如 `chuandeng-uploader`。
+2. **Expiration**：建议 90 天，到期重新生成。
+3. **Resource owner**：选你自己的账号。
+4. **Repository access**：
+   - 想让软件**自动建仓库**：选 **All repositories**。
+   - 已经手动建好仓库、想更安全：选 **Only select repositories**，勾选那个仓库。
+5. **Permissions**（展开 Repository permissions）：
+   - **Contents：Read and write**（上传文件必须）
+   - **Metadata：Read-only**（GitHub 通常自动勾上）
+   - 想让软件自动建仓库，还需要公开仓库创建权限：
+     - 旧版界面叫 **Administration：Read and write**；
+     - 新版界面可能叫 **Repository creation：Read and write**（有的话优先选这个更小的）。
+6. 点 **Generate token**，复制 `github_pat_...`，回到软件第 1 步粘贴。
+
+> 如果不想给建仓库权限：先在 GitHub 网页手动建好一个公开仓库，再把 Token 的仓库访问范围加上它，只勾 Contents 也可以。
+>
+> 经典令牌（`ghp_` 开头）也能用，但权限通常更大，不建议。
+
+---
+
+## 上传记录
+
+下方「上传记录」只显示三样东西：
+
+- 上传时间
+- 文件名
+- 下载链接
+
+**双击某条记录可以复制链接**，也可以选中后点「复制链接」。点「打开链接」会在浏览器打开文件，点「刷新」会重新读取历史文件。
+
+历史文件在：
+
+```
+%APPDATA%\ChuandengUploader\history.json
+```
+
+里面还保存了完整的 SHA-256、Tag、资产名等信息，供以后核对，但**主界面不再显示 SHA-256**，一般同学不需要管它。历史文件是兼容旧版本的，以前的上传记录不会丢。
+
+---
 
 ## 常见错误
 
-| 现象 | 处理 |
+| 现象 / 错误 | 原因 | 怎么处理 |
+|---|---|---|
+| 401 令牌无效或已过期 | 令牌复制不完整、过期或被撤销 | 重新生成令牌，回到第 1 步点「连接 GitHub」 |
+| 403 权限不足 | 令牌没有该仓库的上传权限，或没给建仓库权限 | 检查 Repository access 和 Contents；自动建仓库还需要 Administration / Repository creation |
+| 403 触发限流 | 短时间请求太多 | 等一会儿再试，不要连续快速点 |
+| 404 仓库不存在 | 仓库名写错，或令牌看不到这个仓库 | 先完成第 2 步；检查令牌的仓库范围 |
+| 422 仓库创建被拒绝 | 同名仓库存在但令牌看不到；仓库名不合规 | 把令牌的仓库范围加上它，或换一个仓库名 |
+| 422 版本名已存在 / Release 创建失败 | 这个版本名已经有 Release，或名字不合法 | 点「高级设置」，把版本名改成 `-v2` 之类再试 |
+| 422 文件名已存在 | 同一个 Release 下已经有同名文件 | 点「高级设置」改文件名或版本名；上次中断留下的半成品要到 GitHub 网页删掉 |
+| 仓库已就绪但下载链接 404 | 仓库其实是私有的，或文件被删了 | 把仓库改成 Public，或重新上传 |
+| 网络超时 / 连接中断 | 校园网、代理或 DNS 问题 | 检查网络后点「上传到 GitHub」重试；填写的内容不会丢 |
+| 双击 .cmd 没反应 | Python 没装好，或 `pythonw` 不在 PATH | 用「启动上传助手-调试.cmd」看报错；确认 `python --version` 可用 |
+| 提示找不到 tkinter | 安装 Python 时没装 Tcl/Tk | 重新运行 Python 安装程序，勾选 tcl/tk |
+
+---
+
+## 本地数据与安全
+
+| 文件 | 内容 |
 |---|---|
-| 401 / Bad credentials | token 复制不全或已过期，重新生成 |
-| 403 | token 没有该仓库的 Contents 写权限 |
-| 404 仓库不存在 | 先点「创建 / 检查仓库」 |
-| 422 Repository is empty | 软件会自动补 README 后重试；仍失败就手动在网页上初始化仓库 |
-| 私有仓库提示 | 把仓库改成 Public，否则别人打开链接会 404 |
-| 上传中断 | 网络问题，重新上传（同名资产会被替换） |
-| 走代理的校园网无法上传 | 软件直连 `uploads.github.com`，不读系统代理；请换网络 |
+| `%APPDATA%\ChuandengUploader\config.json` | 令牌（明文）、GitHub 用户名、仓库名 |
+| `%APPDATA%\ChuandengUploader\history.json` | 上传历史（含完整 SHA-256 等内部信息） |
+| `%APPDATA%\ChuandengUploader\uploader.log` | 错误日志，不含令牌 |
+
+- 令牌只用于调用 GitHub API；界面默认用圆点掩码。
+- 所有 GitHub 请求都带 `User-Agent: chuandeng-uploader` 和 `Accept: application/vnd.github+json`。
+- 软件不会读取你没选择的其他文件，也不会把文件发到 GitHub 以外的地方。
+- SHA-256 仍会在后台上传前计算并保存到 `history.json`，用于内容核对；主界面不显示。
 
 ## 已知限制
 
-- Token 明文保存在本机文件，未接入 Windows 凭据管理器（为了保持「仅标准库」）。
-- 只支持创建公开仓库；不支持删除/修改 Release 或资产（需要去 GitHub 网页操作）。
-- 单文件上限 2GiB；不支持取消上传，半成品资产可在 GitHub 网页删除。
-- Tag、资产名只接受 ASCII；中文名会被自动转换。
-- 没有用真实 PAT 做过生产环境上传测试（流程已用 mock 验证），首次使用请留意报错信息。
+- **令牌明文保存**在 `config.json`，没有用系统密钥库加密。请保管好自己的电脑和账号。
+- 只适合**公开仓库**。私有仓库可能上传成功，但别人打不开链接。
+- 单个文件上限 **2 GiB**；一次上传一个文件。
+- 不支持取消上传、删除 Release/文件、修改已有文件；这些操作请去 GitHub 网页做。
+- 上传直连 `uploads.github.com`。如果校园网必须走 HTTP 代理，上传可能失败；可尝试系统代理/VPN，或改用 GitHub 网页手动上传。
+- 版本名和文件名只接受英文/数字等 ASCII 字符；中文文件名会自动转成英文，必要时用「高级设置」自己改。
+- 网络超时不会自动重试，需要手动点按钮；这样不会在后台悄悄重复上传。
+
+---
+
+## 给维护者
+
+- 主程序是单文件，入口 `main()`，没有第三方依赖。
+- 窗口默认 960×660 逻辑像素（125% 缩放下约 1200×825 物理像素），内容超出时可滚动/自适应；最小 860×580。
+- 调试启动保留控制台；`uploader.log` 里也会有异常堆栈。
+- 自检命令：
+
+```powershell
+python -m py_compile software\uploader\chuandeng_uploader.py
+python -c "import ast, pathlib; ast.parse(pathlib.Path(r'software\uploader\chuandeng_uploader.py').read_text(encoding='utf-8')); print('ast ok')"
+```
+
+- 不要修改 `web/`、`src/`、`shared/`、`migrations/`、`scripts/` 等目录；这个工具是完全独立的小程序。
+
+## 参考
+
+- [GitHub Docs：管理个人访问令牌](https://docs.github.com/zh/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
+- [GitHub Docs：fine-grained PAT 所需权限](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens)
+- [GitHub Docs：Releases REST API](https://docs.github.com/en/rest/releases/releases)
+- [GitHub Changelog：repository_creation 权限（2026-10）](https://github.blog/changelog/2026-10-13-github-app-improvements-for-least-privilege-and-management/)

@@ -14,7 +14,7 @@ export async function queue(c: ApiContext): Promise<Response> {
   const user = await requireReviewer(c.env, c.request);
   const limit = Math.min(50, Math.max(1, Number(c.url.searchParams.get('limit') ?? 20) || 20));
   const offset = Math.max(0, Number(c.url.searchParams.get('offset') ?? 0) || 0);
-  const { items, total } = await listReviewQueue(c.env.DB, user.id, limit, offset);
+  const { items, total } = await listReviewQueue(c.env.DB, user.id, limit, offset, user.is_owner === 1);
   return json({
     items: items.map((row) => ({
       id: row.id,
@@ -25,6 +25,7 @@ export async function queue(c: ApiContext): Promise<Response> {
       term: row.term,
       material_type: row.material_type,
       asset_size: row.asset_size,
+      content_kind: row.content_kind,
       source_type: row.source_type,
       submitter_github: row.submitter_github,
       created_at: row.created_at,
@@ -44,7 +45,7 @@ export async function detail(c: ApiContext): Promise<Response> {
   const user = await requireReviewer(c.env, c.request);
   const row = await findSubmissionJoined(c.env.DB, c.params.id ?? '');
   if (!row) fail(404, 'NOT_FOUND');
-  if (row.submitter_id === user.id) {
+  if (row.submitter_id === user.id && !user.is_owner) {
     fail(403, 'FORBIDDEN', '不能审核自己提交的条目');
   }
   if (row.status !== 'pending') {
@@ -76,6 +77,7 @@ export async function detail(c: ApiContext): Promise<Response> {
       repo_name: row.repo_name,
       tag: row.tag,
       submitter_github: row.submitter_github,
+      is_mine: row.submitter_id === user.id,
       created_at: row.created_at,
       declared_at: row.declared_at,
       declared_ip: row.declared_ip,

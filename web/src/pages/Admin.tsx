@@ -4,7 +4,7 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { Card, Empty, ErrorBox, Field, Loading, formatBytes, formatDate } from '../ui';
-import { MATERIAL_TYPES, sourceTypeMeta } from '../../../shared/types';
+import { MATERIAL_TYPES } from '../../../shared/types';
 import { termLabel } from '../../../shared/naming';
 import { ACTION_LABELS, Modal, OwnerVerdict, adminNav } from './AdminParts';
 import { AuditPage, RightsPage, SubmissionsPage, UsersPage, WhitelistPage } from './AdminManage';
@@ -44,6 +44,7 @@ interface ArbitrationItem {
   submitter_github: string | null;
   created_at: number;
   asset_size: number;
+  content_kind: 'github' | 'link';
   source_type: string;
 }
 
@@ -77,6 +78,8 @@ interface ArbitrationDetail {
     verify_mocked: number;
     needs_arbitration: number;
     teacher_authorized: boolean;
+    content_kind?: 'github' | 'link';
+    source_url?: string | null;
   };
   reviews: {
     id: string;
@@ -260,7 +263,8 @@ function ArbitrationsPage() {
                 <div>
                   <h3 style={{ fontSize: 16 }}>{item.title}</h3>
                   <p className="small muted meta">
-                    {item.course_code} · {termLabel(item.term)} · {formatBytes(item.asset_size)} · 提交于{' '}
+                    {item.course_code} · {termLabel(item.term)} ·{' '}
+                    {item.content_kind === 'link' ? '链接上传' : formatBytes(item.asset_size)} · 提交于{' '}
                     {formatDate(item.created_at, true)}
                   </p>
                 </div>
@@ -294,6 +298,10 @@ function ArbitrationDetailPage() {
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return null;
   const { item, reviews } = data;
+  const sourceHref =
+    item.content_kind === 'github'
+      ? `https://github.com/${item.repo_owner}/${item.repo_name}/releases/tag/${item.tag}`
+      : item.source_url ?? item.download_url;
 
   async function decide(decision: 'publish' | 'reject') {
     setBusy(true);
@@ -334,7 +342,9 @@ function ArbitrationDetailPage() {
             <dd>{MATERIAL_TYPES.find((t) => t.value === item.material_type)?.label ?? item.material_type}</dd>
             <dt>来源</dt>
             <dd>
-              {sourceTypeMeta(item.source_type)?.label}
+              <a className="mono tiny" href={sourceHref} target="_blank" rel="noreferrer noopener" style={{ wordBreak: 'break-all' }}>
+                {sourceHref}
+              </a>
               {item.evidence_url ? (
                 <>
                   {' · '}
@@ -343,15 +353,25 @@ function ArbitrationDetailPage() {
                   </a>
                 </>
               ) : null}
+              {item.content_kind === 'link' ? <div className="tiny muted">链接上传：需打开链接核对</div> : null}
             </dd>
             <dt>整理者</dt>
             <dd>{item.submitter_github ? `@${item.submitter_github}` : '—'}</dd>
-            <dt>文件</dt>
-            <dd className="mono tiny">{item.asset_name}</dd>
-            <dt>大小</dt>
-            <dd>{formatBytes(item.asset_size)}</dd>
-            <dt>SHA-256</dt>
-            <dd className="hash">{item.sha256}</dd>
+            {item.content_kind === 'link' ? (
+              <>
+                <dt>上传方式</dt>
+                <dd>链接（审核员需打开链接核对）</dd>
+              </>
+            ) : (
+              <>
+                <dt>文件</dt>
+                <dd className="mono tiny">{item.asset_name}</dd>
+                <dt>大小</dt>
+                <dd>{formatBytes(item.asset_size)}</dd>
+                <dt>SHA-256</dt>
+                <dd className="hash">{item.sha256}</dd>
+              </>
+            )}
             <dt>承诺</dt>
             <dd className="tiny">
               {formatDate(item.declared_at, true)} · IP {item.declared_ip}
@@ -359,7 +379,12 @@ function ArbitrationDetailPage() {
           </dl>
           {item.description ? <p className="small mt-2" style={{ whiteSpace: 'pre-wrap' }}>{item.description}</p> : null}
           <div className="row mt-2">
-            <a className="btn btn-ghost btn-sm" href={item.download_url} target="_blank" rel="noreferrer noopener">
+            <a
+              className="btn btn-ghost btn-sm"
+              href={item.content_kind === 'link' ? item.source_url ?? item.download_url : item.download_url}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
               打开文件
             </a>
           </div>

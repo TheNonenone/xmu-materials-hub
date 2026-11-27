@@ -61,8 +61,9 @@ export default function Upload() {
   const [preview, setPreview] = useState<string | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [commitments, setCommitments] = useState([false, false, false, false]);
+  const [commitments, setCommitments] = useState([false, false, false]);
   const [token, setToken] = useState<string | null>(null);
+  const [tsKey, setTsKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<Created | null>(null);
@@ -128,6 +129,9 @@ export default function Upload() {
       setError(err);
     } finally {
       setBusy(false);
+      // Turnstile token 一次性；无论成功失败都换一个新的 widget，避免重试时复用失效 token
+      setToken(null);
+      setTsKey((k) => k + 1);
     }
   }
 
@@ -326,6 +330,7 @@ export default function Upload() {
 
           <div className="mt-2">
             <Turnstile
+              key={tsKey}
               siteKey={config?.turnstile_site_key ?? null}
               devMode={config?.dev_mode ?? false}
               onToken={setToken}

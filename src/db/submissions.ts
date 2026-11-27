@@ -133,19 +133,23 @@ export async function listReviewQueue(
   reviewerId: string,
   limit: number,
   offset: number,
+  includeOwn = false,
 ): Promise<{ items: SubmissionListRow[]; total: number }> {
+  // 普通审核员看不到自己的提交；站点所有者例外，否则自己上传后审核页里找不到
+  const ownFilter = includeOwn ? '' : 'AND s.submitter_id != ?';
   const where = `
     s.status = 'pending' AND s.needs_arbitration = 0
-    AND s.submitter_id != ?
+    ${ownFilter}
     AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.submission_id = s.id AND r.reviewer_id = ?)
   `;
+  const params: unknown[] = includeOwn ? [reviewerId] : [reviewerId, reviewerId];
   const total = await db
     .prepare(`SELECT COUNT(*) AS n FROM submissions s WHERE ${where}`)
-    .bind(reviewerId, reviewerId)
+    .bind(...params)
     .first<{ n: number }>();
   const rows = await db
     .prepare(`${SUBMISSION_SELECT} WHERE ${where} ORDER BY s.created_at ASC LIMIT ? OFFSET ?`)
-    .bind(reviewerId, reviewerId, limit, offset)
+    .bind(...params, limit, offset)
     .all<SubmissionListRow>();
   return { items: rows.results ?? [], total: total?.n ?? 0 };
 }

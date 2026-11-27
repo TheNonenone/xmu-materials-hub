@@ -28,6 +28,7 @@ export default function Rights() {
   const [statement, setStatement] = useState('');
   const [evidence, setEvidence] = useState('');
   const [token, setToken] = useState<string | null>(null);
+  const [tsKey, setTsKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [ticket, setTicket] = useState<string | null>(null);
@@ -80,6 +81,9 @@ export default function Rights() {
       setTrackEmail(email);
     } catch (err) {
       setError(err);
+      // token 已被消耗，换一个新的 widget 再试
+      setToken(null);
+      setTsKey((k) => k + 1);
     } finally {
       setBusy(false);
     }
@@ -211,7 +215,12 @@ export default function Rights() {
                   />
                 </Field>
 
-                <Turnstile siteKey={config?.turnstile_site_key ?? null} devMode={config?.dev_mode ?? false} onToken={setToken} />
+                <Turnstile
+                  key={tsKey}
+                  siteKey={config?.turnstile_site_key ?? null}
+                  devMode={config?.dev_mode ?? false}
+                  onToken={setToken}
+                />
 
                 <button className="btn btn-primary btn-block" type="submit" disabled={busy}>
                   {busy ? '提交中…' : '提交投诉（条目将立即下架）'}

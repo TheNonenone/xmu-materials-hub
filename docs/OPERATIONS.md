@@ -40,7 +40,7 @@ pnpm dev              # = build + wrangler dev，http://127.0.0.1:8787
 ```bash
 pnpm typecheck   # worker + web 两套 TS
 pnpm test        # 56 个单元/组件测试（命名、校验、判卷、哈希、页面渲染）
-pnpm e2e         # 156 项端到端检查（需先 pnpm dev 起着）
+pnpm e2e         # 162 项端到端检查（需先 pnpm dev 起着）
 ```
 
 `pnpm e2e` 每次用全新的 `+<runid>` 邮箱登录，不依赖种子账号，也不会撞验证码限流。
@@ -260,3 +260,31 @@ tests/              单元测试 + 页面冒烟测试
 - 举报系统、认领、评分、评论、死链巡检逻辑按 DESIGN §15 推迟；`reports` / `link_checks` 表已建好。
 - 黑名单只做了提交时检查（`blocklist` 表），还没做管理界面；需要时用 SQL 录入。
 - KV 限流不是原子计数，高并发下可能少记一两次；硬约束在 D1 唯一索引与状态机。
+
+### 3.10 邮件进垃圾箱（Coremail / QQ / Gmail）
+
+当前 DNS 认证是齐的：`resend._domainkey.chuandeng.xyz` 有 DKIM，`send.chuandeng.xyz` 有 Resend 的 SPF（`~all`），`_dmarc.chuandeng.xyz` 有 `v=DMARC1;p=none;`。所以问题通常不是“没配 SPF/DKIM”，而是新域名信誉、Coremail 的过滤策略、Resend 共享 IP。
+
+代码侧已经做了：
+- 同时发 `text` 和简单 `html`，无外链、无图片、无短链；
+- `Reply-To` 指向站点所有者邮箱；
+- `Auto-Submitted: auto-generated`、`X-Auto-Response-Suppress: All`、`X-Entity-Ref-ID`；
+- 登录页提示“先看垃圾箱、把 no-reply@chuandeng.xyz 加入白名单”。
+
+建议按顺序做：
+1. **让用户标记非垃圾**：前 20–50 封最重要，让收件人点「不是垃圾邮件」并把发件人加入联系人，能明显改善 Coremail/Gmail 的域信誉。
+2. **补 DMARC 报告**：把 `_dmarc` TXT 改成
+   `v=DMARC1; p=none; rua=mailto:22920242203515@stu.xmu.edu.cn; fo=1; adkim=r; aspf=r`
+   观察 2–4 周；确认没有误杀后改 `p=quarantine; pct=25`，再逐步到 100。
+3. **用独立发信子域**（推荐）：在 Resend 添加 `mail.chuandeng.xyz`，按它给的记录加 DNS；把 `RESEND_FROM` 改成 `传灯 <no-reply@mail.chuandeng.xyz>` 并重新部署；再给 `_dmarc.mail.chuandeng.xyz` 加同样的 DMARC。这样发信信誉与主域隔离，主域不会被邮件问题拖累。
+4. **控制发送节奏**：新域名不要短时间群发；Resend 共享 IP 的信誉不可控，量大后再考虑专用 IP（付费）。
+5. **找学校邮件管理员**：如果 Coremail 仍拦截，可请网络中心把 `chuandeng.xyz` 与 Resend 的发送 IP 加入白名单；这是最直接的办法。
+6. **换服务商**：如果长期大量被拦，可评估国内送达更好的服务（阿里云邮件推送、腾讯云 SES、SendCloud），但通常需要实名/备案，学生项目不一定满足。
+
+验证方法：
+- 用 <https://www.mail-tester.com/> 发一封，目标 9/10 以上；
+- 在 Gmail 里「显示原始邮件」确认 SPF/DKIM/DMARC 都是 pass；
+- Resend 控制台看 delivered / bounced / complained；
+- 分别测 Coremail、QQ 邮箱、163、Gmail，不要只测一个。
+
+> 注意：登录验证码是事务邮件，不要加 `List-Unsubscribe` 或“营销”字样；也不要把验证码放到图片里。

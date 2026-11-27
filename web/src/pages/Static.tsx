@@ -72,8 +72,8 @@ export function Disclaimer() {
             <td>文件由分享者托管；我们不承担存储与传播责任</td>
           </tr>
           <tr>
-            <td className="nowrap">不做在线预览</td>
-            <td>GitHub 的 Release 资产不支持跨域读取</td>
+            <td className="nowrap">不做文件内容的在线预览</td>
+            <td>只能看分享者自己上传的预览图，文件本身仍在对方仓库</td>
           </tr>
           <tr>
             <td className="nowrap">不做全文检索</td>

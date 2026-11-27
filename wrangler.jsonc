@@ -21,6 +21,7 @@
     "APP_ORIGIN": "https://chuandeng.xyz",
     "ENVIRONMENT": "production",
     "RESEND_FROM": "传灯 <no-reply@chuandeng.xyz>",
+    "MAIL_REPLY_TO": "22920242203515@stu.xmu.edu.cn",
     // Turnstile 的 Site Key 是公开值；Secret 用 wrangler secret put TURNSTILE_SECRET 配置
     "TURNSTILE_SITE_KEY": "0x4AAAAAAGVilw9JW4Fww9FH"
   },

@@ -6,7 +6,7 @@ import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { Card, Empty, Loading, formatBytes, formatDate } from '../ui';
 import { PublicSummaryPanel } from '../PublicSummary';
 import { MATERIAL_TYPES, type MaterialListItem, type MessageItem, type Paginated } from '../../../shared/types';
-import { termLabel } from '../../../shared/naming';
+import { courseLabel, termLabel } from '../../../shared/naming';
 
 export default function Home() {
   useDocumentTitle('');
@@ -90,7 +90,7 @@ export default function Home() {
                 {item.preview_url ? <img className="mat-thumb" src={item.preview_url} alt="" /> : null}
                 <span className="mat-title">{item.title}</span>
                 <span className="mat-meta">
-                  <span>{item.course_name || item.course_code}</span>
+                  <span>{courseLabel(item.course_code, item.course_name)}</span>
                   {item.term ? <span>{termLabel(item.term)}</span> : null}
                   {item.content_kind === 'github' && item.asset_size > 0 ? (
                     <span>{formatBytes(item.asset_size)}</span>

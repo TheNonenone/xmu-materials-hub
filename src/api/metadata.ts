@@ -110,12 +110,12 @@ export function parseSubmissionMeta(body: Record<string, unknown>): SubmissionMe
 }
 
 export function parseCommitments(v: unknown): boolean[] {
-  if (!Array.isArray(v) || v.length !== 4) {
-    fail(400, 'BAD_REQUEST', '请逐条确认提交承诺（共 4 条）');
+  if (!Array.isArray(v) || v.length !== 3) {
+    fail(400, 'BAD_REQUEST', '请逐条确认提交承诺（共 3 条）');
   }
   const out = v.map((x) => x === true);
   if (!out.every(Boolean)) {
-    fail(400, 'BAD_REQUEST', '四条承诺必须全部勾选');
+    fail(400, 'BAD_REQUEST', '三条承诺必须全部勾选');
   }
   return out;
 }

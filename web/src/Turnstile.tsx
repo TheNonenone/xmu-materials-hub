@@ -43,6 +43,10 @@ function loadScript(): Promise<void> {
     s.onerror = () => reject(new Error('turnstile load failed'));
     document.head.appendChild(s);
   });
+  // 加载失败时清掉缓存的 Promise，下次挂载还能重试
+  scriptPromise.catch(() => {
+    scriptPromise = null;
+  });
   return scriptPromise;
 }
 

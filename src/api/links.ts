@@ -217,6 +217,8 @@ export async function createLinks(c: ApiContext): Promise<Response> {
       .first<{ code: string }>();
     courseCode = existing?.code ?? deriveCourseCode(meta.courseName);
     await ensureCourse(c.env.DB, courseCode, meta.courseName, meta.college, now);
+  } else {
+    await ensureCourse(c.env.DB, 'general', '未分类', null, now);
   }
 
   const batchId = crypto.randomUUID();

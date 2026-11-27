@@ -9,10 +9,9 @@ import {
   MATERIAL_TYPES,
   REASON_CODES,
   REVIEW_CHECKLIST,
-  sourceTypeMeta,
   type MaterialType,
 } from '../../../shared/types';
-import { termLabel } from '../../../shared/naming';
+import { courseLabel, termLabel } from '../../../shared/naming';
 
 interface ReviewItem {
   id: string;
@@ -48,6 +47,7 @@ interface ReviewItem {
   college: string | null;
   department: string | null;
   preview_url: string | null;
+  is_mine: boolean;
 }
 
 interface MyReview {
@@ -80,7 +80,10 @@ export default function ReviewDetail() {
   if (!data) return null;
   const { item, my_review } = data;
   const typeMeta = MATERIAL_TYPES.find((t) => t.value === item.material_type);
-  const sourceMeta = sourceTypeMeta(item.source_type);
+  const sourceHref =
+    item.content_kind === 'github'
+      ? `https://github.com/${item.repo_owner}/${item.repo_name}/releases/tag/${item.tag}`
+      : item.source_url ?? item.download_url;
 
   async function submit() {
     setBusy(true);
@@ -125,7 +128,7 @@ export default function ReviewDetail() {
         <div>
           <h1>{item.title}</h1>
           <p className="sub">
-            {item.course_code}
+            {courseLabel(item.course_code, item.course_name)}
             {item.course_name ? ` · ${item.course_name}` : ''} · {termLabel(item.term)} · 提交于{' '}
             {formatDate(item.created_at, true)}
           </p>
@@ -170,7 +173,9 @@ export default function ReviewDetail() {
               ) : null}
               <dt>来源</dt>
               <dd>
-                {sourceMeta?.label}
+                <a className="mono tiny" href={sourceHref} target="_blank" rel="noreferrer noopener" style={{ wordBreak: 'break-all' }}>
+                  {sourceHref}
+                </a>
                 {item.evidence_url ? (
                   <>
                     {' · '}
@@ -178,9 +183,10 @@ export default function ReviewDetail() {
                       凭证
                     </a>
                   </>
-                ) : (
-                  ' · 未提供凭证'
-                )}
+                ) : null}
+                {item.content_kind === 'link' ? (
+                  <div className="tiny muted">链接上传：请先下载核对内容再决定</div>
+                ) : null}
               </dd>
               {item.teacher ? (
                 <>
@@ -199,17 +205,7 @@ export default function ReviewDetail() {
               ) : null}
               <dt>整理者</dt>
               <dd>{item.submitter_github ? `@${item.submitter_github}` : '—'}</dd>
-              {item.content_kind === 'link' ? (
-                <>
-                  <dt>源链接</dt>
-                  <dd className="tiny">
-                    <a href={item.source_url ?? item.download_url} target="_blank" rel="noreferrer noopener">
-                      打开下载
-                    </a>
-                    <div className="muted">链接上传：请先下载核对内容再决定</div>
-                  </dd>
-                </>
-              ) : (
+              {item.content_kind === 'github' ? (
                 <>
                   <dt>文件</dt>
                   <dd className="mono tiny">{item.asset_name}</dd>
@@ -218,7 +214,7 @@ export default function ReviewDetail() {
                   <dt>SHA-256</dt>
                   <dd className="hash">{item.sha256}</dd>
                 </>
-              )}
+              ) : null}
               <dt>承诺时间</dt>
               <dd>
                 {formatDate(item.declared_at, true)} · IP {item.declared_ip}
@@ -273,7 +269,7 @@ export default function ReviewDetail() {
               ))}
             </ul>
             <div className="notice mt-2">
-              统一测试：<strong>把引用别人的部分遮住，剩下的还够不够称得上一份笔记？</strong>
+              统一测试：<strong>把引用别人的部分遮住，剩下的还够不够称得上一份自己整理的内容？</strong>
               够 → 过；不够 → 驳回，选「引用比例过高」。
             </div>
           </Card>
@@ -299,6 +295,16 @@ export default function ReviewDetail() {
                 {my_review.notes ?? ''}
                 <br />
                 {formatDate(my_review.created_at, true)}
+              </p>
+              <button className="btn btn-ghost mt-2 btn-block" onClick={() => navigate('/review')}>
+                回队列
+              </button>
+            </Card>
+          ) : item.is_mine ? (
+            <Card>
+              <h2 style={{ fontSize: 16 }}>这是你自己提交的条目</h2>
+              <p className="small muted mt-1">
+                为了保持双人盲审的独立性，普通审核员不能审自己的条目；站点所有者可以用上方的一票权直接处理。
               </p>
               <button className="btn btn-ghost mt-2 btn-block" onClick={() => navigate('/review')}>
                 回队列

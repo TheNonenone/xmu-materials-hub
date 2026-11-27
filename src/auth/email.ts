@@ -18,6 +18,7 @@ export function isEduEmail(email: string): boolean {
 async function sendMail(env: Env, args: { to: string; subject: string; html: string; text: string }): Promise<boolean> {
   if (!env.RESEND_API_KEY) return false;
   const from = env.RESEND_FROM || '传灯 <no-reply@chuandeng.xyz>';
+  const replyTo = env.MAIL_REPLY_TO || '22920242203515@stu.xmu.edu.cn';
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -25,7 +26,20 @@ async function sendMail(env: Env, args: { to: string; subject: string; html: str
         authorization: `Bearer ${env.RESEND_API_KEY}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify({ from, to: [args.to], subject: args.subject, html: args.html, text: args.text }),
+      body: JSON.stringify({
+        from,
+        to: [args.to],
+        subject: args.subject,
+        html: args.html,
+        text: args.text,
+        // 让收件方容易判断这是自动通知，并给一个真实可回复的地址
+        reply_to: replyTo,
+        headers: {
+          'X-Auto-Response-Suppress': 'All',
+          'Auto-Submitted': 'auto-generated',
+          'X-Entity-Ref-ID': crypto.randomUUID(),
+        },
+      }),
     });
     if (!res.ok) {
       console.error('resend failed', res.status, await res.text().catch(() => ''));
@@ -45,16 +59,19 @@ export async function sendOtpEmail(env: Env, to: string, code: string): Promise<
     `你的验证码是：${code}`,
     '10 分钟内有效。如果不是你本人操作，忽略这封邮件即可。',
     '',
+    '如果这封邮件进了垃圾箱，请点「不是垃圾邮件」，并把发件人加入白名单。',
+    '',
     '传灯不存储任何资料文件，只保存索引信息。',
   ].join('\n');
-  const html = `<div style="font-family:system-ui,sans-serif;line-height:1.7;color:#1f2328">
+  const html = `<div lang="zh-CN" style="font-family:system-ui,sans-serif;line-height:1.7;color:#1f2328">
     <p>你的登录验证码是：</p>
     <p style="font-size:28px;letter-spacing:6px;font-weight:700">${code}</p>
     <p style="color:#666">10 分钟内有效。如果不是你本人操作，忽略这封邮件即可。</p>
+    <p style="color:#666">如果这封邮件进了垃圾箱，请点「不是垃圾邮件」，并把发件人加入白名单。</p>
     <hr style="border:none;border-top:1px solid #eee">
     <p style="color:#999;font-size:13px">传灯 · 厦大学生学习资料索引 · 不存储任何文件</p>
   </div>`;
-  const ok = await sendMail(env, { to, subject: `传灯验证码 ${code}`, html, text });
+  const ok = await sendMail(env, { to, subject: `传灯登录验证码 ${code}`, html, text });
   return { sent: ok };
 }
 

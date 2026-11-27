@@ -68,9 +68,9 @@ describe('提交元数据校验', () => {
     expect(meta.tags[0]).toBe('期末');
   });
 
-  it('四条承诺必须全部勾选', () => {
-    expect(() => parseCommitments([true, true, true, false])).toThrow(/承诺/);
-    expect(() => parseCommitments([true, true, true])).toThrow(/承诺/);
-    expect(parseCommitments([true, true, true, true])).toEqual([true, true, true, true]);
+  it('三条承诺必须全部勾选', () => {
+    expect(() => parseCommitments([true, true, false])).toThrow(/承诺/);
+    expect(() => parseCommitments([true, true])).toThrow(/承诺/);
+    expect(parseCommitments([true, true, true])).toEqual([true, true, true]);
   });
 });

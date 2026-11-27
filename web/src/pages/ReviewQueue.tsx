@@ -3,7 +3,7 @@ import { api } from '../api';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { Card, Empty, ErrorBox, Loading, formatBytes, formatDate } from '../ui';
 import { MATERIAL_TYPES } from '../../../shared/types';
-import { termLabel } from '../../../shared/naming';
+import { courseLabel, termLabel } from '../../../shared/naming';
 
 interface QueueItem {
   id: string;
@@ -14,6 +14,7 @@ interface QueueItem {
   term: string;
   material_type: string;
   asset_size: number;
+  content_kind: 'github' | 'link';
   source_type: string;
   submitter_github: string | null;
   created_at: number;
@@ -61,10 +62,11 @@ export default function ReviewQueue() {
                     <Link to={`/review/${item.id}`}>{item.title}</Link>
                   </h3>
                   <p className="meta muted small">
-                    {item.course_code}
+                    {courseLabel(item.course_code, item.course_name)}
                     {item.course_name ? ` · ${item.course_name}` : ''}
                     {item.teacher ? ` · ${item.teacher}` : ''} · {termLabel(item.term)} ·{' '}
-                    {formatBytes(item.asset_size)} · 提交于 {formatDate(item.created_at, true)}
+                    {item.content_kind === 'link' ? '链接上传' : formatBytes(item.asset_size)} · 提交于{' '}
+                    {formatDate(item.created_at, true)}
                   </p>
                   <div className="row mt-1">
                     <span className="badge badge-lamp">
