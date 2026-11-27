@@ -826,7 +826,6 @@ class ChuandengUploaderApp:
 
         self._tag_auto = True
         self._title_auto = True
-        self._asset_auto = True
 
         self.config = {}
         self.history = []
@@ -858,7 +857,6 @@ class ChuandengUploaderApp:
         self.title_var = tk.StringVar(value="传灯文件上传")
         self.file_var = tk.StringVar(value="还没有选择文件")
         self.size_var = tk.StringVar(value="")
-        self.asset_var = tk.StringVar(value="")
         self.progress_var = tk.DoubleVar(value=0.0)
         self.progress_text_var = tk.StringVar(value="—")
         self.result_var = tk.StringVar(value="")
@@ -1182,7 +1180,6 @@ class ChuandengUploaderApp:
         self.repo_var.trace_add("write", self._on_repo_text_changed)
         self.tag_var.trace_add("write", self._on_tag_text_changed)
         self.title_var.trace_add("write", self._on_title_text_changed)
-        self.asset_var.trace_add("write", self._on_asset_text_changed)
 
         self.token_entry.bind("<Return>", lambda _event: self._verify_token())
         self.repo_entry.bind("<Return>",
@@ -1237,11 +1234,6 @@ class ChuandengUploaderApp:
         if self._programmatic:
             return
         self._title_auto = False
-
-    def _on_asset_text_changed(self, *_args) -> None:
-        if self._programmatic:
-            return
-        self._asset_auto = False
 
     # ---- 界面小工具 --------------------------------------------------------
 
@@ -1688,11 +1680,6 @@ class ChuandengUploaderApp:
             self._set_var(self.tag_var, "v1.0")
         if not self.title_var.get().strip():
             self._set_var(self.title_var, "传灯文件上传")
-        if len(self.selected_files) == 1:
-            self._set_var(self.asset_var, self.selected_files[0]["path"].name)
-        else:
-            self._set_var(self.asset_var, "")
-        self._asset_auto = True
         self._refresh_file_list()
         self._start_prepare()
 
@@ -1812,7 +1799,6 @@ class ChuandengUploaderApp:
         self._hash_gen += 1
         self._prepare_running = False
         self.selected_files = []
-        self._set_var(self.asset_var, "")
         self._reset_result_area()
         self._refresh_file_list()
         self._update_upload_button()
@@ -1901,8 +1887,11 @@ class ChuandengUploaderApp:
         owner = login
         repo_full = f"{owner}/{repo}"
         single = len(items) == 1
+        # GitHub 会屏蔽中文资产名：统一用 ASCII 时间戳命名，精确到秒。
+        # 批量时追加 -1、-2…；保留原扩展名，下载后仍能直接打开。
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         asset_names: dict[str, str] = {}
-        for item in items:
+        for index, item in enumerate(items):
             path = item["path"]
             try:
                 stat = path.stat()
@@ -1928,29 +1917,16 @@ class ChuandengUploaderApp:
                 messagebox.showerror("文件太大", f"{path.name} 超过 2 GiB。",
                                      parent=self.root)
                 return
-            name = self.asset_var.get().strip() if single else path.name
-            if not name:
-                name = path.name
+            suffix = path.suffix if re.fullmatch(r"\.[A-Za-z0-9]{1,10}", path.suffix) else ""
+            name = f"{stamp}{suffix}" if single else f"{stamp}-{index + 1}{suffix}"
             asset_error = validate_asset_name(name)
             if asset_error:
                 messagebox.showerror(
-                    "文件在 GitHub 上的名字有问题",
-                    f"{path.name}\n{asset_error}\n\n"
-                    "可以打开「高级设置」改成英文名。",
+                    "自动生成的文件名有问题",
+                    f"{name}\n{asset_error}",
                     parent=self.root)
-                if single:
-                    self._open_advanced()
                 return
             asset_names[str(path)] = name
-
-        if len(set(asset_names.values())) != len(asset_names):
-            messagebox.showerror(
-                "有重名文件",
-                "批量上传时每个文件都用原文件名，当前列表里有同名文件。\n"
-                "请分开上传，或先把文件改名。",
-                parent=self.root,
-            )
-            return
 
         self._reset_result_area()
         self._upload_running = True
@@ -2483,15 +2459,8 @@ class ChuandengUploaderApp:
 
     def _open_advanced(self) -> None:
         if self._upload_running:
-            messagebox.showinfo("正在上传", "等这次上传结束再改名字吧。",
+            messagebox.showinfo("正在上传", "等这次上传结束再改设置吧。",
                                 parent=self.root)
-            return
-        if not self.selected_files:
-            messagebox.showinfo(
-                "先选文件",
-                "先点「选择文件…（可多选）」选好文件，再改高级设置。\n"
-                "不打开高级设置也没关系，软件会自动起名。",
-                parent=self.root)
             return
         if (self._advanced_window is not None
                 and self._advanced_window.winfo_exists()):
@@ -2512,18 +2481,16 @@ class ChuandengUploaderApp:
 
         ttk.Label(
             body,
-            text=("不打开这里也没关系，软件会自动起名。\n"
-                  "只有想自己给文件起名字时，才需要改下面这些。"),
+            text=("文件名由软件自动生成，不能手改；这里只调版本名和 GitHub 标题。\n"
+                  "不打开也没关系，默认值就能上传。"),
             style="Hint.TLabel",
             justify="left",
         ).grid(row=0, column=0, columnspan=2, sticky="w",
                pady=(0, self._px(10)))
 
-        multi = len(self.selected_files) > 1
         tag_var = tk.StringVar(value=self.tag_var.get())
         title_var = tk.StringVar(value=self.title_var.get())
-        first_name = self.selected_files[0]["path"].name if self.selected_files else ""
-        asset_var = tk.StringVar(value=self.asset_var.get() or first_name)
+        example = datetime.now().strftime("%Y%m%d-%H%M%S")
 
         ttk.Label(body, text="版本名").grid(
             row=1, column=0, sticky="w", padx=(0, self._px(10)),
@@ -2537,34 +2504,22 @@ class ChuandengUploaderApp:
         ttk.Entry(body, textvariable=title_var, width=38).grid(
             row=2, column=1, sticky="ew", pady=self._px(3))
 
-        if multi:
-            ttk.Label(
-                body,
-                text=f"文件名：批量上传时使用每个文件的原文件名（共 {len(self.selected_files)} 个）",
-                style="Hint.TLabel",
-                wraplength=self._px(430),
-                justify="left",
-            ).grid(row=3, column=0, columnspan=2, sticky="w",
-                   pady=self._px(3))
-        else:
-            ttk.Label(body, text="文件名").grid(
-                row=3, column=0, sticky="w", padx=(0, self._px(10)),
-                pady=self._px(3))
-            ttk.Entry(body, textvariable=asset_var, width=38).grid(
-                row=3, column=1, sticky="ew", pady=self._px(3))
-
+        ttk.Label(body, text="文件名规则").grid(
+            row=3, column=0, sticky="nw", padx=(0, self._px(10)),
+            pady=self._px(3))
         ttk.Label(
             body,
-            text=("文件名默认就是原文件名，可以保留中文和空格；"
-                  "如果 GitHub 报错，再改成英文或去掉特殊符号。"),
+            text=(f"单个文件：当前时间，例如 {example}.pdf\n"
+                  f"批量文件：时间末尾加序号，例如 {example}-1.pdf、{example}-2.pdf\n"
+                  "中文文件名会被 GitHub 屏蔽，所以不再使用原文件名。"),
             style="Hint.TLabel",
-            wraplength=self._px(430),
+            wraplength=self._px(400),
             justify="left",
-        ).grid(row=4, column=0, columnspan=2, sticky="w",
-               pady=(self._px(4), self._px(12)))
+        ).grid(row=3, column=1, sticky="w", pady=self._px(3))
 
         buttons = ttk.Frame(body)
-        buttons.grid(row=5, column=0, columnspan=2, sticky="e")
+        buttons.grid(row=4, column=0, columnspan=2, sticky="e",
+                     pady=(self._px(14), 0))
         ttk.Button(buttons, text="取消", width=8,
                    command=lambda: close()).grid(row=0, column=0,
                                                  padx=(0, self._px(8)))
@@ -2586,27 +2541,17 @@ class ChuandengUploaderApp:
             if error:
                 messagebox.showerror("版本名有问题", error, parent=window)
                 return
-            if multi:
-                asset = ""
-            else:
-                asset = asset_var.get().strip() or first_name
-                error = validate_asset_name(asset)
-                if error:
-                    messagebox.showerror("文件名有问题", error, parent=window)
-                    return
             self._set_var(self.tag_var, tag)
             self._tag_auto = False
             self._set_var(self.title_var, title)
             self._title_auto = False
-            self._set_var(self.asset_var, asset)
-            self._asset_auto = False
             close()
-            self._set_status("高级设置已保存，可以上传了。")
+            self._set_status("高级设置已保存；文件名会在上传时自动生成。")
 
         window.protocol("WM_DELETE_WINDOW", close)
         window.bind("<Escape>", lambda _event: close())
         window.update_idletasks()
-        width = max(self._px(520), window.winfo_reqwidth())
+        width = max(self._px(540), window.winfo_reqwidth())
         height = window.winfo_reqheight()
         x = self.root.winfo_rootx() + max(
             0, (self.root.winfo_width() - width) // 2)

@@ -1363,3 +1363,12 @@ TURNSTILE_SECRET
 - 首页公告从“最新站内信息”中解耦，改为 `site_settings.home_announcement`；后台 owner-only「首页公告」编辑。
 - 公告公开读取，访客可见；保存/清空写审计。
 - 上传助手 zip 作为静态资源放在 `web/public/downloads/chuandeng-uploader.zip`，由 Workers Static Assets 直接提供；不写入 D1。
+
+---
+
+## 31. 2026-11-27 上传助手文件名改为时间戳
+
+- GitHub Release 资产名对中文不友好，上传助手不再默认使用原文件名。
+- 单个文件：上传开始时取当前时间 `YYYYMMDD-HHMMSS`，保留原扩展名，例如 `20261127-201830.pdf`。
+- 批量：同一时间戳追加 `-1`、`-2`，例如 `20261127-201830-1.pdf`，不会重名。
+- 高级设置不再要求先选文件，去掉文件名输入，只保留版本名与 GitHub 标题；文件名规则直接展示。
