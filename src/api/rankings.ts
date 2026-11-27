@@ -26,7 +26,7 @@ export async function rankings(c: ApiContext): Promise<Response> {
   }
 
   const rows = await c.env.DB.prepare(
-    `SELECT s.id, s.title, s.course_code, s.course_name, s.teacher, s.term, s.material_type,
+    `SELECT s.id, s.title, s.course_code, s.course_name, s.teacher, s.material_type,
             s.college, s.preview_url, s.download_count, s.like_count,
             u.display_name AS submitter_name, u.github_login AS submitter_github
      FROM submissions s JOIN users u ON u.id = s.submitter_id
@@ -41,7 +41,6 @@ export async function rankings(c: ApiContext): Promise<Response> {
       course_code: string;
       course_name: string | null;
       teacher: string | null;
-      term: string;
       material_type: string;
       college: string | null;
       preview_url: string | null;
@@ -68,7 +67,6 @@ export async function rankings(c: ApiContext): Promise<Response> {
     course_code: r.course_code,
     course_name: r.course_name,
     teacher: r.teacher,
-    term: r.term,
     material_type: materialTypeFromDb(r.material_type),
     college: r.college,
     preview_url: r.preview_url,

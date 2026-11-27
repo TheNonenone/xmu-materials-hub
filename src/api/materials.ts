@@ -25,6 +25,7 @@ export async function listMaterials(c: ApiContext): Promise<Response> {
     term: q.get('term'),
     type: q.get('type'),
     tag: q.get('tag'),
+    college: q.get('college'),
     sort: q.get('sort'),
     page,
     size,

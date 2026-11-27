@@ -4,34 +4,11 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { useDocumentTitle, useAsync } from '../lib/hooks';
 import { readImageAsDataUrl } from '../lib/files';
+import { COLLEGES } from '../lib/colleges';
 import { MAX_LINKS_PER_BATCH, parseLinkInput } from '../lib/link-input';
 import { Turnstile } from '../Turnstile';
 import { Card, ErrorBox, Field, Modal, Spinner } from '../ui';
 import { MATERIAL_TYPES, type MaterialType } from '../../../shared/types';
-
-const COLLEGES = [
-  '数学科学学院',
-  '物理科学与技术学院',
-  '化学化工学院',
-  '信息学院',
-  '经济学院',
-  '管理学院',
-  '法学院',
-  '外文学院',
-  '新闻传播学院',
-  '生命科学学院',
-  '海洋与地球学院',
-  '环境与生态学院',
-  '建筑与土木工程学院',
-  '电子科学与技术学院',
-  '航空航天学院',
-  '材料学院',
-  '人文学院',
-  '公共事务学院',
-  '艺术学院',
-  '医学院',
-  '体育教学部',
-];
 
 const COMMITMENTS = [
   '不含正在售卖的内容、他人隐私或违法信息。',

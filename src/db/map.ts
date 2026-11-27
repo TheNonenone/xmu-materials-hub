@@ -56,7 +56,6 @@ export function toListItem(row: SubmissionListRow): MaterialListItem {
     course_code: row.course_code,
     course_name: row.course_name,
     teacher: row.teacher,
-    term: row.term,
     material_type: materialTypeFromDb(row.material_type),
     asset_size: row.asset_size,
     published_at: row.published_at,

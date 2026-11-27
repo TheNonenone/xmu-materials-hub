@@ -209,7 +209,6 @@ export interface MaterialListItem {
   course_code: string;
   course_name: string | null;
   teacher: string | null;
-  term: string;
   material_type: MaterialType;
   asset_size: number;
   published_at: number | null;
@@ -253,7 +252,6 @@ export interface RankItem {
   course_code: string;
   course_name: string | null;
   teacher: string | null;
-  term: string;
   material_type: MaterialType;
   college: string | null;
   preview_url: string | null;

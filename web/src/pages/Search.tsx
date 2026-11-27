@@ -5,8 +5,9 @@ import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { Card, Empty, ErrorBox, Loading, Pager, formatBytes } from '../ui';
 import { PublicSummaryPanel } from '../PublicSummary';
+import { COLLEGES } from '../lib/colleges';
 import { MATERIAL_TYPES, type MaterialListItem, type Paginated } from '../../../shared/types';
-import { courseLabel, termLabel } from '../../../shared/naming';
+import { courseLabel } from '../../../shared/naming';
 
 const PAGE_SIZE = 24;
 
@@ -16,6 +17,7 @@ export default function Search() {
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
   const type = params.get('type') ?? '';
+  const college = params.get('college') ?? '';
   const sort = params.get('sort') ?? 'new';
   const page = Math.max(1, Number(params.get('page') ?? '1') || 1);
   const [qInput, setQInput] = useState(q);
@@ -23,12 +25,17 @@ export default function Search() {
   useEffect(() => setQInput(q), [q]);
 
   const data = useAsync<Paginated<MaterialListItem> | null>(
-    () => (user ? api.get<Paginated<MaterialListItem>>(`/api/materials${qs({ q, type, sort, page, size: PAGE_SIZE })}`) : Promise.resolve(null)),
-    [user?.id, q, type, sort, page],
+    () =>
+      user
+        ? api.get<Paginated<MaterialListItem>>(
+            `/api/materials${qs({ q, type, college, sort, page, size: PAGE_SIZE })}`,
+          )
+        : Promise.resolve(null),
+    [user?.id, q, type, college, sort, page],
   );
 
   function update(next: Record<string, string>) {
-    const merged: Record<string, string> = { q, type, sort, page: String(page) };
+    const merged: Record<string, string> = { q, type, college, sort, page: String(page) };
     Object.assign(merged, next);
     for (const k of Object.keys(merged)) {
       if (!merged[k] || (k === 'page' && merged[k] === '1') || (k === 'sort' && merged[k] === 'new')) delete merged[k];
@@ -48,13 +55,15 @@ export default function Search() {
         <div className="page-head">
           <div>
             <h1>找资料</h1>
-            <p className="sub">登录后可按课程、教师、类型检索。</p>
+            <p className="sub">登录后可按课程、教师、学院、类型检索。</p>
           </div>
         </div>
         <PublicSummaryPanel />
       </>
     );
   }
+
+  const hasFilter = Boolean(q || type || college);
 
   return (
     <>
@@ -75,6 +84,22 @@ export default function Search() {
             onChange={(e) => setQInput(e.target.value)}
             aria-label="关键词"
           />
+          <select
+            className="input"
+            value={college}
+            onChange={(e) => update({ college: e.target.value, page: '1' })}
+            aria-label="学院"
+          >
+            <option value="">全部学院</option>
+            {college && !(COLLEGES as readonly string[]).includes(college) ? (
+              <option value={college}>{college}</option>
+            ) : null}
+            {COLLEGES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
           <select className="input" value={sort} onChange={(e) => update({ sort: e.target.value, page: '1' })}>
             <option value="new">最新</option>
             <option value="old">最早</option>
@@ -120,8 +145,9 @@ export default function Search() {
                   {item.preview_url ? <img className="mat-thumb" src={item.preview_url} alt="" /> : null}
                   <span className="mat-title">{item.title}</span>
                   <span className="mat-meta">
-                    <span>{courseLabel(item.course_code, item.course_name)}</span>
-                    <span>{termLabel(item.term)}</span>
+                    {courseLabel(item.course_code, item.course_name) ? (
+                      <span>{courseLabel(item.course_code, item.course_name)}</span>
+                    ) : null}
                     {item.college ? <span>{item.college}</span> : null}
                     {item.content_kind === 'github' && item.asset_size > 0 ? <span>{formatBytes(item.asset_size)}</span> : null}
                   </span>
@@ -141,8 +167,8 @@ export default function Search() {
           </>
         ) : (
           <Empty
-            title={q || type ? '没有匹配' : '还没有资料'}
-            hint={q || type ? '换个关键词试试。' : '你可以成为第一个上传的人。'}
+            title={hasFilter ? '没有匹配' : '还没有资料'}
+            hint={hasFilter ? '换个关键词或筛选条件试试。' : '你可以成为第一个上传的人。'}
             action={
               <Link className="btn btn-primary" to="/submit">
                 上传

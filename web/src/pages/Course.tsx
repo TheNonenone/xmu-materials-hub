@@ -4,7 +4,6 @@ import { api } from '../api';
 import { useAsync, useCopy, useDocumentTitle } from '../lib/hooks';
 import { Card, Empty, ErrorBox, Loading } from '../ui';
 import { MATERIAL_TYPES, type MaterialListItem, type MaterialType } from '../../../shared/types';
-import { termLabel } from '../../../shared/naming';
 
 interface CourseResp {
   course: { code: string; name: string; college: string | null };
@@ -83,7 +82,6 @@ export default function Course() {
               {item.preview_url ? <img className="mat-thumb" src={item.preview_url} alt="" /> : null}
               <span className="mat-title">{item.title}</span>
               <span className="mat-meta">
-                <span>{termLabel(item.term)}</span>
                 {item.college ? <span>{item.college}</span> : null}
                 {item.submitter_name ? <span>{item.submitter_name}</span> : null}
               </span>

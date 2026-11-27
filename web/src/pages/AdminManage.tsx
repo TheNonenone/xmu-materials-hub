@@ -16,7 +16,6 @@ import {
   formatDate,
 } from '../ui';
 import { MATERIAL_TYPES, STATUSES, STATUS_LABELS, type QuotaInfo, type SubmissionStatus } from '../../../shared/types';
-import { termLabel } from '../../../shared/naming';
 import { ACTION_LABELS, OwnerVerdict } from './AdminParts';
 import { MetadataEditor, type EditableMeta } from '../MetadataEditor';
 
@@ -28,7 +27,6 @@ interface AdminSubmission {
   id: string;
   title: string;
   course_code: string;
-  term: string;
   material_type: string;
   status: SubmissionStatus;
   submitter_github: string | null;
@@ -161,8 +159,7 @@ export function SubmissionsPage() {
                       </div>
                     </td>
                     <td className="nowrap">
-                      {item.course_code}
-                      <div className="tiny muted">{termLabel(item.term)}</div>
+                      {item.course_code === 'general' ? '' : item.course_code}
                     </td>
                     <td>
                       <StatusPill status={item.status} />
@@ -192,7 +189,7 @@ export function SubmissionsPage() {
                       >
                         改状态
                       </button>
-                      {user?.is_owner ? (
+                      {item.status !== 'published' && user?.is_owner ? (
                         <div className="mt-1">
                           <OwnerVerdict submissionId={item.id} onDone={reload} />
                         </div>

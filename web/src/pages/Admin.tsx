@@ -5,7 +5,6 @@ import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { Card, Empty, ErrorBox, Field, Loading, Modal, formatBytes, formatDate } from '../ui';
 import { MATERIAL_TYPES } from '../../../shared/types';
-import { termLabel } from '../../../shared/naming';
 import { ACTION_LABELS, OwnerVerdict, adminNav } from './AdminParts';
 import { AuditPage, RightsPage, SubmissionsPage, SuggestionsPage, UsersPage } from './AdminManage';
 import AdminQuiz from './AdminQuiz';
@@ -43,7 +42,6 @@ interface ArbitrationItem {
   id: string;
   title: string;
   course_code: string;
-  term: string;
   material_type: string;
   submitter_github: string | null;
   created_at: number;
@@ -60,7 +58,6 @@ interface ArbitrationDetail {
     course_code: string;
     course_name: string | null;
     teacher: string | null;
-    term: string;
     material_type: string;
     tags: string[];
     quoted_sources: Record<string, unknown> | null;
@@ -267,7 +264,7 @@ function ArbitrationsPage() {
                 <div>
                   <h3 style={{ fontSize: 16 }}>{item.title}</h3>
                   <p className="small muted meta">
-                    {item.course_code} · {termLabel(item.term)} ·{' '}
+                    {item.course_code !== 'general' ? `${item.course_code} · ` : ''}
                     {item.content_kind === 'link' ? '链接上传' : formatBytes(item.asset_size)} · 提交于{' '}
                     {formatDate(item.created_at, true)}
                   </p>
@@ -326,9 +323,10 @@ function ArbitrationDetailPage() {
         <div>
           <h1>{item.title}</h1>
           <p className="sub">
-            {item.course_code}
-            {item.course_name ? ` · ${item.course_name}` : ''} · {termLabel(item.term)} · 提交于{' '}
-            {formatDate(item.created_at, true)}
+            {item.course_code !== 'general' ? item.course_code : ''}
+            {item.course_name && item.course_code !== 'general' ? ` · ${item.course_name}` : ''}
+            {item.course_code !== 'general' ? ' · ' : ''}
+            提交于 {formatDate(item.created_at, true)}
           </p>
         </div>
         <Link className="btn btn-ghost" to="/admin/arbitrations">

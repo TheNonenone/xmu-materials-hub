@@ -135,7 +135,7 @@ export function MetadataEditor({
             className="input"
             value={form.course_name}
             onChange={(e) => setForm({ ...form, course_name: e.target.value })}
-            placeholder="留空归入「未分类」"
+            placeholder="留空则不在资料页显示课程"
           />
         </Field>
         <Field label="学院">

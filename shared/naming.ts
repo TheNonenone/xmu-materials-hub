@@ -100,9 +100,10 @@ export function termLabel(term: string): string {
   return `${p.year} 年${p.season === 'f' ? '秋' : p.season === 's' ? '春' : '夏'}季学期`;
 }
 
-/** 课程展示名：没有课程名时，把内部占位代码 general 显示为「未分类」 */
+/** 课程展示名：没有课程时返回空串，不再显示「未分类」。 */
 export function courseLabel(code: string, name: string | null | undefined): string {
-  return name || (code === 'general' ? '未分类' : code);
+  if (code === 'general') return '';
+  return name || code;
 }
 
 /** 由课程名生成稳定课程代码：能用 slug 就用，否则用短哈希；空名归到 general */

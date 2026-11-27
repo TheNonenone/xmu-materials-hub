@@ -1468,3 +1468,12 @@ TURNSTILE_SECRET
 - 「批量复制」改名「历史上传记录」，打开本机全部历史记录窗口；窗口只保留复制全部 / 复制选中。
 - 删除「标记」功能：移除列、按钮、以及 `submitted_to_site` 字段；加载旧 history.json 时顺手清掉该字段。
 - 上传开始时清空「本次上传内容」，上传成功的文件同时写入 history.json 与本次列表。
+
+---
+
+## 42. 2026-11-28 找资料学院筛选、移除学期与未分类、已发布条目动作
+
+- 「找资料」增加学院下拉（与上传页共用 `web/src/lib/colleges.ts`），`GET /api/materials` 支持 `college` 精确筛选。
+- 每份资料不再显示「上传学期」：前端移除所有 `termLabel` 展示，公开的 `MaterialListItem` / `MaterialDetail` / `RankItem` 与 `/api/rankings` 不再返回 `term`；DB 的 `submissions.term` 仅保留给 GitHub tag/资产名生成，不再进入公开接口。
+- 没有课程名的资料（内部 `general`）不再显示「未分类」：`courseLabel` 对 `general` 返回空串，详情不再渲染课程链接，搜索/榜单/我的/审核都跳过空课程；MetadataEditor 提示改为「留空则不在资料页显示课程」。
+- 条目管理：已发布条目右侧只保留「编辑信息 / 改状态」，不再显示站点所有者的一票通过 / 一票否决；一票按钮只对非发布状态出现。

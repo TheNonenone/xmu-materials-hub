@@ -22,6 +22,7 @@ const user = {
 
 let sessionUser: typeof user | null = { ...user };
 let quizQuestions: { id: string; question: string; options: string[] }[] = [];
+let adminSubmissions: unknown[] = [];
 
 const summary = {
   total: 6,
@@ -36,7 +37,6 @@ const material = {
   course_code: 'math101',
   course_name: '高等数学 A',
   teacher: null,
-  term: '2026f',
   material_type: 'lecture_notes',
   asset_size: 1258291,
   published_at: 1760000000,
@@ -80,7 +80,6 @@ const rankFixture = {
       course_code: 'math101',
       course_name: '高等数学 A',
       teacher: null,
-      term: '2026f',
       material_type: 'lecture_notes',
       college: '数学科学学院',
       preview_url: null,
@@ -173,7 +172,7 @@ function route(url: URL): Response {
   if (/^\/api\/review\/[^/]+$/.test(p)) return json({ item: reviewItem, my_review: null });
   if (p === '/api/admin/overview') return json(overview);
   if (p === '/api/admin/arbitrations') return json({ items: [], total: 0 });
-  if (p === '/api/admin/submissions') return json({ items: [], total: 0 });
+  if (p === '/api/admin/submissions') return json({ items: adminSubmissions, total: adminSubmissions.length });
   if (p === '/api/admin/rights') return json({ items: [], total: 0 });
   if (p === '/api/admin/whitelist') return json({ items: [], total: 0 });
   if (p === '/api/admin/users') return json({ items: [], total: 0 });
@@ -185,6 +184,7 @@ function route(url: URL): Response {
 beforeEach(() => {
   sessionUser = { ...user };
   quizQuestions = [{ id: 'q1', question: '以下哪类资料本站绝对不收？', options: ['整本教材扫描件', '本人原创笔记'] }];
+  adminSubmissions = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
@@ -222,6 +222,9 @@ describe('前端页面冒烟测试', () => {
     renderAt('/search?q=math101');
     await waitFor(() => expect(screen.getAllByText('找资料').length).toBeGreaterThan(0));
     await waitFor(() => expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy());
+    expect(screen.getByLabelText('学院')).toBeTruthy();
+    expect(screen.getByRole('option', { name: '全部学院' })).toBeTruthy();
+    expect(screen.queryByText(/学期/)).toBeNull();
   });
 
   it('资料详情渲染下载入口', async () => {
@@ -308,6 +311,22 @@ describe('前端页面冒烟测试', () => {
     expect(screen.getByText(/类型选择正确/)).toBeTruthy();
     expect(screen.getByText('给出你的结论')).toBeTruthy();
     expect(screen.getByText('站点所有者一票权')).toBeTruthy();
+  });
+
+  it('条目管理里已发布条目不显示一票按钮', async () => {
+    adminSubmissions = [
+      {
+        ...material,
+        status: 'published',
+        needs_arbitration: 0,
+        asset_size: material.asset_size,
+      },
+    ];
+    renderAt('/admin/submissions');
+    await waitFor(() => expect(screen.getByText(material.title)).toBeTruthy());
+    expect(screen.queryByText('一票通过')).toBeNull();
+    expect(screen.queryByText('一票否决')).toBeNull();
+    expect(screen.getByText('改状态')).toBeTruthy();
   });
 
   it('权利通道渲染', async () => {

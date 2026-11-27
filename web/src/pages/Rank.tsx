@@ -3,7 +3,7 @@ import { api, qs } from '../api';
 import { useDocumentTitle, useAsync } from '../lib/hooks';
 import { Card, Empty, ErrorBox, Loading } from '../ui';
 import { MATERIAL_TYPES, type MaterialType, type RankingResponse } from '../../../shared/types';
-import { courseLabel, termLabel } from '../../../shared/naming';
+import { courseLabel } from '../../../shared/naming';
 
 export default function Rank() {
   useDocumentTitle('榜单');
@@ -111,8 +111,7 @@ export default function Rank() {
                 <span className="rank-main">
                   <b>{item.title}</b>
                   <span>
-                    {courseLabel(item.course_code, item.course_name)}
-                    {item.college ? ` · ${item.college}` : ''} · {termLabel(item.term)}
+                    {[courseLabel(item.course_code, item.course_name), item.college].filter(Boolean).join(' · ')}
                   </span>
                 </span>
                 <span className="counts">

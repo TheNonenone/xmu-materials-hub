@@ -8,6 +8,7 @@ export interface MaterialFilters {
   term?: string | null;
   type?: string | null;
   tag?: string | null;
+  college?: string | null;
   sort?: string | null;
   page: number;
   size: number;
@@ -59,6 +60,10 @@ function buildPublicFilters(f: MaterialFilters): {
   if (f.tag) {
     where.push('s.tags LIKE ?');
     binds.push(`%"${f.tag}"%`);
+  }
+  if (f.college) {
+    where.push('s.college = ?');
+    binds.push(f.college.trim().slice(0, 60));
   }
 
   // 课程代码精确匹配优先；参数走 bind，不拼进 SQL

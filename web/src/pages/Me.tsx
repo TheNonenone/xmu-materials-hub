@@ -6,14 +6,13 @@ import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { readImageAsDataUrl } from '../lib/files';
 import { Card, Empty, ErrorBox, Field, Loading, StatusPill, formatDate } from '../ui';
 import { MATERIAL_TYPES, STATUS_HINTS, type MaterialType, type SubmissionStatus } from '../../../shared/types';
-import { courseLabel, termLabel } from '../../../shared/naming';
+import { courseLabel } from '../../../shared/naming';
 
 interface MineItem {
   id: string;
   title: string;
   course_code: string;
   course_name: string | null;
-  term: string;
   material_type: MaterialType;
   status: SubmissionStatus;
   created_at: number;
@@ -268,8 +267,9 @@ export default function Me() {
                     {item.status === 'published' ? <Link to={`/m/${item.id}`}>{item.title}</Link> : item.title}
                   </h3>
                   <p className="mat-meta">
-                    <span>{courseLabel(item.course_code, item.course_name)}</span>
-                    <span>{termLabel(item.term)}</span>
+                    {courseLabel(item.course_code, item.course_name) ? (
+                      <span>{courseLabel(item.course_code, item.course_name)}</span>
+                    ) : null}
                     {item.college ? <span>{item.college}</span> : null}
                     <span>{formatDate(item.created_at)}</span>
                     <span>♥ {item.like_count}</span>

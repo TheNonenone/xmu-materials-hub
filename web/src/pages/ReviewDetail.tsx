@@ -12,7 +12,7 @@ import {
   REVIEW_CHECKLIST,
   type MaterialType,
 } from '../../../shared/types';
-import { courseLabel, termLabel } from '../../../shared/naming';
+import { courseLabel } from '../../../shared/naming';
 
 interface ReviewItem {
   id: string;
@@ -21,7 +21,6 @@ interface ReviewItem {
   course_code: string;
   course_name: string | null;
   teacher: string | null;
-  term: string;
   material_type: MaterialType;
   tags: string[];
   quoted_sources: Record<string, unknown> | null;
@@ -129,9 +128,10 @@ export default function ReviewDetail() {
         <div>
           <h1>{item.title}</h1>
           <p className="sub">
-            {courseLabel(item.course_code, item.course_name)}
-            {item.course_name ? ` · ${item.course_name}` : ''} · {termLabel(item.term)} · 提交于{' '}
-            {formatDate(item.created_at, true)}
+            {courseLabel(item.course_code, item.course_name)
+              ? `${courseLabel(item.course_code, item.course_name)} · `
+              : ''}
+            提交于 {formatDate(item.created_at, true)}
           </p>
         </div>
         <Link className="btn btn-ghost" to="/review">

@@ -9,6 +9,7 @@ import {
   normalizeTerm,
   parseReleaseUrl,
   slugify,
+  courseLabel,
 } from '../shared/naming';
 
 describe('命名规范 (DESIGN §5)', () => {
@@ -24,6 +25,13 @@ describe('命名规范 (DESIGN §5)', () => {
     expect(normalizeTerm('2024S')).toBe('2024s');
     expect(normalizeTerm('24f')).toBeNull();
     expect(normalizeTerm('2024x')).toBeNull();
+  });
+
+  it('没有课程时不显示「未分类」', () => {
+    expect(courseLabel('general', null)).toBe('');
+    expect(courseLabel('general', '未分类')).toBe('');
+    expect(courseLabel('math101', '高等数学 A')).toBe('高等数学 A');
+    expect(courseLabel('math101', null)).toBe('math101');
   });
 
   it('生成合规的 tag 与资产名', () => {

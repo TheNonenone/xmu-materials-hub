@@ -5,7 +5,7 @@ import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { Card, Empty, ErrorBox, Loading, LoginGate, StatusPill, formatBytes, formatDate } from '../ui';
 import { MATERIAL_TYPES, STATUS_LABELS, type MaterialDetail, type QuotaInfo } from '../../../shared/types';
-import { courseLabel, termLabel } from '../../../shared/naming';
+import { courseLabel } from '../../../shared/naming';
 
 function displaySource(item: MaterialDetail): string {
   if (item.content_kind === 'github' && item.repo_owner && item.repo_name) {
@@ -179,10 +179,11 @@ export default function Detail() {
       <div className="detail-head">
         <div className="detail-badges">
           <span className="badge badge-lamp">{typeMeta?.label ?? item.material_type}</span>
-          <span className="badge">{termLabel(item.term)}</span>
-          <Link className="badge" to={`/c/${item.course_code}`}>
-            {courseLabel(item.course_code, item.course_name)}
-          </Link>
+          {courseLabel(item.course_code, item.course_name) ? (
+            <Link className="badge" to={`/c/${item.course_code}`}>
+              {courseLabel(item.course_code, item.course_name)}
+            </Link>
+          ) : null}
           {item.college ? <span className="badge">{item.college}{item.department ? ` · ${item.department}` : ''}</span> : null}
           {item.teacher_authorized ? <span className="badge badge-green">已获教师授权</span> : null}
           {unavailable ? <StatusPill status={item.status} /> : null}

@@ -706,6 +706,16 @@ async function main() {
   ok(Boolean(linkDetail.data?.item?.preview_url), '详情带预览图');
   const linkCourseCode = linkDetail.data?.item?.course_code;
 
+  const collegeFiltered = await call(
+    `/api/materials?size=50&college=${encodeURIComponent('信息学院')}`,
+    { session: student },
+  );
+  ok(
+    (collegeFiltered.data?.items ?? []).length > 0 &&
+      (collegeFiltered.data?.items ?? []).every((x) => x.college === '信息学院'),
+    '学院筛选只返回该学院',
+  );
+
   const coursePage = await call(`/api/courses/${encodeURIComponent(linkCourseCode)}`);
   eq(coursePage.status, 200, '课程页可公开访问');
   ok((coursePage.data?.items ?? []).some((x) => x.id === linkId), '课程页聚合到这份资料');
