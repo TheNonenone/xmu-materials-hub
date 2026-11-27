@@ -15,6 +15,7 @@ import {
 import { findSubmissionById, setSubmissionStatus } from '../db/submissions';
 import { findUserById, setProbation } from '../db/users';
 import { writeAudit } from '../db/audit';
+import { maskEmail } from '../../shared/naming';
 
 /* ------------------------------ 题库管理 ------------------------------ */
 
@@ -135,7 +136,7 @@ export async function attempts(c: ApiContext): Promise<Response> {
     items: rows.map((r) => ({
       id: r.id,
       user_id: r.user_id,
-      edu_email: r.edu_email,
+      edu_email: maskEmail(r.edu_email),
       github_login: r.github_login,
       answers: (() => {
         try {
@@ -171,7 +172,7 @@ export async function setUserProbation(c: ApiContext): Promise<Response> {
     action: 'owner_set_probation',
     targetType: 'user',
     targetId: target.id,
-    payload: { probation, email: target.edu_email },
+    payload: { probation, user_id: target.id },
     now,
   });
   return json({ ok: true, probation });

@@ -1380,3 +1380,11 @@ TURNSTILE_SECRET
 - 新增 `site_settings.uploader_download_url`；未设置时使用 `/downloads/chuandeng-uploader.zip`。
 - 后台 owner-only「上传助手」页面编辑链接，支持 http(s) 外链或 `/` 开头的站内路径；恢复默认会删除该设置。
 - 上传页通过公开 `GET /api/uploader` 渲染下载地址，避免把链接写死在前端。
+
+---
+
+## 33. 2026-11-27 学号脱敏
+
+- 学号位于邮箱 local-part；所有界面统一用 `maskEmail` 显示为 `***@域名`。
+- 覆盖 publicUser、后台用户列表、答题记录、意见建议、审计 payload；默认昵称回退为「同学」。
+- 建议表单联系方式不再显示或预填用户邮箱；学号仍仅服务端保存。

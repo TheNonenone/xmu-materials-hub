@@ -3,6 +3,7 @@ import { readSession } from './session';
 import { findUserById } from '../db/users';
 import { fail } from '../lib/http';
 import type { UserRow } from '../db/types';
+import { maskEmail } from '../../shared/naming';
 
 export async function loadUser(env: Env, request: Request): Promise<UserRow | null> {
   const session = await readSession(env, request);
@@ -47,7 +48,7 @@ export function isProbation(user: UserRow): boolean {
 export function publicUser(user: UserRow) {
   return {
     id: user.id,
-    edu_email: user.edu_email,
+    edu_email: maskEmail(user.edu_email),
     github_login: user.github_login,
     display_name: user.display_name,
     avatar: user.avatar,

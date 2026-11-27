@@ -302,7 +302,7 @@ async function main() {
   const mePromoted = await call('/api/me', { session: quizUser });
   eq(mePromoted.data?.user?.probation, false, '答题通过后转为正式身份');
   const attemptsList = await call('/api/owner/quiz/attempts', { session: admin });
-  ok((attemptsList.data?.items ?? []).some((a) => a.edu_email === quizEmail), '所有者能看到答题记录');
+  ok((attemptsList.data?.items ?? []).some((a) => a.edu_email === '***@stu.xmu.edu.cn'), '所有者能看到答题记录（邮箱已脱敏）');
   const nonOwnerQuiz = await call('/api/owner/quiz/questions', { session: student });
   eq(nonOwnerQuiz.status, 404, '非所有者不能访问题库接口');
   const nonOwnerQuizPage = await call('/admin/quiz', { session: student });
@@ -866,6 +866,7 @@ async function main() {
   const sugRow = (sugList.data?.items ?? []).find((x) => x.content.includes(RUN));
   ok(Boolean(sugRow), '管理员能看到建议');
   eq(sugRow?.contact, 'e2e@example.com', '建议联系方式保留');
+  eq(sugRow?.edu_email, '***@stu.xmu.edu.cn', '建议列表不显示学号');
   const sugRead = await call(`/api/admin/suggestions/${sugRow?.id}/status`, {
     method: 'POST',
     session: admin,

@@ -36,7 +36,7 @@ export async function setRole(c: ApiContext): Promise<Response> {
     action: 'dev_set_role',
     targetType: 'user',
     targetId: user.id,
-    payload: { role, email, probation: false, is_owner: role === 'admin' },
+    payload: { role, user_id: caller.id, probation: false, is_owner: role === 'admin' },
     now: nowSec(),
   });
   console.log(`[dev] 已将 ${email} 设为 ${role}（probation=0${role === 'admin' ? ', owner=1' : ''}）`);

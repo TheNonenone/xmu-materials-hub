@@ -118,6 +118,14 @@ export function deriveCourseCode(name: string): string {
   return `c${(h >>> 0).toString(36)}`;
 }
 
+/** 学号在邮箱前缀里；展示时整个 local-part 都遮掉，只保留域名 */
+export function maskEmail(email: string | null | undefined): string {
+  if (!email) return '';
+  const at = email.lastIndexOf('@');
+  if (at <= 0) return '***';
+  return `***${email.slice(at)}`;
+}
+
 export interface NamingInput {
   courseCode: string;
   term: string;

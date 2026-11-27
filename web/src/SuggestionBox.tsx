@@ -123,7 +123,7 @@ export default function SuggestionBox() {
                     value={contact}
                     onChange={(e) => setContact(e.target.value)}
                     maxLength={100}
-                    placeholder={user.edu_email}
+                    placeholder="QQ / 邮箱（可选）"
                   />
                 </Field>
                 <div className="modal-actions">

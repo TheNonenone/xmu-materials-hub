@@ -40,7 +40,7 @@ pnpm dev              # = build + wrangler dev，http://127.0.0.1:8787
 ```bash
 pnpm typecheck   # worker + web 两套 TS
 pnpm test        # 56 个单元/组件测试（命名、校验、判卷、哈希、页面渲染）
-pnpm e2e         # 224 项端到端检查（需先 pnpm dev 起着）
+pnpm e2e         # 225 项端到端检查（需先 pnpm dev 起着）
 ```
 
 `pnpm e2e` 每次用全新的 `+<runid>` 邮箱登录，不依赖种子账号，也不会撞验证码限流。
@@ -346,3 +346,10 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
 - 所有者在「后台 → 上传助手」可改为任意 `https://` 外链或以 `/` 开头的站内路径；可一键恢复默认。
 - 公开接口 `GET /api/uploader` 返回 `{url, default_url, custom, updated_at}`；上传页读取它渲染下载按钮。
 - 修改/恢复写审计（`uploader_link_updated` / `uploader_link_reset`）。
+
+### 3.17 学号脱敏
+
+- `publicUser` 的 `edu_email` 统一返回 `***@域名`；前端不再用邮箱前缀当默认昵称。
+- 后台用户列表、答疑记录、意见建议、审计 payload 中的邮箱也统一脱敏。
+- 建议表单的联系方式 placeholder 不再显示用户邮箱。
+- 学号仍只存在服务端 `users.student_id` 与邮箱字段，不进入任何公开字段。

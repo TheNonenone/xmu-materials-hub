@@ -4,6 +4,7 @@ import { nowSec } from '../lib/time';
 import { requireAdmin, requireUser } from '../auth/guard';
 import { consume } from '../lib/rate-limit';
 import { writeAudit } from '../db/audit';
+import { maskEmail } from '../../shared/naming';
 
 export async function createSuggestion(c: ApiContext): Promise<Response> {
   const user = await requireUser(c.env, c.request);
@@ -43,8 +44,23 @@ export async function adminSuggestions(c: ApiContext): Promise<Response> {
      ORDER BY s.created_at DESC LIMIT 100`,
   )
     .bind(...binds)
-    .all();
-  return json({ items: rows.results ?? [] });
+    .all<{
+      id: string;
+      user_id: string;
+      content: string;
+      contact: string | null;
+      status: string;
+      created_at: number;
+      handled_at: number | null;
+      edu_email: string;
+      github_login: string | null;
+    }>();
+  return json({
+    items: (rows.results ?? []).map((r) => ({
+      ...r,
+      edu_email: maskEmail(r.edu_email),
+    })),
+  });
 }
 
 export async function markSuggestion(c: ApiContext): Promise<Response> {

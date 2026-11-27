@@ -41,7 +41,7 @@ export default function Layout() {
   }
 
   const probating = user?.probation && user.role === 'student' && !user.is_owner;
-  const name = user?.display_name || user?.github_login || user?.edu_email.split('@')[0] || '我';
+  const name = user?.display_name || user?.github_login || '同学';
   const initial = name.slice(0, 1);
 
   return (

@@ -20,7 +20,7 @@ import {
   revokeWhitelist,
 } from '../db/whitelist';
 import { listUsers, setUserRole, setUserStatus, findUserById } from '../db/users';
-import { normalizeCourseCode } from '../../shared/naming';
+import { maskEmail, normalizeCourseCode } from '../../shared/naming';
 import { parseJsonArray, parseJsonObject } from '../db/map';
 import { STATUSES } from '../../shared/types';
 import { getQuota, getQuotasForUsers } from '../quota';
@@ -30,6 +30,22 @@ function paging(c: ApiContext): { limit: number; offset: number } {
   const limit = Math.min(100, Math.max(1, Number(q.get('limit') ?? 20) || 20));
   const offset = Math.max(0, Number(q.get('offset') ?? 0) || 0);
   return { limit, offset };
+}
+
+const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+
+/** 审计里的旧邮箱也脱敏，避免学号出现在后台历史记录 */
+function redactPayload(value: unknown): unknown {
+  if (typeof value === 'string') return value.replace(EMAIL_RE, (m) => maskEmail(m));
+  if (Array.isArray(value)) return value.map(redactPayload);
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = redactPayload(v);
+    }
+    return out;
+  }
+  return value;
 }
 
 export async function overview(c: ApiContext): Promise<Response> {
@@ -44,7 +60,7 @@ export async function overview(c: ApiContext): Promise<Response> {
       target_type: a.target_type,
       target_id: a.target_id,
       created_at: a.created_at,
-      payload: parseJsonObject(a.payload),
+      payload: redactPayload(parseJsonObject(a.payload)),
     })),
   });
 }
@@ -134,7 +150,7 @@ export async function arbitrationDetail(c: ApiContext): Promise<Response> {
       actor_id: a.actor_id,
       action: a.action,
       created_at: a.created_at,
-      payload: parseJsonObject(a.payload),
+      payload: redactPayload(parseJsonObject(a.payload)),
     })),
   });
 }
@@ -354,7 +370,7 @@ export async function users(c: ApiContext): Promise<Response> {
   return json({
     items: data.items.map((u) => ({
       id: u.id,
-      edu_email: u.edu_email,
+      edu_email: maskEmail(u.edu_email),
       github_login: u.github_login,
       role: u.role,
       status: u.status,
@@ -463,7 +479,7 @@ export async function auditLog(c: ApiContext): Promise<Response> {
       action: a.action,
       target_type: a.target_type,
       target_id: a.target_id,
-      payload: parseJsonObject(a.payload),
+      payload: redactPayload(parseJsonObject(a.payload)),
       created_at: a.created_at,
     })),
     total: data.total,
