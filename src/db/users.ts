@@ -52,6 +52,11 @@ export async function setGithubLogin(db: D1Database, id: string, login: string):
   await db.prepare('UPDATE users SET github_login = ? WHERE id = ?').bind(login, id).run();
 }
 
+/** 写入用户自设密码的哈希（PBKDF2） */
+export async function setPasswordHash(db: D1Database, id: string, hash: string): Promise<void> {
+  await db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(hash, id).run();
+}
+
 export async function listUsers(
   db: D1Database,
   args: { q?: string | null; limit: number; offset: number },

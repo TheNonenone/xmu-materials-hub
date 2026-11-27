@@ -83,6 +83,7 @@ export interface MeUser {
   status: string;
   is_owner: boolean;
   probation: boolean;
+  has_password: boolean;
   created_at: number;
   last_login_at: number | null;
 }

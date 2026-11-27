@@ -2,19 +2,29 @@ import { SESSION_COOKIE, SESSION_TTL_SEC, type Env } from '../env';
 import { parseCookies, serializeCookie } from '../lib/http';
 import { randomHex } from '../lib/crypto';
 
+/** 登录方式：验证码会话可以当作"邮箱所有权"的证明，用于忘记密码时重设 */
+export type LoginMethod = 'code' | 'password';
+
 export interface SessionData {
   userId: string;
   role: string;
   exp: number;
+  method?: LoginMethod;
 }
 
 function key(sid: string): string {
   return `sess:${sid}`;
 }
 
-export async function createSession(env: Env, userId: string, role: string, secure: boolean): Promise<string> {
+export async function createSession(
+  env: Env,
+  userId: string,
+  role: string,
+  secure: boolean,
+  method: LoginMethod,
+): Promise<string> {
   const sid = randomHex(32);
-  const data: SessionData = { userId, role, exp: Date.now() / 1000 + SESSION_TTL_SEC };
+  const data: SessionData = { userId, role, exp: Date.now() / 1000 + SESSION_TTL_SEC, method };
   await env.KV.put(key(sid), JSON.stringify(data), { expirationTtl: SESSION_TTL_SEC });
   return serializeCookie(SESSION_COOKIE, sid, { maxAge: SESSION_TTL_SEC, secure });
 }

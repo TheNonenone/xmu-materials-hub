@@ -5,6 +5,8 @@ import { useAuth } from '../auth';
 import { useDocumentTitle } from '../lib/hooks';
 import { Card, ErrorBox, Field } from '../ui';
 
+const MAIL_URL = 'https://mail.stu.xmu.edu.cn/';
+
 export default function Login() {
   useDocumentTitle('登录');
   const { user, refresh } = useAuth();
@@ -75,35 +77,65 @@ export default function Login() {
     }
   }
 
-  function backToEmail() {
-    setMode('code');
+  function switchMode(nextMode: 'code' | 'password') {
+    setMode(nextMode);
     setError(null);
     setSent(false);
     setCode('');
     setDevCode(null);
+    setPassword('');
   }
 
   return (
     <div className="auth-card">
       <Card>
-        <h1>{mode === 'password' ? '测试账号登录' : sent ? '输入验证码' : '校园邮箱登录'}</h1>
+        <div className="auth-tabs" role="tablist" aria-label="登录方式">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'code'}
+            className={`auth-tab${mode === 'code' ? ' active' : ''}`}
+            onClick={() => switchMode('code')}
+          >
+            验证码登录
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'password'}
+            className={`auth-tab${mode === 'password' ? ' active' : ''}`}
+            onClick={() => switchMode('password')}
+          >
+            密码登录
+          </button>
+        </div>
+
+        <h1>{mode === 'password' ? '密码登录' : sent ? '输入验证码' : '校园邮箱登录'}</h1>
         <p className="auth-lead">
           {mode === 'password'
-            ? '仅限站长预置的测试账号；普通同学请使用校园邮箱验证码。'
+            ? '用校园邮箱和密码登录。首次登录请先用邮箱验证码，登录后可在「我的」里设置密码。'
             : sent
               ? `验证码已发往 ${email}，10 分钟内有效。`
               : '只有厦大学生邮箱 @stu.xmu.edu.cn 可以登录'}
+        </p>
+
+        <p className="auth-mail-note">
+          学生邮箱进入地址：
+          <a href={MAIL_URL} target="_blank" rel="noreferrer noopener">
+            {MAIL_URL}
+          </a>
         </p>
 
         {error ? <ErrorBox error={error} /> : null}
 
         {mode === 'password' ? (
           <form className="stack mt-2" onSubmit={passwordLogin}>
-            <Field label="测试账号" required>
+            <Field label="校园邮箱" required hint="例如 2024xxxxxx@stu.xmu.edu.cn">
               <input
                 className="input"
-                type="text"
+                type="email"
                 autoComplete="username"
+                placeholder=""
                 value={account}
                 onChange={(e) => setAccount(e.target.value)}
                 required
@@ -119,15 +151,15 @@ export default function Login() {
                 required
               />
             </Field>
+            <p className="tiny muted">
+              还没设置密码？先用「验证码登录」登录，再到「我的」里设置。忘记密码同理，重设后旧密码立即失效。
+            </p>
             <button
               className="btn btn-primary btn-block"
               type="submit"
               disabled={busy || !account.trim() || !password}
             >
               {busy ? '正在登录…' : '登录'}
-            </button>
-            <button type="button" className="link-btn small center" onClick={backToEmail}>
-              返回校园邮箱登录
             </button>
           </form>
         ) : !sent ? (

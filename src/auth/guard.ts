@@ -56,6 +56,7 @@ export function publicUser(user: UserRow) {
     status: user.status,
     is_owner: user.is_owner === 1,
     probation: user.probation === 1,
+    has_password: Boolean(user.password_hash),
     created_at: user.created_at,
     last_login_at: user.last_login_at,
   };

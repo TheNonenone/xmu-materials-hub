@@ -15,6 +15,7 @@ const user = {
   status: 'active',
   is_owner: true,
   probation: false,
+  has_password: true,
   created_at: 1760000000,
   last_login_at: 1760000000,
 };
@@ -325,6 +326,25 @@ describe('前端页面冒烟测试', () => {
     renderAt('/login');
     await waitFor(() => expect(screen.getByRole('heading', { name: '校园邮箱登录' })).toBeTruthy());
     expect(screen.getByText('发送验证码')).toBeTruthy();
+    // 学生邮箱入口的小字说明
+    expect(screen.getByRole('link', { name: 'https://mail.stu.xmu.edu.cn/' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '密码登录' })).toBeTruthy();
+  });
+
+  it('登录页可切到密码登录', async () => {
+    sessionUser = null;
+    renderAt('/login?mode=password');
+    await waitFor(() => expect(screen.getByRole('heading', { name: '密码登录' })).toBeTruthy());
+    expect(screen.getByText(/首次登录请先用邮箱验证码/)).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '验证码登录' })).toBeTruthy();
+  });
+
+  it('个人中心显示密码设置区块', async () => {
+    sessionUser = { ...user, has_password: false };
+    renderAt('/me');
+    await waitFor(() => expect(screen.getByText('登录密码')).toBeTruthy());
+    expect(screen.getByText('未设置')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '设置密码' })).toBeTruthy();
   });
 
   it('临时身份可以打开入门答题并看到题目', async () => {

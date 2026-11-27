@@ -4,7 +4,7 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { readImageAsDataUrl } from '../lib/files';
-import { Card, Empty, ErrorBox, Loading, StatusPill, formatDate } from '../ui';
+import { Card, Empty, ErrorBox, Field, Loading, StatusPill, formatDate } from '../ui';
 import { MATERIAL_TYPES, STATUS_HINTS, type MaterialType, type SubmissionStatus } from '../../../shared/types';
 import { courseLabel, termLabel } from '../../../shared/naming';
 
@@ -43,6 +43,10 @@ export default function Me() {
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<unknown>(null);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const hasPassword = user?.has_password === true;
 
   async function saveName() {
     setBusy('name');
@@ -82,6 +86,35 @@ export default function Me() {
       await api.post('/api/me/avatar', { dataUrl });
       await refresh();
       setNotice('头像已更新');
+    } catch (err) {
+      setProfileError(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function savePassword() {
+    setProfileError(null);
+    setNotice(null);
+    if (newPassword.length < 8) {
+      setProfileError(new Error('新密码至少 8 位'));
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setProfileError(new Error('两次输入的新密码不一致'));
+      return;
+    }
+    setBusy('password');
+    try {
+      await api.post('/api/me/password', {
+        ...(currentPassword ? { current_password: currentPassword } : {}),
+        new_password: newPassword,
+      });
+      await refresh();
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setNotice(hasPassword ? '密码已修改，旧密码立即失效' : '密码已设置，下次可以直接用密码登录');
     } catch (err) {
       setProfileError(err);
     } finally {
@@ -155,6 +188,57 @@ export default function Me() {
             </div>
           </label>
         </div>
+      </Card>
+
+      <div className="section-title">
+        <h2>登录密码</h2>
+        <p>{hasPassword ? '已设置' : '未设置'}</p>
+      </div>
+
+      <Card>
+        <p className="small muted">
+          {hasPassword
+            ? '可以直接用邮箱 + 密码登录；修改密码需要先输入当前密码。'
+            : '首次登录必须使用邮箱验证码。设置密码后，下次就能直接输入密码登录。'}
+        </p>
+        <div className="stack mt-2">
+          {hasPassword ? (
+            <Field label="当前密码" hint="忘记密码？留空即可——用验证码登录的会话可以直接重设。">
+              <input
+                className="input"
+                type="password"
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+              />
+            </Field>
+          ) : null}
+          <Field label="新密码" required hint="8–72 位，建议用一句只有你记得的话">
+            <input
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+            />
+          </Field>
+          <Field label="确认新密码" required>
+            <input
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+            />
+          </Field>
+        </div>
+        <button
+          className="btn btn-primary mt-2"
+          onClick={savePassword}
+          disabled={busy === 'password' || newPassword.length < 8 || !confirmPassword}
+        >
+          {busy === 'password' ? '正在保存…' : hasPassword ? '修改密码' : '设置密码'}
+        </button>
       </Card>
 
       <div className="section-title">

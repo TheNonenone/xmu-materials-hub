@@ -50,6 +50,7 @@ const routes: Route[] = [
   { method: 'POST', path: '/api/auth/logout', handler: auth.logout },
   { method: 'GET', path: '/api/me', handler: auth.me },
   { method: 'PATCH', path: '/api/me', handler: auth.updateProfile },
+  { method: 'POST', path: '/api/me/password', handler: auth.setPassword },
   { method: 'PATCH', path: '/api/me/profile', handler: profile.updateProfile },
   { method: 'POST', path: '/api/me/avatar', handler: profile.uploadAvatar },
   { method: 'POST', path: '/api/previews', handler: profile.uploadPreview },

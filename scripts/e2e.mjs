@@ -246,6 +246,68 @@ async function main() {
   }
   eq(lastWrong.status, 429, '连续 5 次错误验证码后锁定 30 分钟');
 
+  section('密码登录：首次必须验证码，之后可自设密码');
+  const pwEmail = `dev.password+${RUN}@stu.xmu.edu.cn`;
+  const pwSession = await login(pwEmail);
+  const meNoPw = await call('/api/me', { session: pwSession });
+  eq(meNoPw.data?.user?.has_password, false, '新账号默认没有密码');
+
+  const anonSetPw = await call('/api/me/password', {
+    method: 'POST',
+    body: { new_password: 'lampada-2026' },
+  });
+  eq(anonSetPw.status, 401, '未登录不能设置密码');
+
+  const earlyPw = await call('/api/auth/password', {
+    method: 'POST',
+    body: { email: pwEmail, password: 'lampada-2026' },
+  });
+  eq(earlyPw.status, 401, '没有密码时密码登录失败（首次必须走验证码）');
+
+  const setPw = await call('/api/me/password', {
+    method: 'POST',
+    session: pwSession,
+    body: { new_password: 'lampada-2026' },
+  });
+  eq(setPw.status, 200, '验证码登录的会话可以直接设置密码');
+  const mePw = await call('/api/me', { session: pwSession });
+  eq(mePw.data?.user?.has_password, true, '/api/me 返回 has_password');
+
+  const pwJar = jar();
+  const pwLogin = await call('/api/auth/password', {
+    method: 'POST',
+    session: pwJar,
+    body: { email: pwEmail, password: 'lampada-2026' },
+  });
+  eq(pwLogin.status, 200, '设置后可以用密码登录');
+  const pwMe = await call('/api/me', { session: pwJar });
+  eq(pwMe.data?.user?.has_password, true, '密码登录的会话 /api/me 正常');
+
+  const wrongChange = await call('/api/me/password', {
+    method: 'POST',
+    session: pwJar,
+    body: { current_password: 'not-my-password', new_password: 'lampada-2027' },
+  });
+  eq(wrongChange.status, 400, '密码会话改密码必须给对当前密码');
+
+  const changed = await call('/api/me/password', {
+    method: 'POST',
+    session: pwJar,
+    body: { current_password: 'lampada-2026', new_password: 'lampada-2027' },
+  });
+  eq(changed.status, 200, '密码会话可以用当前密码改密码');
+
+  const oldPwLogin = await call('/api/auth/password', {
+    method: 'POST',
+    body: { email: pwEmail, password: 'lampada-2026' },
+  });
+  eq(oldPwLogin.status, 401, '旧密码改完立即失效');
+  const newPwLogin = await call('/api/auth/password', {
+    method: 'POST',
+    body: { email: pwEmail, password: 'lampada-2027' },
+  });
+  eq(newPwLogin.status, 200, '新密码可以登录');
+
   section('新身份组：临时身份 + 答题转正');
   const quizEmail = `dev.quiz+${RUN}@stu.xmu.edu.cn`;
   const quizUser = await login(quizEmail);

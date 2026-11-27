@@ -1353,7 +1353,7 @@ TURNSTILE_SECRET
 
 - 全站右下角固定「提建议」入口；登录用户提交到 `suggestions` 表，后台「意见建议」可读/标记已读。
 - 未登录或想直接联系时展示站长 QQ 2697911980。
-- 4 个预置测试账号存 salted SHA-256 哈希，通过 `/api/auth/password` 登录；入口为 `/login?mode=password`，普通登录页不展示。
+- 4 个预置测试账号存 salted SHA-256 哈希，通过 `/api/auth/password` 登录；入口为 `/login?mode=password`，普通登录页不展示（2026-11-27 起密码登录入口已放到普通登录页，见 §36）。
 - 教师授权后台 UI 删除；白名单表与 API 保留，避免破坏既有 `teacher_slides` 的 INV-11 校验。
 
 ---
@@ -1404,3 +1404,16 @@ TURNSTILE_SECRET
 - 下载额度默认关闭；owner-only「下载额度」页面一键启停。关闭时不限流、不写 `download_events`；接口和按用户覆盖保留。
 - 新增 `collection`（集合）类型；上传、检索、榜单、课程页、审核与后台通过 `MATERIAL_TYPES` 自动增加该类型。
 - `0011_collection_type.sql` 在保留数据/索引/trigger 的前提下重建 submissions 表，扩展 material_type CHECK。
+
+---
+
+## 36. 2026-11-27 密码登录与登录页邮箱入口
+
+- 登录页顶部增加「验证码登录 / 密码登录」切换，并常驻小字提示学生邮箱入口 `https://mail.stu.xmu.edu.cn/`。
+- 首次登录仍必须用邮箱验证码：账号只有在登录后才能在「我的」设置密码；没有 `password_hash` 的账号密码登录必然失败。
+- `POST /api/me/password`：`{current_password?, new_password}`，长度 8–72 位。
+- 用验证码登录的会话（`SessionData.method='code'`）可免当前密码重设，作为忘记密码的兜底；用密码登录的会话必须提供当前密码。
+- `publicUser` 增加 `has_password`；会话新增 `method` 字段。
+- 密码用 PBKDF2-SHA256（210000 次、16 字节随机盐）保存；预置测试账号的 salted SHA-256 继续兼容。
+- 审计 `password_set` / `password_changed`（不含密码本身）；设置密码限流 10 次/10 分钟，密码登录沿用 5 次失败锁 30 分钟。
+- 密码登录失败不区分「账号不存在」与「还没设置密码」，避免被用来枚举账号。

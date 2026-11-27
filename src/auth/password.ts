@@ -3,6 +3,10 @@ import { constantTimeEqual, toHex } from '../lib/crypto';
 const ITERATIONS = 210000;
 const PREFIX = 'pbkdf2';
 
+/** 用户自设密码的长度范围（与前端提示保持一致） */
+export const PASSWORD_MIN = 8;
+export const PASSWORD_MAX = 72;
+
 function b64(bytes: Uint8Array): string {
   let out = '';
   for (const b of bytes) out += String.fromCharCode(b);
@@ -32,7 +36,15 @@ async function derive(password: string, salt: Uint8Array, iterations: number): P
   return new Uint8Array(bits);
 }
 
-/** 校验预生成的密码哈希；测试账号使用快速 salted SHA-256（24 位随机密码） */
+/** 生成新的 PBKDF2 哈希（用户自设密码；salt 每次随机） */
+export async function hashPassword(password: string): Promise<string> {
+  const salt = new Uint8Array(16);
+  crypto.getRandomValues(salt);
+  const derived = await derive(password, salt, ITERATIONS);
+  return `${PREFIX}$${ITERATIONS}$${b64(salt)}$${b64(derived)}`;
+}
+
+/** 校验已存的密码哈希；预置测试账号仍是旧的快速 salted SHA-256 格式 */
 export async function verifyPassword(password: string, stored: string | null): Promise<boolean> {
   if (!stored) return false;
   const parts = stored.split('$');

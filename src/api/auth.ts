@@ -5,12 +5,12 @@ import { devAuthBypass } from '../lib/dev';
 import { generateOtp, hashOtp, constantTimeEqual } from '../lib/crypto';
 import { nowSec } from '../lib/time';
 import { normalizeEduEmail, requireMailConfig, sendOtpEmail } from '../auth/email';
-import { createSession, destroySession } from '../auth/session';
+import { createSession, destroySession, readSession } from '../auth/session';
 import { loadUser, publicUser, requireUser } from '../auth/guard';
-import { verifyPassword } from '../auth/password';
+import { hashPassword, PASSWORD_MAX, PASSWORD_MIN, verifyPassword } from '../auth/password';
 import { consume, isLocked, lock, unlock } from '../lib/rate-limit';
 import { getCode, putCode, deleteCode, bumpAttempts } from '../db/email-codes';
-import { createUser, findUserByEmail, touchLogin } from '../db/users';
+import { createUser, findUserByEmail, setPasswordHash, touchLogin } from '../db/users';
 import { parseStudentId } from '../db/users';
 import { writeAudit } from '../db/audit';
 
@@ -129,7 +129,7 @@ export async function verifyCode(c: ApiContext): Promise<Response> {
 
   await touchLogin(c.env.DB, user.id, now);
   const secure = c.url.protocol === 'https:';
-  const cookie = await createSession(c.env, user.id, user.role, secure);
+  const cookie = await createSession(c.env, user.id, user.role, secure, 'code');
   return json(
     { user: publicUser({ ...user, last_login_at: now }) },
     200,
@@ -138,8 +138,10 @@ export async function verifyCode(c: ApiContext): Promise<Response> {
 }
 
 /**
- * 测试账号的密码登录：不走邮箱验证码。
- * 只对 migration 中预置了 password_hash 的账号生效，并做账号 / IP 限流与失败锁定。
+ * 密码登录：所有"设置过密码"的账号都能用，不再只限预置测试账号。
+ * 首次登录不能走这里——密码只有在登录后（先用邮箱验证码登录）才能设置，
+ * 所以没有 password_hash 的账号在这里必然失败，结构上保证了"首次必须用验证码"。
+ * 另做账号 / IP 限流与失败锁定。
  */
 export async function passwordLogin(c: ApiContext): Promise<Response> {
   const body = await readJson<{ email?: unknown; password?: unknown }>(c.request);
@@ -159,7 +161,9 @@ export async function passwordLogin(c: ApiContext): Promise<Response> {
   if (!user || !ok) {
     const failures = await consume(c.env, `pw:fail:${email}`, 5, 15 * 60);
     if (failures.count >= 5) await lock(c.env, `login:${email}`, 30 * 60);
-    fail(401, 'ACCOUNT_INVALID', '账号或密码不正确');
+    // 不区分"账号不存在"与"还没设置密码"，避免被用来枚举账号；
+    // 首次登录的提示由登录页常驻文案给出。
+    fail(401, 'ACCOUNT_INVALID', '邮箱或密码不正确。首次登录请使用邮箱验证码，登录后可在「我的」设置密码。');
   }
 
   const now = nowSec();
@@ -185,7 +189,7 @@ export async function passwordLogin(c: ApiContext): Promise<Response> {
     now,
   });
   const secure = c.url.protocol === 'https:';
-  const cookie = await createSession(c.env, user.id, user.role, secure);
+  const cookie = await createSession(c.env, user.id, user.role, secure, 'password');
   return json(
     { user: publicUser({ ...user, last_login_at: now }) },
     200,
@@ -193,7 +197,50 @@ export async function passwordLogin(c: ApiContext): Promise<Response> {
   );
 }
 
-export async function logout(c: ApiContext): Promise<Response> {  const secure = c.url.protocol === 'https:';
+/** 设置 / 修改登录密码：必须已登录；首次登录仍然只能走邮箱验证码 */
+export async function setPassword(c: ApiContext): Promise<Response> {
+  const user = await requireUser(c.env, c.request);
+  const session = await readSession(c.env, c.request);
+  const body = await readJson<{ current_password?: unknown; new_password?: unknown }>(c.request);
+  const next = typeof body.new_password === 'string' ? body.new_password : '';
+  if (next.length < PASSWORD_MIN || next.length > PASSWORD_MAX) {
+    fail(400, 'BAD_REQUEST', `密码长度需为 ${PASSWORD_MIN}–${PASSWORD_MAX} 位`);
+  }
+
+  const perUser = await consume(c.env, `pw:set:${user.id}`, 10, 10 * 60);
+  if (!perUser.allowed) fail(429, 'RATE_LIMITED', '操作过于频繁，请 10 分钟后再试');
+
+  const hasPassword = Boolean(user.password_hash);
+  // 验证码登录的会话本身就是"邮箱在手"的证明：忘记密码时可以不带旧密码直接重设。
+  // 密码登录的会话必须提供当前密码，避免会话被借走后被改掉密码。
+  const viaCode = session?.data.method === 'code';
+  if (hasPassword && !viaCode) {
+    const current = typeof body.current_password === 'string' ? body.current_password : '';
+    if (!current) {
+      fail(400, 'BAD_REQUEST', '请输入当前密码；忘记密码请退出后用邮箱验证码登录，再回来重设');
+    }
+    const failures = await consume(c.env, `pw:set:fail:${user.id}`, 5, 15 * 60);
+    if (!failures.allowed) fail(429, 'DEVICE_LOCKED');
+    if (!(await verifyPassword(current, user.password_hash ?? null))) {
+      fail(400, 'ACCOUNT_INVALID', '当前密码不正确');
+    }
+  }
+
+  const now = nowSec();
+  await setPasswordHash(c.env.DB, user.id, await hashPassword(next));
+  await writeAudit(c.env.DB, {
+    actorId: user.id,
+    action: hasPassword ? 'password_changed' : 'password_set',
+    targetType: 'user',
+    targetId: user.id,
+    payload: { method: viaCode ? 'code' : 'password' },
+    now,
+  });
+  return json({ ok: true, has_password: true });
+}
+
+export async function logout(c: ApiContext): Promise<Response> {
+  const secure = c.url.protocol === 'https:';
   const cookie = await destroySession(c.env, c.request, secure);
   return json({ ok: true }, 200, { 'set-cookie': cookie });
 }
