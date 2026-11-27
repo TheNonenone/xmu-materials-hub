@@ -9,6 +9,7 @@ import {
   ErrorBox,
   Field,
   Loading,
+  Modal,
   Pager,
   StatusPill,
   formatBytes,
@@ -16,7 +17,7 @@ import {
 } from '../ui';
 import { MATERIAL_TYPES, STATUSES, STATUS_LABELS, type QuotaInfo, type SubmissionStatus } from '../../../shared/types';
 import { termLabel } from '../../../shared/naming';
-import { ACTION_LABELS, Modal, OwnerVerdict } from './AdminParts';
+import { ACTION_LABELS, OwnerVerdict } from './AdminParts';
 import { MetadataEditor, type EditableMeta } from '../MetadataEditor';
 
 const PAGE_SIZE = 25;

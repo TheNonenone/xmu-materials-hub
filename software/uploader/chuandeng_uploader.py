@@ -822,6 +822,7 @@ class ChuandengUploaderApp:
         self._repo_url = ""
         self._repo_full_checked = ""
         self._advanced_window = None
+        self._history_window = None
         self._copy_reset_id = None
 
         self._tag_auto = True
@@ -1060,14 +1061,20 @@ class ChuandengUploaderApp:
                                padding=(self._px(10), self._px(4)))
         frame.grid(row=5, column=0, sticky="nsew", pady=(0, self._px(6)))
         frame.columnconfigure(0, weight=1)
-        frame.rowconfigure(1, weight=1)
+        frame.rowconfigure(2, weight=1)
+
+        ttk.Label(frame, text="双击复制单条；「标记」记录是否已提交到传灯",
+                  style="Hint.TLabel").grid(
+            row=0, column=0, sticky="w", pady=(0, self._px(3)))
 
         toolbar = ttk.Frame(frame)
-        toolbar.grid(row=0, column=0, sticky="ew", pady=(0, self._px(4)))
-        toolbar.columnconfigure(0, weight=1)
-        ttk.Label(toolbar, text="双击复制；可标记或删除记录",
-                  style="Hint.TLabel").grid(row=0, column=0, sticky="w")
+        toolbar.grid(row=1, column=0, sticky="e", pady=(0, self._px(4)))
 
+        self.batch_history_button = ttk.Button(
+            toolbar, text="批量复制", width=10,
+            command=self._open_history_window)
+        self.batch_history_button.grid(row=0, column=0,
+                                       padx=(0, self._px(4)))
         self.copy_history_button = ttk.Button(
             toolbar, text="复制链接", width=9,
             command=self._copy_selected_history, state="disabled")
@@ -1077,7 +1084,7 @@ class ChuandengUploaderApp:
             command=self._open_selected_history, state="disabled")
         self.open_history_button.grid(row=0, column=2, padx=(0, self._px(4)))
         self.toggle_history_button = ttk.Button(
-            toolbar, text="标记已提交", width=12,
+            toolbar, text="标记", width=10,
             command=self._toggle_selected_history_submitted, state="disabled")
         self.toggle_history_button.grid(row=0, column=3, padx=(0, self._px(4)))
         self.delete_history_button = ttk.Button(
@@ -1090,7 +1097,7 @@ class ChuandengUploaderApp:
         self.refresh_history_button.grid(row=0, column=5)
 
         tree_frame = ttk.Frame(frame)
-        tree_frame.grid(row=1, column=0, sticky="nsew")
+        tree_frame.grid(row=2, column=0, sticky="nsew")
         tree_frame.columnconfigure(0, weight=1)
         tree_frame.rowconfigure(0, weight=1)
 
@@ -1099,14 +1106,14 @@ class ChuandengUploaderApp:
             tree_frame, columns=columns, show="headings", height=4,
             selectmode="browse")
         headings = {
-            "submitted": ("传灯提交", self._px(72)),
+            "submitted": ("标记", self._px(64)),
             "time": ("上传时间", self._px(96)),
             "file": ("文件", self._px(145)),
             "url": ("下载链接", self._px(240)),
         }
         for key, (text, width) in headings.items():
             self.history_tree.heading(key, text=text)
-            self.history_tree.column(key, width=width, minwidth=self._px(60),
+            self.history_tree.column(key, width=width, minwidth=self._px(56),
                                      stretch=True, anchor="w")
         self.history_tree.column("submitted", stretch=False)
         self.history_tree.column("time", stretch=False)
@@ -2211,7 +2218,7 @@ class ChuandengUploaderApp:
     def _record_values(self, record: dict):
         submitted = bool(record.get("submitted_to_site", False))
         return (
-            "已提交" if submitted else "未提交",
+            "已标记" if submitted else "未标记",
             format_history_time(record.get("time")),
             one_line(record.get("file_name"), 120),
             one_line(record.get("url"), 500),
@@ -2317,8 +2324,7 @@ class ChuandengUploaderApp:
             pass
         self._update_history_buttons()
         self._set_status(
-            "已标记为「已提交到传灯」。"
-            if record["submitted_to_site"] else "已标记为「未提交到传灯」。")
+            "已标记这条记录。" if record["submitted_to_site"] else "已取消标记。")
 
     def _delete_selected_history(self) -> None:
         index = self._selected_history_index()
@@ -2354,12 +2360,15 @@ class ChuandengUploaderApp:
         self.open_history_button.configure(state=state)
         self.toggle_history_button.configure(state=state)
         self.delete_history_button.configure(state=state)
+        has_history = any(isinstance(item, dict) for item in self.history)
+        self.batch_history_button.configure(
+            state="normal" if has_history else "disabled")
         if record is not None:
             submitted = bool(record.get("submitted_to_site", False))
             self.toggle_history_button.configure(
-                text="标记未提交" if submitted else "标记已提交")
+                text="取消标记" if submitted else "标记")
         else:
-            self.toggle_history_button.configure(text="标记已提交")
+            self.toggle_history_button.configure(text="标记")
 
     def _copy_selected_history(self) -> None:
         record = self._selected_history_record()
@@ -2399,6 +2408,171 @@ class ChuandengUploaderApp:
             url = str(record.get("url") or "").strip() if isinstance(record, dict) else ""
             if url:
                 self._copy_text(url, "已复制下载链接，可以去粘贴了。")
+
+    def _open_history_window(self) -> None:
+        if (self._history_window is not None
+                and self._history_window.winfo_exists()):
+            self._history_window.lift()
+            self._history_window.focus_force()
+            return
+        records = [item for item in self.history if isinstance(item, dict)]
+        if not records:
+            messagebox.showinfo(
+                "还没有上传记录",
+                "上传成功后的下载链接会记录在这里。",
+                parent=self.root,
+            )
+            return
+
+        window = tk.Toplevel(self.root)
+        self._history_window = window
+        window.title("上传记录 · 批量复制链接")
+        window.transient(self.root)
+        window.resizable(True, True)
+        window.columnconfigure(0, weight=1)
+        window.rowconfigure(0, weight=1)
+
+        body = ttk.Frame(window, padding=(self._px(14), self._px(12)))
+        body.grid(row=0, column=0, sticky="nsew")
+        body.columnconfigure(0, weight=1)
+        body.rowconfigure(2, weight=1)
+
+        ttk.Label(
+            body,
+            text=("选中一条或多条（Ctrl / Shift 多选），复制的链接一行一个，"
+                  "可以直接粘到传灯上传页。"),
+            style="Hint.TLabel", justify="left",
+            wraplength=self._px(720),
+        ).grid(row=0, column=0, sticky="w")
+
+        hint_var = tk.StringVar(value=f"共 {len(records)} 条记录")
+        ttk.Label(body, textvariable=hint_var, style="Hint.TLabel").grid(
+            row=1, column=0, sticky="w", pady=(self._px(4), self._px(6)))
+
+        tree_frame = ttk.Frame(body)
+        tree_frame.grid(row=2, column=0, sticky="nsew")
+        tree_frame.columnconfigure(0, weight=1)
+        tree_frame.rowconfigure(0, weight=1)
+
+        columns = ("mark", "time", "file", "url")
+        tree = ttk.Treeview(tree_frame, columns=columns, show="headings",
+                            selectmode="extended", height=14)
+        headings = {
+            "mark": ("标记", self._px(70)),
+            "time": ("上传时间", self._px(140)),
+            "file": ("文件", self._px(220)),
+            "url": ("下载链接", self._px(420)),
+        }
+        for key, (text, width) in headings.items():
+            tree.heading(key, text=text)
+            tree.column(key, width=width, minwidth=self._px(56),
+                        stretch=True, anchor="w")
+        tree.column("mark", stretch=False)
+        tree.column("time", stretch=False)
+        for index, record in enumerate(records):
+            try:
+                tree.insert("", "end", iid=str(index),
+                            values=self._record_values(record))
+            except tk.TclError:
+                continue
+
+        y_scroll = ttk.Scrollbar(tree_frame, orient="vertical",
+                                 command=tree.yview)
+        x_scroll = ttk.Scrollbar(tree_frame, orient="horizontal",
+                                 command=tree.xview)
+        tree.configure(yscrollcommand=y_scroll.set,
+                       xscrollcommand=x_scroll.set)
+        tree.grid(row=0, column=0, sticky="nsew")
+        y_scroll.grid(row=0, column=1, sticky="ns")
+        x_scroll.grid(row=1, column=0, sticky="ew")
+
+        buttons = ttk.Frame(body)
+        buttons.grid(row=3, column=0, sticky="e", pady=(self._px(10), 0))
+
+        def urls_of(indexes):
+            urls = []
+            for index in indexes:
+                if 0 <= index < len(records):
+                    url = str(records[index].get("url") or "").strip()
+                    if url:
+                        urls.append(url)
+            return urls
+
+        def copy_urls(indexes, empty_message):
+            urls = urls_of(indexes)
+            if not urls:
+                messagebox.showinfo("没有可复制的链接", empty_message,
+                                    parent=window)
+                return
+            if self._copy_text("\n".join(urls),
+                               f"已复制 {len(urls)} 条链接（一行一个）。"):
+                hint_var.set(
+                    f"已复制 {len(urls)} 条链接，粘贴出来一行一个；"
+                    f"共 {len(records)} 条记录。")
+
+        def copy_all():
+            copy_urls(range(len(records)), "这些记录里都没有下载链接。")
+
+        def copy_selected():
+            indexes = []
+            for iid in tree.selection():
+                try:
+                    indexes.append(int(iid))
+                except (TypeError, ValueError):
+                    continue
+            copy_urls(indexes, "先在列表里选中要复制的记录。")
+
+        def copy_unmarked():
+            indexes = [i for i, record in enumerate(records)
+                       if not bool(record.get("submitted_to_site", False))]
+            copy_urls(indexes, "没有未标记的记录，全部都已经标记过了。")
+
+        def update_hint(_event=None):
+            count = len(tree.selection())
+            if count:
+                hint_var.set(f"共 {len(records)} 条记录，已选 {count} 条")
+            else:
+                hint_var.set(f"共 {len(records)} 条记录")
+
+        tree.bind("<<TreeviewSelect>>", update_hint)
+
+        def close() -> None:
+            try:
+                window.grab_release()
+            except tk.TclError:
+                pass
+            window.destroy()
+            self._history_window = None
+
+        ttk.Button(buttons, text="复制全部链接", width=13,
+                   command=copy_all).grid(row=0, column=0,
+                                          padx=(0, self._px(6)))
+        ttk.Button(buttons, text="复制选中链接", width=13,
+                   command=copy_selected).grid(row=0, column=1,
+                                               padx=(0, self._px(6)))
+        ttk.Button(buttons, text="复制未标记链接", width=14,
+                   command=copy_unmarked).grid(row=0, column=2,
+                                               padx=(0, self._px(10)))
+        ttk.Button(buttons, text="关闭", width=8,
+                   command=close).grid(row=0, column=3)
+
+        window.protocol("WM_DELETE_WINDOW", close)
+        window.bind("<Escape>", lambda _event: close())
+        window.update_idletasks()
+        width = max(self._px(780), window.winfo_reqwidth())
+        height = max(self._px(520), window.winfo_reqheight())
+        screen_w = window.winfo_screenwidth()
+        screen_h = window.winfo_screenheight()
+        width = min(width, screen_w - self._px(40))
+        height = min(height, screen_h - self._px(80))
+        x = self.root.winfo_rootx() + max(
+            0, (self.root.winfo_width() - width) // 2)
+        y = self.root.winfo_rooty() + max(
+            0, (self.root.winfo_height() - height) // 2)
+        window.geometry(f"{width}x{height}+{x}+{y}")
+        window.minsize(self._px(560), self._px(420))
+        window.grab_set()
+        window.focus_force()
 
     # ---- 链接 / 剪贴板 -----------------------------------------------------
 

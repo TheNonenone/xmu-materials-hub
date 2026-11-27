@@ -649,6 +649,23 @@ textarea.input {
   min-height: 96px;
 }
 
+.link-textarea {
+  min-height: 176px;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.8;
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+}
+
+.link-error-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
 select.input {
   appearance: none;
   background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
@@ -1563,6 +1580,7 @@ table.data tr:hover td {
 }
 
 .modal {
+  position: relative;
   background: var(--surface);
   border-radius: var(--radius);
   border: 1px solid var(--line);
@@ -1573,9 +1591,33 @@ table.data tr:hover td {
   padding: 24px;
 }
 
+.modal-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 22px;
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.modal-close:hover {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.modal code {
+  white-space: nowrap;
+}
+
 .modal h3 {
   font-size: 19px;
   margin-bottom: 8px;
+  padding-right: 30px;
 }
 
 .modal-actions {
@@ -1583,6 +1625,44 @@ table.data tr:hover td {
   justify-content: flex-end;
   gap: 10px;
   margin-top: 20px;
+}
+
+.modal-wide {
+  width: min(760px, 100%);
+}
+
+.mail-help {
+  display: grid;
+  grid-template-columns: minmax(0, 240px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  margin-top: 16px;
+}
+
+.mail-help figure {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.mail-help img {
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+
+.mail-help figcaption {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+@media (max-width: 640px) {
+  .mail-help {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ---------- 其他 ---------- */

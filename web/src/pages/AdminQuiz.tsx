@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
-import { Card, Empty, ErrorBox, Field, Loading, formatDate } from '../ui';
-import { Modal } from './AdminParts';
+import { Card, Empty, ErrorBox, Field, Loading, Modal, formatDate } from '../ui';
 
 interface QuestionRow {
   id: string;

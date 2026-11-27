@@ -3,10 +3,10 @@ import { Link, NavLink, Route, Routes, useNavigate, useParams } from 'react-rout
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
-import { Card, Empty, ErrorBox, Field, Loading, formatBytes, formatDate } from '../ui';
+import { Card, Empty, ErrorBox, Field, Loading, Modal, formatBytes, formatDate } from '../ui';
 import { MATERIAL_TYPES } from '../../../shared/types';
 import { termLabel } from '../../../shared/naming';
-import { ACTION_LABELS, Modal, OwnerVerdict, adminNav } from './AdminParts';
+import { ACTION_LABELS, OwnerVerdict, adminNav } from './AdminParts';
 import { AuditPage, RightsPage, SubmissionsPage, SuggestionsPage, UsersPage } from './AdminManage';
 import AdminQuiz from './AdminQuiz';
 import AdminAnnouncement from './AdminAnnouncement';

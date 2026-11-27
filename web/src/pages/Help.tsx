@@ -28,7 +28,7 @@ export default function Help() {
       <Card className="mt-2">
         <h2 className="help-h2" style={{ marginTop: 0 }}>2. 上传资料</h2>
         <div className="help-step"><b>①</b><span>先把文件放到你能拿到链接的地方（推荐 GitHub Release，下面有工具）。</span></div>
-        <div className="help-step"><b>②</b><span>登录后点「上传」，一个链接一个框，可按「+ 增加一个链接」继续加。</span></div>
+        <div className="help-step"><b>②</b><span>登录后点「上传」，把链接一行一个粘进方框（可以直接粘贴上传助手批量复制的结果，最多 100 个）。</span></div>
         <div className="help-step"><b>③</b><span>选类型（笔记 / 试卷 / 课件 / 集合），课程、学院、简介、预览图可填可不填，提交等审核。</span></div>
         <p className="tiny muted">审核员可能修正标题、类型、课程等信息；修改会通过站内「信息」通知你。</p>
         <img className="help-img" src="/help/site-upload.png" alt="上传页示意图" loading="lazy" />
@@ -46,8 +46,8 @@ export default function Help() {
         <h2 className="help-h2" style={{ marginTop: 0 }}>4. 上传助手（Windows）</h2>
         <div className="help-step"><b>①</b><span>解压 `传灯上传助手.zip`，双击 `传灯上传助手.exe`；「使用说明.md」放在旁边，软件右上角可打开。</span></div>
         <div className="help-step"><b>②</b><span>粘贴 GitHub 令牌 → 点「连接 GitHub」；再点「创建/检查仓库」。顶部两条状态都变绿就准备好了。</span></div>
-        <div className="help-step"><b>③</b><span>点「选择文件…（可多选）」→ 等全部就绪 → 点右侧「上传到 GitHub」→ 单个文件可直接复制链接，多个文件在上传记录里逐条复制。</span></div>
-        <p className="tiny muted">版本名默认 v1.0、标题默认「传灯文件上传」；文件名上传时自动用当前时间（精确到秒），批量时末尾加 -1、-2，中文原文件名不再使用。历史记录可标记「已提交/未提交」（是否已提交到传灯网站）或删除（只删本机记录）。</p>
+        <div className="help-step"><b>③</b><span>点「选择文件…（可多选）」→ 等全部就绪 → 点右侧「上传到 GitHub」→ 单个文件可直接复制链接；多个文件在上传记录里点「批量复制」，一次复制全部链接（一行一个）。</span></div>
+        <p className="tiny muted">版本名默认 v1.0、标题默认「传灯文件上传」；文件名上传时自动用当前时间（精确到秒），批量时末尾加 -1、-2，中文原文件名不再使用。上传记录里的「标记」默认「未标记」，提交到网站后可自己标记；「批量复制」窗口支持复制全部 / 选中 / 未标记的链接。删除只删本机记录。</p>
         <img className="help-img" src="/help/uploader.png" alt="上传助手界面" loading="lazy" />
         <p className="small muted mt-2">
           详细图文说明：见项目里的 <span className="mono">docs/help/</span>（网站使用 / GitHub 注册 / 上传助手）。

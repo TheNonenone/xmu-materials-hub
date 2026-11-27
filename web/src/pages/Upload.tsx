@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { useDocumentTitle, useAsync } from '../lib/hooks';
 import { readImageAsDataUrl } from '../lib/files';
+import { MAX_LINKS_PER_BATCH, parseLinkInput } from '../lib/link-input';
 import { Turnstile } from '../Turnstile';
 import { Card, ErrorBox, Field, Spinner } from '../ui';
 import { MATERIAL_TYPES, type MaterialType } from '../../../shared/types';
@@ -61,7 +62,8 @@ export default function Upload() {
         .catch(() => null),
     [],
   );
-  const [links, setLinks] = useState<string[]>(['']);
+  const [linkText, setLinkText] = useState('');
+  const parsed = useMemo(() => parseLinkInput(linkText), [linkText]);
   const [form, setForm] = useState({
     title: '',
     course_name: '',
@@ -81,27 +83,16 @@ export default function Upload() {
   const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<Created | null>(null);
 
-  const filled = useMemo(() => links.map((x) => x.trim()).filter(Boolean), [links]);
+  const filled = parsed.links;
   const quota = linkQuota.data;
   const quotaBlocked =
     !!quota && (quota.remaining <= 0 || filled.length > quota.remaining);
+  const linkInputError = parsed.errors.length > 0 || parsed.overflow;
   const turnstileRequired = !config?.dev_mode && Boolean(config?.turnstile_site_key);
   const typeMeta = MATERIAL_TYPES.find((t) => t.value === form.material_type);
 
   function update<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
     setForm((f) => ({ ...f, [key]: value }));
-  }
-
-  function setLink(i: number, value: string) {
-    setLinks((arr) => arr.map((x, idx) => (idx === i ? value : x)));
-  }
-
-  function addLink() {
-    setLinks((arr) => (arr.length >= 100 ? arr : [...arr, '']));
-  }
-
-  function removeLink(i: number) {
-    setLinks((arr) => (arr.length <= 1 ? [''] : arr.filter((_, idx) => idx !== i)));
   }
 
   async function pickPreview(e: ChangeEvent<HTMLInputElement>) {
@@ -140,7 +131,7 @@ export default function Upload() {
         turnstileToken: token,
       });
       setResult(res);
-      setLinks(['']);
+      setLinkText('');
       linkQuota.reload();
     } catch (err) {
       setError(err);
@@ -208,7 +199,7 @@ export default function Upload() {
       <div className="page-head">
         <div>
           <h1>上传</h1>
-          <p className="sub">一个链接一个框，可连续添加。文件放你自己的仓库或网盘，本站不存文件。</p>
+          <p className="sub">把链接粘进方框，一行一个。文件放你自己的仓库或网盘，本站不存文件。</p>
         </div>
         <Link className="btn btn-ghost btn-sm" to="/help">
           怎么拿链接
@@ -219,29 +210,48 @@ export default function Upload() {
 
       <form onSubmit={submit}>
         <Card>
-          <span className="field-label">链接</span>
-          <div className="stack" style={{ gap: 8, marginTop: 6 }}>
-            {links.map((value, i) => (
-              <div className="row" key={i} style={{ gap: 8 }}>
-                <input
-                  className="input"
-                  value={value}
-                  onChange={(e) => setLink(i, e.target.value)}
-                  placeholder="https://github.com/you/xmu-materials/releases/download/…/笔记.pdf"
-                  aria-label={`链接 ${i + 1}`}
-                />
-                {links.length > 1 ? (
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => removeLink(i)}>
-                    删除
-                  </button>
-                ) : null}
-              </div>
-            ))}
-          </div>
-          <button type="button" className="btn btn-ghost btn-sm mt-2" onClick={addLink} disabled={links.length >= 100}>
-            + 增加一个链接
-          </button>
-          <p className="tiny muted mt-1">已填 {filled.length} 个；一行一个，每批最多 100 个。</p>
+          <Field
+            label="链接"
+            required
+            hint="一行一个链接，最多 100 个；从上传助手复制后可以直接粘贴。"
+          >
+            <textarea
+              className="input link-textarea"
+              value={linkText}
+              onChange={(e) => setLinkText(e.target.value)}
+              rows={8}
+              spellCheck={false}
+              placeholder={'https://github.com/you/xmu-materials/releases/download/…/笔记.pdf\nhttps://github.com/you/xmu-materials/releases/download/…/试卷.pdf'}
+            />
+          </Field>
+
+          {parsed.errors.length > 0 ? (
+            <div className="notice notice-danger mt-2">
+              <strong>链接格式有误</strong>
+              <p className="tiny">要求一行一个链接；如果一次粘了多个，请用换行分开。</p>
+              <ul className="link-error-list">
+                {parsed.errors.slice(0, 6).map((e) => (
+                  <li key={e.line}>
+                    第 {e.line} 行：{e.message}
+                  </li>
+                ))}
+                {parsed.errors.length > 6 ? <li>还有 {parsed.errors.length - 6} 行没显示…</li> : null}
+              </ul>
+            </div>
+          ) : null}
+
+          {parsed.overflow ? (
+            <div className="notice notice-warn mt-2">
+              <strong>一次最多 {MAX_LINKS_PER_BATCH} 个链接</strong>
+              <p className="tiny">这次填了 {filled.length} 个，请分批提交。</p>
+            </div>
+          ) : null}
+
+          <p className={`tiny mt-1 ${linkInputError ? 'text-danger' : 'muted'}`}>
+            已识别 {filled.length} 个有效链接
+            {parsed.errors.length > 0 ? `，${parsed.errors.length} 行格式有误` : ''}；每批最多 {MAX_LINKS_PER_BATCH} 个。
+          </p>
+
           {quota ? (
             <p className={`tiny mt-1 ${quotaBlocked ? 'text-danger' : 'muted'}`}>
               今日已提交 {quota.used} / {quota.limit} 个链接，还剩 {quota.remaining} 个。
@@ -378,6 +388,7 @@ export default function Upload() {
               disabled={
                 busy ||
                 quotaBlocked ||
+                linkInputError ||
                 filled.length === 0 ||
                 !form.title.trim() ||
                 !commitments.every(Boolean) ||

@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { api } from '../api';
-import { ErrorBox, Field } from '../ui';
+import { ErrorBox, Field, Modal } from '../ui';
 
 export const ACTION_LABELS: Record<string, string> = {
   submit: '提交',
@@ -72,25 +72,6 @@ export const adminNav: AdminNavItem[] = [
   { to: '/admin/messages', label: '站内信息', ownerOnly: true },
   { to: '/admin/audit', label: '审计日志' },
 ];
-
-export function Modal({
-  title,
-  children,
-  onClose,
-}: {
-  title: string;
-  children: ReactNode;
-  onClose: () => void;
-}) {
-  return (
-    <div className="overlay" onClick={onClose} role="presentation">
-      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
-        <h3>{title}</h3>
-        {children}
-      </div>
-    </div>
-  );
-}
 
 /**
  * 站点所有者的一票通过 / 一票否决。

@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { useDocumentTitle } from '../lib/hooks';
-import { Card, ErrorBox, Field } from '../ui';
+import { Card, ErrorBox, Field, Modal } from '../ui';
 
 const MAIL_URL = 'https://mail.stu.xmu.edu.cn/';
 
@@ -25,6 +25,7 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   useEffect(() => {
     if (user) navigate(next, { replace: true });
@@ -85,6 +86,12 @@ export default function Login() {
     setDevCode(null);
     setPassword('');
   }
+
+  const noCodeButton = (
+    <button type="button" className="link-btn small center" onClick={() => setHelpOpen(true)}>
+      没收到验证码？
+    </button>
+  );
 
   return (
     <div className="auth-card">
@@ -178,6 +185,7 @@ export default function Login() {
             <button className="btn btn-primary btn-block" type="submit" disabled={busy || !email}>
               {busy ? '正在发送…' : '发送验证码'}
             </button>
+            {noCodeButton}
           </form>
         ) : (
           <form className="stack mt-2" onSubmit={verify}>
@@ -212,6 +220,7 @@ export default function Login() {
             >
               换一个邮箱 / 重新发送
             </button>
+            {noCodeButton}
           </form>
         )}
 
@@ -219,6 +228,40 @@ export default function Login() {
       <p className="center tiny muted mt-2">
         有异议？<Link to="/rights">权利人通道</Link> 无需登录。
       </p>
+
+      {helpOpen ? (
+        <Modal title="没收到验证码？" onClose={() => setHelpOpen(false)} wide>
+          <p className="small">
+            验证码发送有延迟，一般一分钟内会收到。如果你没收到邮件，请看看<strong>垃圾邮件</strong>里有没有——新站点发邮件容易被放进垃圾邮箱。
+          </p>
+          <p className="small mt-2">
+            并把以下地址加入白名单：<code className="mono">no-reply@chuandeng.xyz</code>
+          </p>
+          <div className="mail-help">
+            <figure>
+              <img
+                src="/help/mail-spam-folder.png"
+                alt="厦大邮箱左侧「其他文件夹」展开后可以看到「垃圾邮件」"
+                loading="lazy"
+              />
+              <figcaption>① 左侧「其他文件夹」→「垃圾邮件」</figcaption>
+            </figure>
+            <figure>
+              <img
+                src="/help/mail-whitelist.png"
+                alt="邮箱设置里的「安全设置 → 白名单」，把发件地址加进去"
+                loading="lazy"
+              />
+              <figcaption>② 设置 → 安全设置 → 白名单 → 添加</figcaption>
+            </figure>
+          </div>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setHelpOpen(false)}>
+              知道了
+            </button>
+          </div>
+        </Modal>
+      ) : null}
     </div>
   );
 }

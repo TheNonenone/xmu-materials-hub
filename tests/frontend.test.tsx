@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import App from '../web/src/App';
 import { AuthProvider } from '../web/src/auth';
@@ -230,11 +230,27 @@ describe('前端页面冒烟测试', () => {
     expect(screen.getByText('♥ 3')).toBeTruthy();
   });
 
-  it('上传页渲染链接表单', async () => {
-    renderAt('/submit');
-    await waitFor(() => expect(screen.getByText(/一个链接一个框/)).toBeTruthy());
-    expect(screen.getByText('+ 增加一个链接')).toBeTruthy();
+  it('上传页渲染链接方框', async () => {
+    const view = renderAt('/submit');
+    await waitFor(() => expect(view.container.querySelector('textarea.link-textarea')).toBeTruthy());
+    expect(screen.getByText(/把链接粘进方框，一行一个/)).toBeTruthy();
+    expect(screen.getByText(/已识别 0 个有效链接/)).toBeTruthy();
     expect(screen.getByText(/提交 0 条/)).toBeTruthy();
+  });
+
+  it('上传页把同一行的多个链接判为格式错误', async () => {
+    const view = renderAt('/submit');
+    const box = await waitFor(() => {
+      const el = view.container.querySelector('textarea.link-textarea');
+      expect(el).toBeTruthy();
+      return el as HTMLTextAreaElement;
+    });
+    fireEvent.change(box, {
+      target: { value: 'https://example.com/a.pdf https://example.com/b.pdf' },
+    });
+    await waitFor(() => expect(screen.getByText('链接格式有误')).toBeTruthy());
+    expect(screen.getByText(/这一行里有多个链接，请一行一个/)).toBeTruthy();
+    expect(screen.getByText(/已识别 0 个有效链接/)).toBeTruthy();
   });
 
   it('个人中心渲染（空状态）', async () => {
@@ -337,6 +353,18 @@ describe('前端页面冒烟测试', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: '密码登录' })).toBeTruthy());
     expect(screen.getByText(/首次登录请先用邮箱验证码/)).toBeTruthy();
     expect(screen.getByRole('tab', { name: '验证码登录' })).toBeTruthy();
+  });
+
+  it('登录页「没收到验证码？」弹窗显示文字与邮箱截图', async () => {
+    sessionUser = null;
+    const view = renderAt('/login');
+    await waitFor(() => expect(screen.getByRole('heading', { name: '校园邮箱登录' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: '没收到验证码？' }));
+    await waitFor(() => expect(screen.getByRole('dialog', { name: '没收到验证码？' })).toBeTruthy());
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(/新站点发邮件容易被放进垃圾邮箱/)).toBeTruthy();
+    expect(within(dialog).getByText('no-reply@chuandeng.xyz')).toBeTruthy();
+    expect(view.container.querySelectorAll('.mail-help img')).toHaveLength(2);
   });
 
   it('个人中心显示密码设置区块', async () => {

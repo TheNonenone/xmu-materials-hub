@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useEffect, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { ErrorCode, SubmissionStatus } from '../../shared/types';
 import { STATUS_LABELS } from '../../shared/types';
@@ -12,6 +12,44 @@ export function Card({ children, className, style }: { children: ReactNode; clas
   return (
     <div className={cx('card', className)} style={style}>
       {children}
+    </div>
+  );
+}
+
+export function Modal({
+  title,
+  children,
+  onClose,
+  wide,
+}: {
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+  wide?: boolean;
+}) {
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div className="overlay" onClick={onClose} role="presentation">
+      <div
+        className={cx('modal', wide && 'modal-wide')}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+      >
+        <h3>{title}</h3>
+        <button type="button" className="modal-close" onClick={onClose} aria-label="关闭">
+          ×
+        </button>
+        {children}
+      </div>
     </div>
   );
 }

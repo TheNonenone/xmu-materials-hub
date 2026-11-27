@@ -212,7 +212,7 @@ pnpm exec wrangler d1 export chuandeng --remote --output backup-$(date +%F).sql
 
 ### 3.9 v2 功能（2026-11-27）
 
-- 上传：一个链接一个框，动态增加，去掉课程代码/学期/来源；类型只有 笔记/试卷/课件。
+- 上传：链接粘在一个方框里、一行一个（最多 100 个），同一行多个链接会提示「链接格式有误」；类型只有 笔记/试卷/课件/集合。
 - 榜：类型 × 下载/点赞 × 总榜/院榜。
 - 课程页 `/c/:code`：聚合与「复制全部下载链接」。
 - 站内信息：管理员后台「站内信息」发广播；用户导航「信息」看未读。仅所有者可发。
@@ -381,3 +381,12 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
 - `GET /api/me` 返回 `has_password`；设置/修改写审计 `password_set` / `password_changed`，不记录密码本身。
 - 登录页常驻小字给出学生邮箱入口 `https://mail.stu.xmu.edu.cn/`。
 - 限流：设置密码每用户 10 次/10 分钟；密码登录失败 5 次锁 30 分钟（沿用旧逻辑）。
+
+### 3.21 验证码帮助弹窗、多行链接与上传记录批量复制
+
+- 登录页「没收到验证码？」打开帮助弹窗：说明延迟/垃圾邮件，展示两张邮箱截图（垃圾邮件入口、白名单设置），图片在 `web/public/help/mail-spam-folder.png`、`mail-whitelist.png`。
+- 弹窗组件统一在 `web/src/ui.tsx`（`Modal`），支持 Esc 与右上角关闭。
+- 上传页：一个多行方框，一行一个链接，最多 100 个；同一行多个链接/非 http(s)/含空格按行提示「链接格式有误」，前端解析见 `web/src/lib/link-input.ts`。
+- 上传助手：上传记录列「传灯提交」改为「标记」（已标记 / 未标记，默认未标记），数据字段仍是 `submitted_to_site`。
+- 上传助手：新增「批量复制」按钮，打开记录窗口后可复制全部 / 选中 / 未标记链接，粘贴出来一行一个。
+- 站内下载包 `web/public/downloads/chuandeng-uploader.zip` 已重新打包（含新版 exe 与使用说明）；`software/release/` 为本地构建产物，不入库。

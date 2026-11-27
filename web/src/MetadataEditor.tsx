@@ -1,8 +1,7 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { api } from './api';
 import { readImageAsDataUrl } from './lib/files';
-import { ErrorBox, Field } from './ui';
-import { Modal } from './pages/AdminParts';
+import { ErrorBox, Field, Modal } from './ui';
 import { MATERIAL_TYPES, type MaterialType } from '../../shared/types';
 
 export interface EditableMeta {
