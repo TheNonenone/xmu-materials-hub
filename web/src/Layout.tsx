@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api } from './api';
 import { useAuth } from './auth';
+import { useAsync } from './lib/hooks';
 import { ThemeToggle } from './theme';
 
 function FlameMark() {
@@ -19,6 +21,17 @@ export default function Layout() {
   const { user, loading, setUser } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const refresh = () => setTick((t) => t + 1);
+    window.addEventListener('cd-unread', refresh);
+    return () => window.removeEventListener('cd-unread', refresh);
+  }, []);
+  const unread = useAsync<{ unread: number } | null>(
+    () => (user ? api.get<{ unread: number }>('/api/messages/unread').catch(() => null) : Promise.resolve(null)),
+    [user?.id, location.pathname, tick],
+  );
+  const unreadCount = unread.data?.unread ?? 0;
 
   async function logout() {
     await api.post('/api/auth/logout').catch(() => {});
@@ -51,6 +64,12 @@ export default function Layout() {
             <NavLink to="/rank" className={({ isActive }) => (isActive ? 'active' : '')}>
               榜单
             </NavLink>
+            {user ? (
+              <NavLink to="/messages" className={({ isActive }) => (isActive ? 'active' : '')}>
+                信息
+                {unreadCount > 0 ? <span className="nav-dot">{unreadCount > 9 ? '9+' : unreadCount}</span> : null}
+              </NavLink>
+            ) : null}
             {(user?.role === 'reviewer' || user?.role === 'admin') && (
               <NavLink to="/review" className={({ isActive }) => (isActive ? 'active' : '')}>
                 审核

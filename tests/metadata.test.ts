@@ -25,45 +25,18 @@ describe('提交元数据校验', () => {
     expect(() => parseSubmissionMeta({ ...base, source_type: 'unknown' })).toThrow(/来源类型/);
   });
 
-  it('INV-11：只允许四类，code / other 一律拒绝', () => {
-    expect(() => parseSubmissionMeta({ ...base, material_type: 'code' })).toThrow(/四类/);
-    expect(() => parseSubmissionMeta({ ...base, material_type: 'other' })).toThrow(/四类/);
-    for (const t of ['lecture_notes', 'textbook_notes', 'exam_notes']) {
-      const meta = parseSubmissionMeta({
-        ...base,
-        material_type: t,
-        quoted_sources:
-          t === 'textbook_notes'
-            ? { book: '某教材', edition: '第 2 版', chapter: '第 1 章' }
-            : { exam_session: '2024 秋期末', official_public: true },
-      });
-      expect(meta.material_type).toBe(t);
+  it('类型只有笔记 / 试卷 / 课件 三类，code / other 一律拒绝', () => {
+    expect(() => parseSubmissionMeta({ ...base, material_type: 'code' })).toThrow(/笔记/);
+    expect(() => parseSubmissionMeta({ ...base, material_type: 'other' })).toThrow(/笔记/);
+    expect(() => parseSubmissionMeta({ ...base, material_type: 'textbook_notes' })).toThrow(/笔记/);
+    for (const t of ['lecture_notes', 'exam_notes', 'teacher_slides']) {
+      expect(parseSubmissionMeta({ ...base, material_type: t }).material_type).toBe(t);
     }
   });
 
-  it('教材笔记必须给书名', () => {
-    expect(() => parseSubmissionMeta({ ...base, material_type: 'textbook_notes' })).toThrow(/书名/);
-  });
-
-  it('试卷笔记只收学校已公开的真题', () => {
-    expect(() =>
-      parseSubmissionMeta({
-        ...base,
-        material_type: 'exam_notes',
-        quoted_sources: { exam_session: '2024 秋期末' },
-      }),
-    ).toThrow(/公开/);
-    expect(() =>
-      parseSubmissionMeta({
-        ...base,
-        material_type: 'exam_notes',
-        quoted_sources: { exam_session: '2024 秋期末', official_public: false },
-      }),
-    ).toThrow(/公开/);
-  });
-
-  it('教师课件必须填授课教师', () => {
-    expect(() => parseSubmissionMeta({ ...base, material_type: 'teacher_slides' })).toThrow(/授课教师/);
+  it('试卷与课件不再要求额外引用字段', () => {
+    expect(parseSubmissionMeta({ ...base, material_type: 'exam_notes' }).material_type).toBe('exam_notes');
+    expect(parseSubmissionMeta({ ...base, material_type: 'teacher_slides' }).material_type).toBe('teacher_slides');
   });
 
   it('需要凭证的来源不给链接就拒绝', () => {

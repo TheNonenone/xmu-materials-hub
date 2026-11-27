@@ -1204,3 +1204,43 @@ TURNSTILE_SECRET
 ### 19.3 新增数据表与字段
 
 见 `migrations/0003_profiles_links_rankings.sql`。要点：`users.display_name/avatar`；`submissions.content_kind/source_url/college/department/preview_url/download_count/like_count/batch_id`；`material_downloads`、`material_likes`（复合主键去重）。
+
+---
+
+## 20. 2026-11-27 v2.0 改版（用户指示）
+
+### 20.1 类型与上传
+
+- 类型只有三类：**笔记 `lecture_notes` / 试卷 `exam_notes` / 课件 `teacher_slides`**。旧的 `textbook_notes` 在迁移 0004 中并入笔记。
+- 上传表单：**一个链接一个输入框**，可动态增加，单批 ≤20；去掉课程代码、学期、来源类型。
+- 课程名保留且可选：课程代码由课程名派生（同名课程复用，否则生成稳定短码）；学期按当前时间自动生成；`source_type` 固定 `self_authored`。
+- 四条权利承诺仍然必须全部勾选；链接校验、内网拦截、黑名单、限流、去重不变。
+- 老的 GitHub Release 四步 API 保留，但前端入口已移除；`teacher_slides` 在链接上传中不再要求教师白名单。
+
+### 20.2 新功能
+
+| 功能 | 说明 |
+|---|---|
+| 分类榜 | `/rank` 增加 `type`，三类各自有下载/点赞 × 总榜/院榜 |
+| 课程页 | `/c/:code` 公开，聚合同课程资料，提供「复制全部下载链接」 |
+| 站内信息 | 所有者 `POST /api/owner/messages` 广播；`/messages` 查看，未读计数进导航；无用户互发 |
+| 失效反馈 | `POST /api/materials/:id/broken`，3 人自动 suspend 并写审计 |
+| 贡献徽章 | 新灯/传灯人/掌灯/无尽灯，按已发布上传数与获赞数 |
+| PWA | manifest + service worker + 图标；只缓存壳与静态资源 |
+
+### 20.3 新增接口
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/courses/:code` | 课程页聚合 |
+| GET | `/api/me/stats` | 上传/获赞/下载与徽章 |
+| GET | `/api/messages` | 站内信息与未读 |
+| GET | `/api/messages/unread` | 未读数 |
+| POST | `/api/messages/:id/read` | 标记已读 |
+| POST | `/api/owner/messages` | 所有者发信息 |
+| GET | `/api/owner/messages` | 所有者看已发送与已读人数 |
+| POST | `/api/materials/:id/broken` | 报告失效 |
+
+### 20.4 迁移
+
+`0004_types_messages_broken.sql`：textbook→lecture、`messages`、`message_reads`、`broken_reports`。

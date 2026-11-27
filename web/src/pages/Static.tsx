@@ -9,105 +9,31 @@ export function Guide() {
     <div className="prose">
       <h1 style={{ fontSize: 28 }}>提交须知</h1>
       <p className="muted mt-1">提交之前，请把这些看完。它们不是形式条款，是本站能继续存在的前提。</p>
-
       <Card className="mt-3">
-        <h2 className="mt-0">提交前请确认</h2>
+        <h2>提交前请确认</h2>
         <ol>
-          <li>文件将上传到<strong>你自己的 GitHub 账号</strong>，本站不保存任何文件。</li>
-          <li>文件名请使用页面生成的规范名称，不要用中文或空格。</li>
-          <li>请如实选择<strong>来源类型</strong>——说不清来源的资料，本站无法收录。</li>
+          <li>请先把文件放到<strong>你自己的 GitHub 仓库或网盘</strong>，本站不保存任何文件。</li>
+          <li>一个链接一个框，可连续添加；贴公开可下载的 https 链接，不要贴网盘提取页。</li>
+          <li>请选择<strong>类型</strong>（笔记 / 试卷 / 课件），并尽量填写课程与学院；这些信息用于检索和院榜。</li>
           <li>
-            <strong>绝对不要上传</strong>：任何正在售卖的资料、从他人店铺或网站爬取的内容、整本教材扫描件、含他人个人信息的材料。
+            <strong>绝对不要上传</strong>：任何正在售卖的资料、从他人店铺或网站爬取的内容、含他人个人信息的材料。
           </li>
           <li>提交后需经两位审核员通过才会公开，通常 48 小时内完成。</li>
-          <li>你可以随时在 GitHub 上删除或更新这份资料，本站会在巡检时同步状态。</li>
-          <li>若资料权利人对收录有异议，本站将<strong>先行下架</strong>再沟通——如有异议请通过 <Link to="/rights">/rights</Link> 提交。</li>
+          <li>你可以随时在 GitHub 上删除或更新这份资料；链接失效时，其他同学可以报告，达到 3 人会自动下架。</li>
+          <li>若资料权利人对收录有异议，本站将<strong>先行下架</strong>再沟通——如有异议请通过 <Link to="/rights">权利人通道</Link> 提交。</li>
         </ol>
       </Card>
-
-      <h2>收什么</h2>
-      <p>本站只收<strong>笔记</strong>，以及一类经老师明确授权的课件。</p>
-      <div className="table-wrap mt-2">
-        <table className="data">
-          <thead>
-            <tr>
-              <th>类型</th>
-              <th>定义</th>
-              <th>合规要求</th>
-            </tr>
-          </thead>
-          <tbody>
-            {MATERIAL_TYPES.map((t) => (
-              <tr key={t.value}>
-                <td className="nowrap">
-                  <strong>{t.label}</strong>
-                </td>
-                <td>{t.definition}</td>
-                <td>{t.forbid ?? '无特殊限制（纯原创）'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
       <h2>不收什么</h2>
       <ul>
-        <li>整本教材、教材 PDF、教材扫描件、教辅（「某教材课后题全解」）</li>
-        <li>完整试卷原件、逐题转录的题海</li>
         <li>任何<strong>正在被售卖</strong>的资料：校内付费店铺、付费题库、付费网盘、付费社群</li>
-        <li>未经老师授权的课件</li>
         <li>从他人网站、店铺、小程序、公众号爬取或转存的内容</li>
-        <li>含他人姓名、学号、成绩等个人信息的材料</li>
       </ul>
-
-      <h2>一条统一的判断标准</h2>
-      <blockquote>把引用别人的部分遮住，剩下的还够不够称得上一份笔记？够 → 可以收。不够 → 那是搬运，不是笔记。</blockquote>
-
       <h2>提交者承诺</h2>
-      <p>提交时必须逐条勾选，系统会记录时间戳与 IP：</p>
       <ol>
-        <li>本人对该资料拥有著作权，或已取得权利人的明确授权；</li>
         <li>该资料不含任何正在售卖的内容、他人隐私或违法信息；</li>
-        <li>该资料未从他人网站、店铺或小程序爬取、转存；</li>
-        <li>因本人提交引发的任何权利纠纷，由本人承担全部责任，并赔偿本站因此遭受的损失。</li>
+        <li>因本人提交引发的任何权利纠纷，由本人承担全部责任，必要时需赔偿本站因此遭受的损失。</li>
       </ol>
-
-      <h2>教师课件怎么收</h2>
-      <div className="table-wrap mt-2">
-        <table className="data">
-          <thead>
-            <tr>
-              <th>步骤</th>
-              <th>说明</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>1</td>
-              <td>老师明确同意（群里说过、邮件、当面都可以）</td>
-            </tr>
-            <tr>
-              <td>2</td>
-              <td>管理员把「课程 + 教师」录入授权白名单</td>
-            </tr>
-            <tr>
-              <td>3</td>
-              <td>该课程的课件才可以提交，详情页标注「已获授课教师授权」</td>
-            </tr>
-            <tr>
-              <td>4</td>
-              <td>老师随时可以撤回，撤回即该老师该课程的课件立即下架</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p className="mt-2">没有授权，课件一律不收录。这条没有例外。</p>
-
-      <p className="mt-3">
-        <Link className="btn btn-primary" to="/submit">
-          我明白了，开始提交
-        </Link>
-      </p>
+      <p className="tiny muted mt-2">类型仅分 笔记 / 试卷 / 课件 三类，不多不少。</p>
     </div>
   );
 }
@@ -122,8 +48,8 @@ export function Disclaimer() {
           本站不存储、不上传、不中转任何资料文件。所有资料均由用户自行托管于其 GitHub 仓库，本站仅提供索引与分类信息。
         </p>
         <p className="mt-2">
-          站内每份资料均要求提交者声明来源并作出权利承诺，但<strong>本站无法独立核实每一份资料的权属</strong>。
-          如您认为站内内容侵犯了您的权利，请通过「权利人通道 <Link to="/rights">/rights</Link>」提交，无需注册。
+          站内每份资料均要求提交者作出权利承诺，但<strong>本站无法独立核实每一份资料的权属</strong>。
+          如您认为站内内容侵犯了您的权利，请通过「 <Link to="/rights">权利人通道</Link>」提交，无需注册。
           <strong>我们会在收到通知后立即下架该条目</strong>，并在 24 小时内响应、48 小时内处置完毕。
         </p>
         <p className="mt-2">本站仅面向厦门大学在校学生，不收取任何费用，站内资料不得用于商业用途。</p>
@@ -131,8 +57,8 @@ export function Disclaimer() {
 
       <h2>数据与隐私</h2>
       <ul>
-        <li>仅收集：学校邮箱、学号（从邮箱前缀解析，<strong>仅服务端</strong>）、GitHub 用户名、提交记录。</li>
-        <li>学号、IP 等不进入任何公开字段：仓库名统一为 <code>xmu-materials</code>，公开页面只展示 GitHub 用户名。</li>
+        <li>仅收集：学校邮箱、学号（从邮箱前缀解析，<strong>仅服务端</strong>）、GitHub 用户名、提交记录，以及你自愿填写的昵称与头像。</li>
+        <li>学号、IP 等不进入任何公开字段：公开页面只展示你设置的昵称（或 GitHub 用户名）与头像。</li>
         <li>不收集：手机号、真实姓名、身份证、位置。</li>
         <li>日志留存 180 天。</li>
         <li>用户可申请注销，注销后邮箱与学号做哈希处理，保留审核记录用于追溯。</li>
@@ -158,8 +84,8 @@ export function Disclaimer() {
             <td>一代理，我们就从「索引者」变成「传播者」</td>
           </tr>
           <tr>
-            <td className="nowrap">不做聊天、评论、私信</td>
-            <td>交互式内容会把合规等级抬高一档</td>
+            <td className="nowrap">不做聊天、评论与用户间私信</td>
+            <td>站内「信息」只用于站长发布通知，用户之间不能互相发消息</td>
           </tr>
           <tr>
             <td className="nowrap">不自动抓取、不自动收录</td>
@@ -175,7 +101,7 @@ export function Disclaimer() {
         如果有，无论它在法律上多公开，一律不收。
       </p>
       <p className="mt-2">
-        这不是洁癖。真正让一个学生项目死掉的，往往不是败诉，而是有人去联系了辅导员。
+        这不是洁癖。真正让一个学生项目死掉的，往往不是败诉，而是有人联系辅导员。
       </p>
     </div>
   );

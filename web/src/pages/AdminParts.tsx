@@ -52,6 +52,7 @@ export const adminNav: AdminNavItem[] = [
   { to: '/admin/whitelist', label: '教师授权' },
   { to: '/admin/users', label: '用户与角色' },
   { to: '/admin/quiz', label: '题库与答题', ownerOnly: true },
+  { to: '/admin/messages', label: '站内信息', ownerOnly: true },
   { to: '/admin/audit', label: '审计日志' },
 ];
 

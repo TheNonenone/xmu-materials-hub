@@ -3,9 +3,10 @@ import { fail, json } from '../lib/http';
 import { nowSec } from '../lib/time';
 import { requireUser } from '../auth/guard';
 import { countPublished, listPublished, findSubmissionJoined } from '../db/submissions';
-import { toDetail, toListItem, type SubmissionListRow } from '../db/map';
-import { searchCourses } from '../db/courses';
+import { SUBMISSION_SELECT, toDetail, toListItem, type SubmissionListRow } from '../db/map';
+import { getCourse, searchCourses } from '../db/courses';
 import { publicStats } from '../db/stats';
+import { submitterStats } from './user-stats';
 
 function intParam(v: string | null, def: number, min: number, max: number): number {
   const n = Number(v ?? '');
@@ -42,7 +43,27 @@ export async function materialDetail(c: ApiContext): Promise<Response> {
   )
     .bind(row.id, user.id)
     .first<{ x: number }>();
-  return json({ item: toDetail(row, user.id, !!liked) });
+  const { badge } = await submitterStats(c.env.DB, row.submitter_id);
+  return json({ item: { ...toDetail(row, user.id, !!liked), submitter_badge: badge } });
+}
+
+/** 课程页 / 期末包：同一门课的全部已发布资料 */
+export async function coursePage(c: ApiContext): Promise<Response> {
+  const code = (c.params.code ?? '').trim().slice(0, 64);
+  const course = await getCourse(c.env.DB, code);
+  if (!course) fail(404, 'NOT_FOUND');
+  const rows = await c.env.DB.prepare(
+    `${SUBMISSION_SELECT} WHERE s.course_code = ? AND s.status = 'published'
+     ORDER BY s.download_count DESC, s.published_at DESC LIMIT 100`,
+  )
+    .bind(code)
+    .all<SubmissionListRow>();
+  const items = (rows.results ?? []).map(toListItem);
+  const stats = items.reduce(
+    (acc, x) => ({ count: acc.count + 1, likes: acc.likes + x.like_count, downloads: acc.downloads + x.download_count }),
+    { count: 0, likes: 0, downloads: 0 },
+  );
+  return json({ course, items, stats }, 200, { 'cache-control': 'public, max-age=30' });
 }
 
 export async function courseSuggest(c: ApiContext): Promise<Response> {

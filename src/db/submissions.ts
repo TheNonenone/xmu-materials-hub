@@ -250,6 +250,9 @@ export async function updateSubmissionMeta(
     tags: string | null;
     source_type: string;
     evidence_url: string | null;
+    college?: string | null;
+    department?: string | null;
+    preview_url?: string | null;
     updated_at: number;
   },
 ): Promise<void> {
@@ -257,7 +260,8 @@ export async function updateSubmissionMeta(
     .prepare(
       `UPDATE submissions SET
         title = ?, description = ?, course_code = ?, course_name = ?, teacher = ?, term = ?, material_type = ?,
-        quoted_sources = ?, tags = ?, source_type = ?, evidence_url = ?, updated_at = ?,
+        quoted_sources = ?, tags = ?, source_type = ?, evidence_url = ?, college = ?, department = ?, preview_url = ?,
+        updated_at = ?,
         status = 'pending', needs_arbitration = 0, arbitrated_at = NULL, arbitrated_by = NULL, review_deadline = NULL
       WHERE id = ?`,
     )
@@ -273,6 +277,9 @@ export async function updateSubmissionMeta(
       fields.tags,
       fields.source_type,
       fields.evidence_url,
+      fields.college ?? null,
+      fields.department ?? null,
+      fields.preview_url ?? null,
       fields.updated_at,
       id,
     )

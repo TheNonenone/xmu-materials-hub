@@ -437,33 +437,58 @@ export async function patch(c: ApiContext): Promise<Response> {
   }
 
   const body = await readJson<Record<string, unknown>>(c.request);
-  const meta = parseSubmissionMeta(body);
-  await teacherCheck(c.env, meta);
+  const title = str(body.title, 'title', { min: 2, max: 120 });
+  const materialType = String(body.material_type ?? '');
+  if (!(MATERIAL_TYPE_VALUES as readonly string[]).includes(materialType)) {
+    fail(400, 'BAD_REQUEST', '请选择类型：笔记 / 试卷 / 课件');
+  }
+  const courseName = optionalStr(body.course_name, 'course_name', 80);
+  const description = optionalStr(body.description, 'description', 2000);
+  const teacher = optionalStr(body.teacher, 'teacher', 40) ?? row.teacher;
+  const evidence = optionalStr(body.evidence_url, 'evidence_url', 500) ?? row.evidence_url;
+  const sourceType =
+    typeof body.source_type === 'string' && body.source_type.trim() ? body.source_type.trim() : row.source_type;
+  const college = body.college !== undefined ? optionalStr(body.college, 'college', 60) : row.college;
+  const department = body.department !== undefined ? optionalStr(body.department, 'department', 60) : row.department;
+  const previewUrl = body.preview_url !== undefined ? optionalStr(body.preview_url, 'preview_url', 500) : row.preview_url;
+  const tagsRaw = body.tags;
+  const tags: string[] = [];
+  if (Array.isArray(tagsRaw)) {
+    for (const t of tagsRaw) {
+      if (typeof t !== 'string') continue;
+      const v = t.trim().replace(/^#/, '').slice(0, 24);
+      if (v && !tags.includes(v)) tags.push(v);
+      if (tags.length >= 8) break;
+    }
+  }
   const now = nowSec();
 
   await updateSubmissionMeta(c.env.DB, row.id, {
-    title: meta.title,
-    description: meta.description,
-    course_code: meta.course_code,
-    course_name: meta.course_name,
-    teacher: meta.teacher,
-    term: meta.term,
-    material_type: meta.material_type,
-    quoted_sources: meta.quoted_sources ? JSON.stringify(meta.quoted_sources) : null,
-    tags: meta.tags.length ? JSON.stringify(meta.tags) : null,
-    source_type: meta.source_type,
-    evidence_url: meta.evidence_url,
+    title,
+    description,
+    course_code: row.course_code,
+    course_name: courseName,
+    teacher,
+    term: row.term,
+    material_type: materialType as SubmissionMeta['material_type'],
+    quoted_sources: null,
+    tags: tags.length ? JSON.stringify(tags) : null,
+    source_type: sourceType,
+    evidence_url: evidence,
+    college,
+    department,
+    preview_url: previewUrl,
     updated_at: now,
   });
   await deleteReviews(c.env.DB, row.id);
-  if (meta.course_name) await ensureCourse(c.env.DB, meta.course_code, meta.course_name, null, now);
+  if (courseName) await ensureCourse(c.env.DB, row.course_code, courseName, college, now);
 
   await writeAudit(c.env.DB, {
     actorId: user.id,
     action: 'resubmit',
     targetType: 'submission',
     targetId: row.id,
-    payload: { from_status: row.status, title: meta.title },
+    payload: { from_status: row.status, title },
     now,
   });
   return json({ ok: true, id: row.id, status: 'pending' });

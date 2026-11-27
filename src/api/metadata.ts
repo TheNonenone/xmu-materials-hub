@@ -74,7 +74,7 @@ export function parseSubmissionMeta(body: Record<string, unknown>): SubmissionMe
 
   const materialType = String(body.material_type ?? '');
   if (!(MATERIAL_TYPE_VALUES as readonly string[]).includes(materialType)) {
-    fail(400, 'BAD_REQUEST', '资料类型必须是四类笔记之一');
+    fail(400, 'BAD_REQUEST', '请选择类型：笔记 / 试卷 / 课件');
   }
   const material_type = materialType as MaterialType;
 
@@ -91,18 +91,6 @@ export function parseSubmissionMeta(body: Record<string, unknown>): SubmissionMe
   }
 
   const quoted_sources = parseQuotedSources(body.quoted_sources);
-  if (material_type === 'textbook_notes') {
-    if (!quoted_sources?.book) fail(400, 'BAD_REQUEST', '教材笔记必须填写书名、版次、章节');
-  }
-  if (material_type === 'exam_notes') {
-    if (!quoted_sources?.exam_session) fail(400, 'BAD_REQUEST', '试卷笔记必须标注考试场次');
-    if (quoted_sources.official_public !== true) {
-      fail(400, 'BAD_REQUEST', '试卷笔记只收已由学校公开的真题，未公开的试卷一律不收');
-    }
-  }
-  if (material_type === 'teacher_slides' && !teacher) {
-    fail(400, 'BAD_REQUEST', '教师课件必须填写授课教师');
-  }
 
   return {
     title,

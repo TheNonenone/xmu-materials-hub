@@ -9,6 +9,7 @@ import { termLabel } from '../../../shared/naming';
 import { ACTION_LABELS, Modal, OwnerVerdict, adminNav } from './AdminParts';
 import { AuditPage, RightsPage, SubmissionsPage, UsersPage, WhitelistPage } from './AdminManage';
 import AdminQuiz from './AdminQuiz';
+import AdminMessages from './AdminMessages';
 
 interface Overview {
   stats: {
@@ -123,6 +124,7 @@ export default function Admin() {
           <Route path="whitelist" element={<WhitelistPage />} />
           <Route path="users" element={<UsersPage />} />
           <Route path="quiz" element={<AdminQuiz />} />
+          <Route path="messages" element={<AdminMessages />} />
           <Route path="audit" element={<AuditPage />} />
           <Route path="*" element={<Empty title="页面不存在" hint="后台没有这个页面。" />} />
         </Routes>

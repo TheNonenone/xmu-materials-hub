@@ -6,14 +6,7 @@ import { useDocumentTitle } from '../lib/hooks';
 import { readImageAsDataUrl } from '../lib/files';
 import { Turnstile } from '../Turnstile';
 import { Card, ErrorBox, Field, Spinner } from '../ui';
-import {
-  MATERIAL_TYPES,
-  SOURCE_TYPES,
-  materialTypeMeta,
-  sourceTypeMeta,
-  type MaterialType,
-  type SourceType,
-} from '../../../shared/types';
+import { MATERIAL_TYPES, type MaterialType } from '../../../shared/types';
 
 const COLLEGES = [
   '数学科学学院',
@@ -56,17 +49,11 @@ interface Created {
 export default function Upload() {
   useDocumentTitle('上传');
   const { user, config } = useAuth();
-  const [links, setLinks] = useState('');
-  const [meta, setMeta] = useState({
+  const [links, setLinks] = useState<string[]>(['']);
+  const [form, setForm] = useState({
     title: '',
-    course_code: '',
     course_name: '',
-    year: String(new Date().getFullYear()),
-    season: 'f',
     material_type: 'lecture_notes' as MaterialType,
-    teacher: '',
-    source_type: 'self_authored' as SourceType,
-    evidence_url: '',
     college: '',
     department: '',
     description: '',
@@ -81,29 +68,24 @@ export default function Upload() {
   const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<Created | null>(null);
 
-  const typeMeta = materialTypeMeta(meta.material_type);
-  const sourceMeta = sourceTypeMeta(meta.source_type);
-  const term = `${meta.year}${meta.season}`;
-  // 只有配置了 Turnstile 才要求 token；未配置时服务端会跳过
+  const filled = useMemo(() => links.map((x) => x.trim()).filter(Boolean), [links]);
   const turnstileRequired = !config?.dev_mode && Boolean(config?.turnstile_site_key);
+  const typeMeta = MATERIAL_TYPES.find((t) => t.value === form.material_type);
 
-  const parsedLinks = useMemo(
-    () =>
-      links
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((line) => {
-          const i = line.indexOf('|');
-          if (i < 0) return { url: line };
-          return { url: line.slice(0, i).trim(), title: line.slice(i + 1).trim() || undefined };
-        })
-        .filter((x) => x.url),
-    [links],
-  );
+  function update<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
+    setForm((f) => ({ ...f, [key]: value }));
+  }
 
-  function update<K extends keyof typeof meta>(key: K, value: (typeof meta)[K]) {
-    setMeta((m) => ({ ...m, [key]: value }));
+  function setLink(i: number, value: string) {
+    setLinks((arr) => arr.map((x, idx) => (idx === i ? value : x)));
+  }
+
+  function addLink() {
+    setLinks((arr) => (arr.length >= 20 ? arr : [...arr, '']));
+  }
+
+  function removeLink(i: number) {
+    setLinks((arr) => (arr.length <= 1 ? [''] : arr.filter((_, idx) => idx !== i)));
   }
 
   async function pickPreview(e: ChangeEvent<HTMLInputElement>) {
@@ -129,23 +111,20 @@ export default function Upload() {
     setResult(null);
     try {
       const res = await api.post<Created>('/api/submissions/links', {
-        meta: {
-          ...meta,
-          teacher: meta.teacher || undefined,
-          evidence_url: meta.evidence_url || undefined,
-          college: meta.college || undefined,
-          department: meta.department || undefined,
-          description: meta.description || undefined,
-          tags: meta.tags.split(/[,，\s]+/).filter(Boolean),
-          term,
-        },
-        links: parsedLinks,
+        title: form.title,
+        course_name: form.course_name || undefined,
+        material_type: form.material_type,
+        college: form.college || undefined,
+        department: form.department || undefined,
+        description: form.description || undefined,
+        tags: form.tags.split(/[,，\s]+/).filter(Boolean),
         preview_url: preview || undefined,
+        links: filled.map((url) => ({ url })),
         commitments,
         turnstileToken: token,
       });
       setResult(res);
-      setLinks('');
+      setLinks(['']);
     } catch (err) {
       setError(err);
     } finally {
@@ -209,7 +188,7 @@ export default function Upload() {
       <div className="page-head">
         <div>
           <h1>上传</h1>
-          <p className="sub">只填链接，一次可传多条。文件放你自己的仓库或网盘，本站不存文件。</p>
+          <p className="sub">一个链接一个框，可连续添加。文件放你自己的仓库或网盘，本站不存文件。</p>
         </div>
         <Link className="btn btn-ghost btn-sm" to="/help">
           怎么拿链接
@@ -220,50 +199,45 @@ export default function Upload() {
 
       <form onSubmit={submit}>
         <Card>
-          <Field label="链接" required hint="每行一条；可写成「链接 | 标题」。支持 GitHub Release、网盘、任何可下载的 https 链接。">
-            <textarea
-              className="input link-input"
-              value={links}
-              onChange={(e) => setLinks(e.target.value)}
-              placeholder={'https://github.com/you/xmu-materials/releases/download/math101-2026f-notes-v1/math101-2026f-notes-final.pdf | 高数期末提纲\nhttps://…/第二份资料.pdf'}
-              required
-            />
-          </Field>
-          <p className="tiny muted">已识别 {parsedLinks.length} 条链接</p>
+          <span className="field-label">链接</span>
+          <div className="stack" style={{ gap: 8, marginTop: 6 }}>
+            {links.map((value, i) => (
+              <div className="row" key={i} style={{ gap: 8 }}>
+                <input
+                  className="input"
+                  value={value}
+                  onChange={(e) => setLink(i, e.target.value)}
+                  placeholder="https://github.com/you/xmu-materials/releases/download/…/笔记.pdf"
+                  aria-label={`链接 ${i + 1}`}
+                />
+                {links.length > 1 ? (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => removeLink(i)}>
+                    删除
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+          <button type="button" className="btn btn-ghost btn-sm mt-2" onClick={addLink} disabled={links.length >= 20}>
+            + 增加一个链接
+          </button>
+          <p className="tiny muted mt-1">已填 {filled.length} 个；一行一个，最多 20 个。</p>
 
-          <div className="form-grid mt-2">
-            <Field label="课程代码" required>
-              <input className="input" value={meta.course_code} onChange={(e) => update('course_code', e.target.value)} placeholder="math101" />
-            </Field>
-            <Field label="课程名称">
-              <input className="input" value={meta.course_name} onChange={(e) => update('course_name', e.target.value)} placeholder="高等数学 A" />
-            </Field>
-            <Field label="标题" required hint="多条链接时作为公共标题；单条可用「链接 | 标题」覆盖">
+          <div className="form-grid mt-3">
+            <Field label="标题" required>
               <input
                 className="input"
-                value={meta.title}
+                value={form.title}
                 onChange={(e) => update('title', e.target.value)}
-                placeholder="例如：高数 A 期末复习提纲"
+                placeholder="例如：高数期末复习提纲"
               />
             </Field>
-            <Field label="学期" required>
-              <div className="row">
-                <select className="input" style={{ width: 110 }} value={meta.year} onChange={(e) => update('year', e.target.value)}>
-                  {Array.from({ length: 8 }, (_, i) => new Date().getFullYear() + 1 - i).map((y) => (
-                    <option key={y} value={String(y)}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-                <select className="input" style={{ width: 110 }} value={meta.season} onChange={(e) => update('season', e.target.value)}>
-                  <option value="f">秋</option>
-                  <option value="s">春</option>
-                  <option value="u">夏</option>
-                </select>
-              </div>
-            </Field>
-            <Field label="类型" required hint={typeMeta?.forbid ?? typeMeta?.definition}>
-              <select className="input" value={meta.material_type} onChange={(e) => update('material_type', e.target.value as MaterialType)}>
+            <Field label="类型" required hint={typeMeta?.definition}>
+              <select
+                className="input"
+                value={form.material_type}
+                onChange={(e) => update('material_type', e.target.value as MaterialType)}
+              >
                 {MATERIAL_TYPES.map((t) => (
                   <option key={t.value} value={t.value}>
                     {t.label}
@@ -271,13 +245,22 @@ export default function Upload() {
                 ))}
               </select>
             </Field>
-            {meta.material_type === 'teacher_slides' ? (
-              <Field label="授课教师" required hint="必须已在授权白名单里">
-                <input className="input" value={meta.teacher} onChange={(e) => update('teacher', e.target.value)} placeholder="张三" />
-              </Field>
-            ) : null}
-            <Field label="学院" hint="用于院榜，可不填">
-              <input className="input" list="colleges" value={meta.college} onChange={(e) => update('college', e.target.value)} placeholder="信息学院" />
+            <Field label="课程" hint="可不填，用于课程页聚合">
+              <input
+                className="input"
+                value={form.course_name}
+                onChange={(e) => update('course_name', e.target.value)}
+                placeholder="高等数学 A"
+              />
+            </Field>
+            <Field label="学院" hint="可不填，用于院榜">
+              <input
+                className="input"
+                list="colleges"
+                value={form.college}
+                onChange={(e) => update('college', e.target.value)}
+                placeholder="信息学院"
+              />
               <datalist id="colleges">
                 {COLLEGES.map((c) => (
                   <option key={c} value={c} />
@@ -285,25 +268,29 @@ export default function Upload() {
               </datalist>
             </Field>
             <Field label="系别" hint="可不填">
-              <input className="input" value={meta.department} onChange={(e) => update('department', e.target.value)} placeholder="计算机系" />
+              <input
+                className="input"
+                value={form.department}
+                onChange={(e) => update('department', e.target.value)}
+                placeholder="计算机系"
+              />
             </Field>
-            <Field label="来源" required hint={sourceMeta?.hint}>
-              <select className="input" value={meta.source_type} onChange={(e) => update('source_type', e.target.value as SourceType)}>
-                {SOURCE_TYPES.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
+            <Field label="标签" hint="可不填，空格分隔">
+              <input
+                className="input"
+                value={form.tags}
+                onChange={(e) => update('tags', e.target.value)}
+                placeholder="期末 复习"
+              />
             </Field>
-            {sourceMeta?.needsEvidence ? (
-              <Field label="授权凭证链接" required>
-                <input className="input" value={meta.evidence_url} onChange={(e) => update('evidence_url', e.target.value)} placeholder="https://…" />
-              </Field>
-            ) : null}
             <div className="span-2">
               <Field label="简介" hint="可不填">
-                <textarea className="input" value={meta.description} onChange={(e) => update('description', e.target.value)} rows={3} />
+                <textarea
+                  className="input"
+                  value={form.description}
+                  onChange={(e) => update('description', e.target.value)}
+                  rows={3}
+                />
               </Field>
             </div>
             <div className="span-2">
@@ -323,9 +310,6 @@ export default function Upload() {
                 {previewError ? <p className="field-msg">{previewError}</p> : null}
               </Field>
             </div>
-            <Field label="标签" hint="空格分隔">
-              <input className="input" value={meta.tags} onChange={(e) => update('tags', e.target.value)} placeholder="期末 复习" />
-            </Field>
           </div>
 
           <div className="stack mt-3">
@@ -342,7 +326,11 @@ export default function Upload() {
           </div>
 
           <div className="mt-2">
-            <Turnstile siteKey={config?.turnstile_site_key ?? null} devMode={config?.dev_mode ?? false} onToken={setToken} />
+            <Turnstile
+              siteKey={config?.turnstile_site_key ?? null}
+              devMode={config?.dev_mode ?? false}
+              onToken={setToken}
+            />
           </div>
 
           <div className="row mt-3" style={{ justifyContent: 'flex-end' }}>
@@ -351,14 +339,13 @@ export default function Upload() {
               type="submit"
               disabled={
                 busy ||
-                parsedLinks.length === 0 ||
-                !meta.title.trim() ||
-                !meta.course_code.trim() ||
+                filled.length === 0 ||
+                !form.title.trim() ||
                 !commitments.every(Boolean) ||
                 (turnstileRequired && !token)
               }
             >
-              {busy ? '提交中…' : `提交 ${parsedLinks.length} 条`}
+              {busy ? '提交中…' : `提交 ${filled.length} 条`}
             </button>
           </div>
         </Card>

@@ -4,21 +4,19 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { Card, ErrorBox, Field, Loading } from '../ui';
-import { MATERIAL_TYPES, SOURCE_TYPES, type MaterialType, type SourceType } from '../../../shared/types';
+import { MATERIAL_TYPES, type MaterialType } from '../../../shared/types';
 
 interface MineItem {
   id: string;
   title: string;
   course_code: string;
   course_name: string | null;
-  teacher: string | null;
-  term: string;
   material_type: MaterialType;
   status: string;
   description: string | null;
   tags: string[];
-  source_type: SourceType;
-  evidence_url: string | null;
+  college: string | null;
+  department: string | null;
   needs_arbitration: number;
 }
 
@@ -34,35 +32,26 @@ export default function EditSubmission() {
   const item = data?.items.find((x) => x.id === id) ?? null;
   const [form, setForm] = useState({
     title: '',
-    course_code: '',
     course_name: '',
-    teacher: '',
-    year: '2026',
-    season: 'f',
     material_type: 'lecture_notes' as MaterialType,
+    college: '',
+    department: '',
     description: '',
     tags: '',
-    source_type: 'self_authored' as SourceType,
-    evidence_url: '',
   });
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<unknown>(null);
 
   useEffect(() => {
     if (!item) return;
-    const m = /^(\d{4})([fsu])$/.exec(item.term);
     setForm({
       title: item.title,
-      course_code: item.course_code,
       course_name: item.course_name ?? '',
-      teacher: item.teacher ?? '',
-      year: m?.[1] ?? '2026',
-      season: m?.[2] ?? 'f',
       material_type: item.material_type,
+      college: item.college ?? '',
+      department: item.department ?? '',
       description: item.description ?? '',
       tags: item.tags.join(' '),
-      source_type: item.source_type,
-      evidence_url: item.evidence_url ?? '',
     });
   }, [item]);
 
@@ -74,15 +63,12 @@ export default function EditSubmission() {
     try {
       await api.patch(`/api/submissions/${id}`, {
         title: form.title,
-        course_code: form.course_code,
         course_name: form.course_name || undefined,
-        teacher: form.teacher || undefined,
-        term: `${form.year}${form.season}`,
         material_type: form.material_type,
+        college: form.college || undefined,
+        department: form.department || undefined,
         description: form.description || undefined,
         tags: form.tags.split(/[,，\s]+/).filter(Boolean),
-        source_type: form.source_type,
-        evidence_url: form.evidence_url || undefined,
       });
       navigate('/me');
     } catch (err) {
@@ -110,9 +96,7 @@ export default function EditSubmission() {
       <div className="page-head">
         <div>
           <h1>修改并重提</h1>
-          <p className="sub">
-            文件字节不会变，所以只改元数据；改动后会退回审核队列，之前的审核票作废。
-          </p>
+          <p className="sub">只改元数据；改动后会退回审核队列，之前的审核票作废。</p>
         </div>
       </div>
 
@@ -122,51 +106,17 @@ export default function EditSubmission() {
             这条正在仲裁中，暂时不能修改。
           </div>
         ) : null}
-        {saveError ? <div style={{ marginBottom: 16 }}><ErrorBox error={saveError} /></div> : null}
+        {saveError ? (
+          <div style={{ marginBottom: 16 }}>
+            <ErrorBox error={saveError} />
+          </div>
+        ) : null}
         <form className="stack" onSubmit={save}>
           <div className="form-grid">
             <Field label="标题" required>
               <input className="input" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
             </Field>
-            <Field label="课程代码" required>
-              <input
-                className="input"
-                value={form.course_code}
-                onChange={(e) => setForm({ ...form, course_code: e.target.value })}
-              />
-            </Field>
-            <Field label="课程名称">
-              <input
-                className="input"
-                value={form.course_name}
-                onChange={(e) => setForm({ ...form, course_name: e.target.value })}
-              />
-            </Field>
-            <Field label="授课教师">
-              <input className="input" value={form.teacher} onChange={(e) => setForm({ ...form, teacher: e.target.value })} />
-            </Field>
-            <Field label="学期" required>
-              <div className="row">
-                <input
-                  className="input"
-                  style={{ width: 110 }}
-                  value={form.year}
-                  onChange={(e) => setForm({ ...form, year: e.target.value })}
-                  maxLength={4}
-                />
-                <select
-                  className="input"
-                  style={{ width: 120 }}
-                  value={form.season}
-                  onChange={(e) => setForm({ ...form, season: e.target.value })}
-                >
-                  <option value="f">秋季 f</option>
-                  <option value="s">春季 s</option>
-                  <option value="u">夏季 u</option>
-                </select>
-              </div>
-            </Field>
-            <Field label="资料类型" required>
+            <Field label="类型" required>
               <select
                 className="input"
                 value={form.material_type}
@@ -179,24 +129,25 @@ export default function EditSubmission() {
                 ))}
               </select>
             </Field>
-            <Field label="来源类型" required>
-              <select
-                className="input"
-                value={form.source_type}
-                onChange={(e) => setForm({ ...form, source_type: e.target.value as SourceType })}
-              >
-                {SOURCE_TYPES.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="凭证链接">
+            <Field label="课程">
               <input
                 className="input"
-                value={form.evidence_url}
-                onChange={(e) => setForm({ ...form, evidence_url: e.target.value })}
+                value={form.course_name}
+                onChange={(e) => setForm({ ...form, course_name: e.target.value })}
+              />
+            </Field>
+            <Field label="学院">
+              <input
+                className="input"
+                value={form.college}
+                onChange={(e) => setForm({ ...form, college: e.target.value })}
+              />
+            </Field>
+            <Field label="系别">
+              <input
+                className="input"
+                value={form.department}
+                onChange={(e) => setForm({ ...form, department: e.target.value })}
               />
             </Field>
             <Field label="标签">
@@ -212,9 +163,6 @@ export default function EditSubmission() {
               </Field>
             </div>
           </div>
-          <p className="tiny muted">
-            注意：教材笔记与试卷笔记的引用说明不在这里修改；如需补充，请在简介里写清楚书名/场次，或重新提交。
-          </p>
           <div className="row" style={{ justifyContent: 'flex-end' }}>
             <Link className="btn btn-ghost" to="/me">
               取消

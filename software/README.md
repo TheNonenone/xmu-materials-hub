@@ -21,17 +21,29 @@ software/
 
 双击 `uploader/启动上传助手.cmd` 即可。
 
-## 三步使用
+## 绑定 GitHub
 
-### 1. 绑定 GitHub
+1.进入**github**界面完成登录，点击**右上角头像**，点击setting
 
-1. 在 GitHub 创建 fine-grained token：
-   - 头像 → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token
-   - Repository access：选你的资料仓库（或 All repositories）
-   - Permissions → Repository permissions → **Contents: Read and write**
-   - 如果要让软件自动建仓库，还需要 **Administration: Read and write**（或账户级 Repository creation 权限）
-2. 把 `github_pat_...` 粘到软件顶部，点「验证并保存」。
-3. 右侧出现 `@你的用户名` 即成功。
+2.**左侧菜单栏最下面**(注意不要缩放网页，不然可能加载不出来左侧的菜单栏)，点击**Developer Settings**
+
+<img src="C:\Users\Administrator\AppData\Roaming\Typora\typora-user-images\image-20261127175338809.png" alt="image-20261127175338809" style="zoom:33%;" />
+
+3.**Personal access tokens** ---> **Fine-grained tokens** --->**Generate new token**
+
+<img src="C:\Users\Administrator\AppData\Roaming\Typora\typora-user-images\image-20261127175607703.png" alt="image-20261127175607703" style="zoom:50%;" />
+
+4.随便填个Token name  ， **Expiration**是token有效期，建议选90days
+
+5.选**All repositories**  点击**Add** **permissions** ,找到 **Administration**和**Contents** ，将他们的Access都改为 **Read and write**      
+
+<img src="C:\Users\Administrator\AppData\Roaming\Typora\typora-user-images\image-20261127180043489.png" alt="image-20261127180043489" style="zoom:50%;" />
+
+6.然后点 **Generate token**
+
+7.点击复制按钮，把出现的token粘贴到软件的顶部  **重要！！！  token不要发送给别人**
+
+<img src="C:\Users\Administrator\AppData\Roaming\Typora\typora-user-images\image-20261127180248947.png" alt="image-20261127180248947" style="zoom: 67%;" />
 
 Token 保存在本机：
 

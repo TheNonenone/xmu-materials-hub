@@ -17,6 +17,8 @@ export default function Detail() {
   const [liking, setLiking] = useState(false);
   const [likeError, setLikeError] = useState<unknown>(null);
   const [likeState, setLikeState] = useState<{ liked: boolean; count: number } | null>(null);
+  const [reporting, setReporting] = useState(false);
+  const [reportMsg, setReportMsg] = useState<string | null>(null);
   const item = data?.item ?? null;
   useDocumentTitle(item?.title ?? '资料');
 
@@ -62,6 +64,27 @@ export default function Detail() {
   const liked = likeState?.liked ?? item.liked_by_me;
   const likeCount = likeState?.count ?? item.like_count;
 
+  async function reportBroken() {
+    if (!item) return;
+    setReporting(true);
+    setReportMsg(null);
+    try {
+      const res = await api.post<{ reports: number; suspended: boolean; threshold: number }>(
+        `/api/materials/${item.id}/broken`,
+      );
+      setReportMsg(
+        res.suspended
+          ? '已收到反馈，这份资料已被暂时下架。'
+          : `已记录（${res.reports}/${res.threshold}）。达到 ${res.threshold} 人反馈会自动下架。`,
+      );
+      if (res.suspended) reload();
+    } catch (err) {
+      setReportMsg((err as Error).message);
+    } finally {
+      setReporting(false);
+    }
+  }
+
   return (
     <div className="detail-grid">
       <div>
@@ -69,7 +92,9 @@ export default function Detail() {
         <div className="detail-badges">
           <span className="badge badge-lamp">{typeMeta?.label ?? item.material_type}</span>
           <span className="badge">{termLabel(item.term)}</span>
-          <span className="badge">{item.course_code}{item.course_name ? ` · ${item.course_name}` : ''}</span>
+          <Link className="badge" to={`/c/${item.course_code}`}>
+            {item.course_name || item.course_code}
+          </Link>
           {item.college ? <span className="badge">{item.college}{item.department ? ` · ${item.department}` : ''}</span> : null}
           {item.teacher_authorized ? <span className="badge badge-green">已获教师授权</span> : null}
           {unavailable ? <StatusPill status={item.status} /> : null}
@@ -106,6 +131,9 @@ export default function Detail() {
                 <img className="avatar-img" style={{ display: 'inline-block', verticalAlign: 'middle', marginRight: 6 }} src={item.submitter_avatar} alt="" />
               ) : null}
               {item.submitter_name || item.submitter_github || '匿名'}
+              {item.submitter_badge && item.submitter_badge.key !== 'none' ? (
+                <span className="badge badge-lamp" style={{ marginLeft: 6 }}>{item.submitter_badge.name}</span>
+              ) : null}
             </dd>
             <dt>来源</dt>
             <dd>
@@ -172,6 +200,15 @@ export default function Detail() {
           <Link className="btn btn-ghost btn-sm mt-1" to={`/rights?submission=${item.id}`}>
             权利通道
           </Link>
+          {item.status === 'published' ? (
+            <>
+              <p className="small muted mt-2">文件打不开、链接失效？</p>
+              <button className="btn btn-ghost btn-sm mt-1" onClick={reportBroken} disabled={reporting}>
+                {reporting ? '提交中…' : '报告失效'}
+              </button>
+              {reportMsg ? <p className="tiny muted mt-1">{reportMsg}</p> : null}
+            </>
+          ) : null}
         </Card>
       </div>
     </div>

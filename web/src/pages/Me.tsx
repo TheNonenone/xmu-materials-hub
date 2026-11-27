@@ -34,6 +34,10 @@ export default function Me() {
     () => api.get<{ items: MineItem[] }>('/api/submissions/mine'),
     [],
   );
+  const stats = useAsync<{ uploads: number; likes: number; downloads: number; badge: { key: string; name: string } }>(
+    () => api.get('/api/me/stats'),
+    [user?.id],
+  );
   const [name, setName] = useState(user?.display_name ?? '');
   const [github, setGithub] = useState(user?.github_login ?? '');
   const [busy, setBusy] = useState<string | null>(null);
@@ -120,7 +124,13 @@ export default function Me() {
               {user?.probation ? <span className="badge badge-blue">临时身份</span> : null}
               {user && !user.probation && !user.is_owner && user.role === 'student' ? <span className="badge badge-green">正式</span> : null}
               {user?.role === 'reviewer' ? <span className="badge">审核员</span> : null}
+              {stats.data ? <span className="badge badge-lamp">{stats.data.badge.name}</span> : null}
             </div>
+            {stats.data ? (
+              <p className="small muted mt-1">
+                已发布 {stats.data.uploads} 份 · 获赞 {stats.data.likes} · 被下载 {stats.data.downloads} 次
+              </p>
+            ) : null}
             <p className="tiny muted mt-1">头像 PNG/JPG/WebP，≤200KB；昵称公开显示。</p>
           </div>
         </div>

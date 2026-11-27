@@ -141,6 +141,9 @@ function route(url: URL): Response {
   if (p === '/api/owner/quiz/questions') return json({ items: [] });
   if (p === '/api/owner/quiz/attempts') return json({ items: [] });
   if (p === '/api/stats') return json({ published: 6, courses: 4, generated_at: 1760000000 });
+  if (p === '/api/messages') return json({ items: [], unread: 0 });
+  if (p === '/api/messages/unread') return json({ unread: 0 });
+  if (p === '/api/me/stats') return json({ uploads: 0, likes: 0, downloads: 0, badge: { key: 'none', name: '路人' } });
   if (p === '/api/courses') return json({ items: [] });
   if (p === '/api/rankings') return json(rankFixture);
   if (p === '/api/materials') return json({ items: [material], total: 1, page: 1, size: 20 });
@@ -209,8 +212,8 @@ describe('前端页面冒烟测试', () => {
 
   it('上传页渲染链接表单', async () => {
     renderAt('/submit');
-    await waitFor(() => expect(screen.getByText(/只填链接，一次可传多条/)).toBeTruthy());
-    expect(screen.getByText('链接')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/一个链接一个框/)).toBeTruthy());
+    expect(screen.getByText('+ 增加一个链接')).toBeTruthy();
     expect(screen.getByText(/提交 0 条/)).toBeTruthy();
   });
 
@@ -255,12 +258,15 @@ describe('前端页面冒烟测试', () => {
     expect(screen.getByText('4. 上传助手（Windows）')).toBeTruthy();
   });
 
-  it('排行榜渲染', async () => {
+  it('排行榜渲染三类', async () => {
     renderAt('/rank');
     await waitFor(() => expect(screen.getByRole('heading', { name: '榜单' })).toBeTruthy());
     expect(screen.getByText('下载榜')).toBeTruthy();
+    expect(screen.getByText('笔记')).toBeTruthy();
+    expect(screen.getByText('试卷')).toBeTruthy();
+    expect(screen.getByText('课件')).toBeTruthy();
     expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
-    expect(screen.getByText('数学科学学院')).toBeTruthy();
+    expect(screen.getAllByText('数学科学学院').length).toBeGreaterThan(0);
   });
 
   it('后台总览与各子页渲染', async () => {

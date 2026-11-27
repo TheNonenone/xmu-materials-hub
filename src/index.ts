@@ -18,6 +18,9 @@ import * as profile from './api/profile';
 import * as links from './api/links';
 import * as engagement from './api/engagement';
 import * as rankings from './api/rankings';
+import * as messages from './api/messages';
+import * as broken from './api/broken';
+import * as userStats from './api/user-stats';
 
 const routes: Route[] = [
   // 健康检查 / 配置 / 统计
@@ -41,6 +44,12 @@ const routes: Route[] = [
   // 浏览
   { method: 'GET', path: '/api/materials', handler: materials.listMaterials },
   { method: 'GET', path: '/api/courses', handler: materials.courseSuggest },
+  { method: 'GET', path: '/api/courses/:code', handler: materials.coursePage },
+  { method: 'GET', path: '/api/me/stats', handler: userStats.myStats },
+  { method: 'GET', path: '/api/messages', handler: messages.listMessages },
+  { method: 'GET', path: '/api/messages/unread', handler: messages.unreadCount },
+  { method: 'POST', path: '/api/messages/:id/read', handler: messages.markRead },
+  { method: 'POST', path: '/api/materials/:id/broken', handler: broken.reportBroken },
   { method: 'GET', path: '/api/materials/:id/download', handler: engagement.download },
   { method: 'POST', path: '/api/materials/:id/like', handler: engagement.toggleLike },
   { method: 'GET', path: '/api/rankings', handler: rankings.rankings },
@@ -96,6 +105,8 @@ const routes: Route[] = [
   { method: 'GET', path: '/api/owner/quiz/attempts', handler: owner.attempts },
   { method: 'POST', path: '/api/owner/users/:id/probation', handler: owner.setUserProbation },
   { method: 'POST', path: '/api/owner/verdict/:id', handler: owner.verdict },
+  { method: 'POST', path: '/api/owner/messages', handler: messages.createMessage },
+  { method: 'GET', path: '/api/owner/messages', handler: messages.ownerMessages },
 
   // 仅本地开发：E2E 用全新邮箱跑，需要临时授予角色（生产环境一律 404）
   { method: 'POST', path: '/api/dev/role', handler: dev.setRole },
@@ -147,8 +158,9 @@ async function serveSpa(env: Env, request: Request, url: URL, status = 200): Pro
 
 function isGuardedPage(pathname: string): 'admin' | 'review' | 'owner' | null {
   const p = pathname.replace(/\/+$/, '') || '/';
-  // 题库管理只有 owner 能进；比 /admin 更严，先判
+  // 题库与站内信息由站点所有者管理；比 /admin 更严，先判
   if (p === '/admin/quiz' || p.startsWith('/admin/quiz/')) return 'owner';
+  if (p === '/admin/messages' || p.startsWith('/admin/messages/')) return 'owner';
   if (p === '/admin' || p.startsWith('/admin/')) return 'admin';
   if (p === '/review' || p.startsWith('/review/')) return 'review';
   return null;

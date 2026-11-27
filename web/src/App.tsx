@@ -16,6 +16,8 @@ import Rights from './pages/Rights';
 import Quiz from './pages/Quiz';
 import Rank from './pages/Rank';
 import Help from './pages/Help';
+import Course from './pages/Course';
+import Messages from './pages/Messages';
 import Admin from './pages/Admin';
 import { Disclaimer, Guide, NotFound } from './pages/Static';
 
@@ -34,6 +36,7 @@ export default function App() {
         <Route index element={<Home />} />
         <Route path="search" element={<Search />} />
         <Route path="rank" element={<Rank />} />
+        <Route path="c/:code" element={<Course />} />
         <Route path="m/:id" element={<Detail />} />
         <Route path="login" element={<Login />} />
         <Route path="rights" element={<Rights />} />
@@ -61,6 +64,14 @@ export default function App() {
           element={
             <RequireAuth>
               <Me />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="messages"
+          element={
+            <RequireAuth>
+              <Messages />
             </RequireAuth>
           }
         />

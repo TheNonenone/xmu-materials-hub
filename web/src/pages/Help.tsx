@@ -27,8 +27,8 @@ export default function Help() {
       <Card className="mt-2">
         <h2 className="help-h2" style={{ marginTop: 0 }}>2. 上传资料</h2>
         <div className="help-step"><b>①</b><span>先把文件放到你能拿到链接的地方（推荐 GitHub Release，下面有工具）。</span></div>
-        <div className="help-step"><b>②</b><span>登录后点「上传」，每行贴一条链接，可以一次贴很多条。</span></div>
-        <div className="help-step"><b>③</b><span>填课程、类型、来源（学院/简介/预览图可选），提交等审核。</span></div>
+        <div className="help-step"><b>②</b><span>登录后点「上传」，一个链接一个框，可按「+ 增加一个链接」继续加。</span></div>
+        <div className="help-step"><b>③</b><span>选类型（笔记 / 试卷 / 课件），课程、学院、简介、预览图可填可不填，提交等审核。</span></div>
         <img className="help-img" src="/help/site-upload.png" alt="上传页示意图" loading="lazy" />
       </Card>
 

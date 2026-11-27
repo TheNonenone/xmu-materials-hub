@@ -337,7 +337,7 @@ hr {
   display: flex;
   gap: 10px;
   max-width: 640px;
-  margin: 28px auto 12px;
+  margin: 40px auto 16px;
 }
 
 .hero-search .input {
@@ -2055,3 +2055,20 @@ html[data-theme='dark'] .seg button.active {
 
 .hero-search .btn { white-space: nowrap; flex: none; }
 
+
+.nav-dot {
+  display: inline-block;
+  margin-left: 5px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--lamp);
+  color: #fff;
+  font-size: 10.5px;
+  line-height: 16px;
+  text-align: center;
+}
+
+html[data-theme='dark'] .nav-dot {
+  color: #141414;
+}

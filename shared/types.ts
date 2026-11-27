@@ -4,35 +4,27 @@
 export const MATERIAL_TYPES = [
   {
     value: 'lecture_notes',
-    label: '课程笔记',
-    short: '课堂上记的、自学整理的笔记',
-    definition: '课堂记录、自学整理，不依赖特定教材或试卷',
+    label: '笔记',
+    short: '课堂记录、自学整理',
+    definition: '课堂记录、自学整理、复习提纲',
     forbid: null,
     extraFields: [] as const,
   },
   {
-    value: 'textbook_notes',
-    label: '教材笔记',
-    short: '围绕某本教材的理解与梳理',
-    definition: '围绕某一本教材的理解、梳理、思维导图',
-    forbid: '不得整章摘录，摘录不超过全文 10%',
-    extraFields: ['book', 'edition', 'chapter'] as const,
-  },
-  {
     value: 'exam_notes',
-    label: '试卷笔记',
-    short: '对已公开真题的解答与考点总结',
-    definition: '针对已由学校公开的真题，写出解答、思路与考点总结',
-    forbid: '不超过 5 道题，不得逐字转录题干',
-    extraFields: ['exam_session', 'official_public'] as const,
+    label: '试卷',
+    short: '真题与解答、考点',
+    definition: '已公开真题的解答、思路与考点总结',
+    forbid: '不要逐题转录整卷',
+    extraFields: [] as const,
   },
   {
     value: 'teacher_slides',
-    label: '教师课件',
-    short: '老师制作的课件原件（须已获授权）',
-    definition: '教师制作的课件原件',
-    forbid: '仅限已获授课教师授权的课程，其余一律不收录',
-    extraFields: ['teacher'] as const,
+    label: '课件',
+    short: '老师课件、课程讲义',
+    definition: '教师课件或课程讲义',
+    forbid: null,
+    extraFields: [] as const,
   },
 ] as const;
 
@@ -241,6 +233,7 @@ export interface MaterialDetail extends MaterialListItem {
   updated_at: number;
   is_mine: boolean;
   liked_by_me: boolean;
+  submitter_badge?: { key: string; name: string } | null;
 }
 
 export interface RankItem {
@@ -261,9 +254,18 @@ export interface RankItem {
 export interface RankingResponse {
   metric: 'downloads' | 'likes';
   scope: 'all' | 'college';
+  type: MaterialType;
   college: string | null;
   items: RankItem[];
   colleges: { college: string; total: number; count: number }[];
+}
+
+export interface MessageItem {
+  id: string;
+  title: string;
+  body: string;
+  created_at: number;
+  read: boolean;
 }
 
 export interface Paginated<T> {

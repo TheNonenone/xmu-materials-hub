@@ -600,17 +600,12 @@ async function main() {
     method: 'POST',
     session: qa,
     body: {
-      meta: {
-        title: `E2E 链接批次 ${RUN}`,
-        course_code: 'link101',
-        course_name: '链接测试课',
-        term: '2026f',
-        material_type: 'lecture_notes',
-        source_type: 'self_authored',
-        college: '信息学院',
-        department: '计算机系',
-        description: '批量上传测试',
-      },
+      title: `E2E 链接批次 ${RUN}`,
+      course_name: '链接测试课',
+      material_type: 'lecture_notes',
+      college: '信息学院',
+      department: '计算机系',
+      description: '批量上传测试',
       links: [
         { url: linkA, title: `E2E 链接 A ${RUN}` },
         { url: linkB, title: `E2E 链接 B ${RUN}` },
@@ -635,7 +630,15 @@ async function main() {
   const linkDetail = await call(`/api/materials/${linkId}`, { session: student });
   eq(linkDetail.data?.item?.content_kind, 'link', '详情标明是链接上传');
   eq(linkDetail.data?.item?.college, '信息学院', '详情带学院');
+  eq(linkDetail.data?.item?.course_name, '链接测试课', '详情带课程名');
+  eq(linkDetail.data?.item?.material_type, 'lecture_notes', '详情带新类型');
   ok(Boolean(linkDetail.data?.item?.preview_url), '详情带预览图');
+  const linkCourseCode = linkDetail.data?.item?.course_code;
+
+  const coursePage = await call(`/api/courses/${encodeURIComponent(linkCourseCode)}`);
+  eq(coursePage.status, 200, '课程页可公开访问');
+  ok((coursePage.data?.items ?? []).some((x) => x.id === linkId), '课程页聚合到这份资料');
+  ok((coursePage.data?.stats?.count ?? 0) >= 1, '课程页有统计');
 
   const dw1 = await call(`/api/materials/${linkId}/download`, { session: student });
   eq(dw1.status, 302, '下载跳转');
@@ -654,16 +657,57 @@ async function main() {
   eq(likeOff.data?.like_count, 0, '取消后计数回 0');
 
   const rankCollege = await call(
-    '/api/rankings?metric=likes&scope=college&college=' + encodeURIComponent('信息学院'),
+    '/api/rankings?metric=likes&scope=college&type=lecture_notes&college=' + encodeURIComponent('信息学院'),
   );
   eq(rankCollege.status, 200, '院榜可读');
   ok(
     (rankCollege.data?.items ?? []).every((x) => x.college === '信息学院'),
     '院榜只含该学院',
   );
-  const rankGuest = await call('/api/rankings?metric=downloads&scope=all');
+  const rankGuest = await call('/api/rankings?metric=downloads&scope=all&type=lecture_notes');
   eq(rankGuest.status, 200, '榜单无需登录');
   ok((rankGuest.data?.colleges ?? []).length > 0, '院榜聚合有数据');
+  const rankExam = await call('/api/rankings?metric=downloads&scope=all&type=exam_notes');
+  eq(rankExam.data?.type, 'exam_notes', '榜单按类型分榜');
+
+  const msg = await call('/api/owner/messages', {
+    method: 'POST',
+    session: admin,
+    body: { title: `E2E 通知 ${RUN}`, body: '这是一条端到端测试通知。' },
+  });
+  eq(msg.status, 201, '所有者可以发站内信息');
+  const inbox = await call('/api/messages', { session: student });
+  ok(
+    (inbox.data?.items ?? []).some((x) => x.title === `E2E 通知 ${RUN}` && !x.read),
+    '用户收到未读信息',
+  );
+  const unread = await call('/api/messages/unread', { session: student });
+  ok((unread.data?.unread ?? 0) >= 1, '未读计数');
+  await call(`/api/messages/${msg.data.id}/read`, { method: 'POST', session: student });
+  const inbox2 = await call('/api/messages', { session: student });
+  ok(
+    (inbox2.data?.items ?? []).some((x) => x.title === `E2E 通知 ${RUN}` && x.read),
+    '已读状态写回',
+  );
+  const nonOwnerMsg = await call('/api/owner/messages', {
+    method: 'POST',
+    session: student,
+    body: { title: 'x', body: 'y' },
+  });
+  eq([403, 404].includes(nonOwnerMsg.status), true, '非所有者不能发信息');
+
+  const stats = await call('/api/me/stats', { session: qa });
+  eq(stats.status, 200, '可以读贡献统计');
+  ok(stats.data?.badge?.name === '新灯', '贡献徽章按上传/获赞计算');
+
+  const broken1 = await call(`/api/materials/${linkId}/broken`, { method: 'POST', session: student });
+  const broken2 = await call(`/api/materials/${linkId}/broken`, { method: 'POST', session: admin });
+  eq(broken1.data?.suspended, false, '两个人报告不自动下架');
+  eq(broken2.data?.reports, 2, '报告计数到 2');
+  const broken3 = await call(`/api/materials/${linkId}/broken`, { method: 'POST', session: r1 });
+  eq(broken3.data?.suspended, true, '第三个人报告自动下架');
+  const afterBroken = await call(`/api/materials/${linkId}`, { session: admin });
+  eq(afterBroken.data?.item?.status, 'suspended', '条目已挂起');
 
   section('M5 管理后台其它动作');
   const force = await call(`/api/admin/submissions/${zId}/status`, {

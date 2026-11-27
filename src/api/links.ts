@@ -1,5 +1,5 @@
 import type { ApiContext } from '../env';
-import { clientIp, fail, json, optionalStr, readJson } from '../lib/http';
+import { clientIp, fail, json, optionalStr, readJson, str } from '../lib/http';
 import { devAuthBypass } from '../lib/dev';
 import { assertTurnstile } from '../auth/turnstile';
 import { nowSec } from '../lib/time';
@@ -7,8 +7,8 @@ import { consume } from '../lib/rate-limit';
 import { requireUser } from '../auth/guard';
 import { sha256Hex } from '../lib/crypto';
 import { slugify } from '../../shared/naming';
-import { parseCommitments, parseSubmissionMeta, type SubmissionMeta } from './metadata';
-import { findActiveWhitelist } from '../db/whitelist';
+import { MATERIAL_TYPE_VALUES, type MaterialType } from '../../shared/types';
+import { parseCommitments } from './metadata';
 import { scanText } from '../db/blocklist';
 import { ensureCourse } from '../db/courses';
 import { findSubmissionBySourceUrl, findSubmissionBySha, insertSubmission } from '../db/submissions';
@@ -19,6 +19,17 @@ const MAX_LINKS = 20;
 interface LinkRow {
   url: string;
   title: string | null;
+}
+
+interface LinkMeta {
+  title: string;
+  courseName: string | null;
+  materialType: MaterialType;
+  college: string | null;
+  department: string | null;
+  description: string | null;
+  tags: string[];
+  previewUrl: string | null;
 }
 
 function normalizeLink(raw: unknown): LinkRow | null {
@@ -69,14 +80,57 @@ function guessExt(url: string, title: string): string {
   return 'pdf';
 }
 
-async function teacherCheck(
-  env: ApiContext['env'],
-  meta: Pick<SubmissionMeta, 'material_type' | 'course_code' | 'teacher'>,
-): Promise<void> {
-  if (meta.material_type !== 'teacher_slides') return;
-  if (!meta.teacher) fail(400, 'NO_TEACHER_AUTH', '教师课件必须填写授课教师');
-  const wl = await findActiveWhitelist(env.DB, meta.course_code, meta.teacher);
-  if (!wl) fail(400, 'NO_TEACHER_AUTH');
+/** 课程代码不再由用户填写：有同名课程就复用，否则从课程名生成稳定代码 */
+function deriveCourseCode(name: string): string {
+  const slug = slugify(name, 28);
+  if (slug.length >= 2) return slug;
+  let h = 2166136261;
+  for (let i = 0; i < name.length; i += 1) {
+    h ^= name.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `c${(h >>> 0).toString(36)}`;
+}
+
+function currentTerm(now: number): string {
+  const d = new Date(now * 1000);
+  const y = d.getFullYear();
+  const m = d.getMonth() + 1;
+  if (m >= 8) return `${y}f`;
+  if (m >= 2) return `${y}s`;
+  return `${y - 1}f`;
+}
+
+function parseLinkMeta(body: Record<string, unknown>): LinkMeta {
+  const title = str(body.title, 'title', { min: 2, max: 120 });
+  const materialType = String(body.material_type ?? '');
+  if (!(MATERIAL_TYPE_VALUES as readonly string[]).includes(materialType)) {
+    fail(400, 'BAD_REQUEST', '请选择类型：笔记 / 试卷 / 课件');
+  }
+  const tagsRaw = body.tags;
+  const tags: string[] = [];
+  if (Array.isArray(tagsRaw)) {
+    for (const t of tagsRaw) {
+      if (typeof t !== 'string') continue;
+      const v = t.trim().replace(/^#/, '').slice(0, 24);
+      if (v && !tags.includes(v)) tags.push(v);
+      if (tags.length >= 8) break;
+    }
+  }
+  const previewUrl = optionalStr(body.preview_url, 'preview_url', 500);
+  if (previewUrl && !/^https?:\/\//i.test(previewUrl) && !previewUrl.startsWith('/api/images/preview_')) {
+    fail(400, 'BAD_REQUEST', '预览图地址不合法');
+  }
+  return {
+    title,
+    courseName: optionalStr(body.course_name, 'course_name', 80),
+    materialType: materialType as MaterialType,
+    college: optionalStr(body.college, 'college', 60),
+    department: optionalStr(body.department, 'department', 60),
+    description: optionalStr(body.description, 'description', 2000),
+    tags,
+    previewUrl,
+  };
 }
 
 async function assertCanSubmit(env: ApiContext['env'], userId: string): Promise<void> {
@@ -92,7 +146,7 @@ async function assertCanSubmit(env: ApiContext['env'], userId: string): Promise<
 
 /**
  * 批量链接提交：只登记链接，不接收文件字节。
- * 每个链接生成一条 pending 记录，共用课程/类型/来源等元数据。
+ * v2：不再要求课程代码 / 学期 / 来源；类型只有 笔记 / 试卷 / 课件。
  */
 export async function createLinks(c: ApiContext): Promise<Response> {
   const user = await requireUser(c.env, c.request);
@@ -109,12 +163,8 @@ export async function createLinks(c: ApiContext): Promise<Response> {
     devAuthBypass(c.env, c.url),
   );
 
-  const meta = parseSubmissionMeta((body.meta as Record<string, unknown>) ?? body);
+  const meta = parseLinkMeta(body);
   parseCommitments(body.commitments);
-  const previewUrl = optionalStr(body.preview_url, 'preview_url', 500);
-  if (previewUrl && !/^https?:\/\//i.test(previewUrl) && !previewUrl.startsWith('/api/images/preview_')) {
-    fail(400, 'BAD_REQUEST', '预览图地址不合法');
-  }
 
   const rawLinks = body.links;
   if (!Array.isArray(rawLinks) || rawLinks.length === 0) fail(400, 'LINK_INVALID', '请至少填写一个链接');
@@ -125,7 +175,10 @@ export async function createLinks(c: ApiContext): Promise<Response> {
   for (const raw of rawLinks) {
     const link = normalizeLink(raw);
     if (!link) {
-      skipped.push({ url: typeof raw === 'string' ? raw.slice(0, 200) : '(无效链接)', reason: '链接格式不合法或指向内网' });
+      skipped.push({
+        url: typeof raw === 'string' ? raw.slice(0, 200) : '(无效链接)',
+        reason: '链接格式不合法或指向内网',
+      });
       continue;
     }
     if (normalized.some((x) => x.url === link.url)) {
@@ -138,9 +191,11 @@ export async function createLinks(c: ApiContext): Promise<Response> {
     return json({ ok: false, created: [], skipped }, 400);
   }
 
-  await teacherCheck(c.env, meta);
-
-  const hit = await scanText(c.env.DB, [meta.title, meta.description, meta.course_code, meta.teacher, ...normalized.map((l) => l.url)].filter(Boolean).join(' '), user.github_login);
+  const hit = await scanText(
+    c.env.DB,
+    [meta.title, meta.description, meta.courseName, ...normalized.map((l) => l.url)].filter(Boolean).join(' '),
+    user.github_login,
+  );
   if (hit) {
     await writeAudit(c.env.DB, {
       actorId: user.id,
@@ -154,6 +209,16 @@ export async function createLinks(c: ApiContext): Promise<Response> {
   }
 
   const now = nowSec();
+  const term = currentTerm(now);
+  let courseCode = 'general';
+  if (meta.courseName) {
+    const existing = await c.env.DB.prepare('SELECT code FROM courses WHERE name = ? LIMIT 1')
+      .bind(meta.courseName)
+      .first<{ code: string }>();
+    courseCode = existing?.code ?? deriveCourseCode(meta.courseName);
+    await ensureCourse(c.env.DB, courseCode, meta.courseName, meta.college, now);
+  }
+
   const batchId = crypto.randomUUID();
   const created: { id: string; title: string; url: string }[] = [];
 
@@ -189,15 +254,15 @@ export async function createLinks(c: ApiContext): Promise<Response> {
         download_url: link.url,
         title,
         description: meta.description,
-        course_code: meta.course_code,
-        course_name: meta.course_name,
-        teacher: meta.teacher,
-        term: meta.term,
-        material_type: meta.material_type,
-        quoted_sources: meta.quoted_sources ? JSON.stringify(meta.quoted_sources) : null,
+        course_code: courseCode,
+        course_name: meta.courseName,
+        teacher: null,
+        term,
+        material_type: meta.materialType,
+        quoted_sources: null,
         tags: meta.tags.length ? JSON.stringify(meta.tags) : null,
-        source_type: meta.source_type,
-        evidence_url: meta.evidence_url,
+        source_type: 'self_authored',
+        evidence_url: null,
         license_declared: 1,
         declared_at: now,
         declared_ip: clientIp(c.request),
@@ -214,7 +279,7 @@ export async function createLinks(c: ApiContext): Promise<Response> {
         source_url: link.url,
         college: meta.college,
         department: meta.department,
-        preview_url: previewUrl,
+        preview_url: meta.previewUrl,
         download_count: 0,
         like_count: 0,
         batch_id: batchId,
@@ -233,7 +298,6 @@ export async function createLinks(c: ApiContext): Promise<Response> {
     }
   }
 
-  if (meta.course_name) await ensureCourse(c.env.DB, meta.course_code, meta.course_name, meta.college, now);
   await writeAudit(c.env.DB, {
     actorId: user.id,
     action: 'submit_links',
@@ -243,8 +307,7 @@ export async function createLinks(c: ApiContext): Promise<Response> {
       count: created.length,
       skipped: skipped.length,
       batch_id: batchId,
-      material_type: meta.material_type,
-      source_type: meta.source_type,
+      material_type: meta.materialType,
       college: meta.college,
     },
     now,

@@ -44,6 +44,24 @@ export interface QuizAttemptJoinedRow extends QuizAttemptRow {
   github_login: string | null;
 }
 
+export interface MessageRow {
+  id: string;
+  title: string;
+  body: string;
+  created_by: string | null;
+  created_at: number;
+}
+
+export interface MessageJoinedRow extends MessageRow {
+  read: number;
+}
+
+export interface UserStatsRow {
+  uploads: number;
+  likes: number;
+  downloads: number;
+}
+
 export interface CourseRow {
   code: string;
   name: string;

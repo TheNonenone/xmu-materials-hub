@@ -39,8 +39,8 @@ pnpm dev              # = build + wrangler dev，http://127.0.0.1:8787
 
 ```bash
 pnpm typecheck   # worker + web 两套 TS
-pnpm test        # 58 个单元/组件测试（命名、校验、判卷、哈希、页面渲染）
-pnpm e2e         # 139 项端到端检查（需先 pnpm dev 起着）
+pnpm test        # 56 个单元/组件测试（命名、校验、判卷、哈希、页面渲染）
+pnpm e2e         # 156 项端到端检查（需先 pnpm dev 起着）
 ```
 
 `pnpm e2e` 每次用全新的 `+<runid>` 邮箱登录，不依赖种子账号，也不会撞验证码限流。
@@ -207,6 +207,17 @@ pnpm exec wrangler d1 export chuandeng --remote --output backup-$(date +%F).sql
 - **帮助文档**：`docs/help/` 三份 md + 截图；站内 `/help` 是精简版。
 
 数据库迁移 `0003_profiles_links_rankings.sql` 新增：`users.display_name/avatar`、`submissions.content_kind/source_url/college/department/preview_url/download_count/like_count/batch_id`、`material_downloads`、`material_likes`。
+迁移 `0004_types_messages_broken.sql`：类型收敛（textbook→lecture）、`messages`、`message_reads`、`broken_reports`。
+
+### 3.9 v2 功能（2026-11-27）
+
+- 上传：一个链接一个框，动态增加，去掉课程代码/学期/来源；类型只有 笔记/试卷/课件。
+- 榜：类型 × 下载/点赞 × 总榜/院榜。
+- 课程页 `/c/:code`：聚合与「复制全部下载链接」。
+- 站内信息：管理员后台「站内信息」发广播；用户导航「信息」看未读。仅所有者可发。
+- 失效反馈：3 人报告自动 suspend。
+- 徽章与 PWA。
+- `RESEND_API_KEY` 已轮换为新 key。
 
 ---
 
@@ -215,7 +226,7 @@ pnpm exec wrangler d1 export chuandeng --remote --output backup-$(date +%F).sql
 ```
 src/
   index.ts          路由入口、页面鉴权（/admin、/review、/admin/quiz）、安全响应头、Cron 占位
-  api/              auth / materials / submissions / links / profile / engagement / rankings / review / admin / rights / quiz / public / owner / dev(仅本地)
+  api/              auth / materials / submissions / links / profile / engagement / rankings / messages / broken / user-stats / review / admin / rights / quiz / public / owner / dev(仅本地)
   auth/             邮箱验证码、会话(KV)、Turnstile、权限守卫
   db/               D1 查询与事务（batch）
   github/           只读客户端 + KV 缓存 + 单飞 + 8 项校验
@@ -223,7 +234,7 @@ src/
   quiz.ts           判卷纯函数（全部答对才通过）
 shared/             前后端共享：类型、分类定义、命名规范
 web/                React + Vite 前端（产物由 Workers Static Assets 托管）
-migrations/         D1 SQL（0001 初始化、0002 临时身份/owner/题库、0003 资料/链接/榜单）
+migrations/         D1 SQL（0001 初始化、0002 临时身份/owner/题库、0003 资料/链接/榜单、0004 类型/信息/失效）
 scripts/            seed / grant-role / e2e / dev（本地启动器）
 tests/              单元测试 + 页面冒烟测试
 ```

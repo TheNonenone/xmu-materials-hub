@@ -5,7 +5,7 @@ import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { Card, Empty, Loading, formatBytes, formatDate } from '../ui';
 import { PublicSummaryPanel } from '../PublicSummary';
-import { MATERIAL_TYPES, type MaterialListItem, type Paginated } from '../../../shared/types';
+import { MATERIAL_TYPES, type MaterialListItem, type MessageItem, type Paginated } from '../../../shared/types';
 import { termLabel } from '../../../shared/naming';
 
 export default function Home() {
@@ -22,6 +22,11 @@ export default function Home() {
         : Promise.resolve({ items: [], total: 0, page: 1, size: 6 }),
     [user?.id],
   );
+  const notices = useAsync<{ items: MessageItem[] } | null>(
+    () => (user ? api.get<{ items: MessageItem[] }>('/api/messages') : Promise.resolve(null)),
+    [user?.id],
+  );
+  const latestNotice = notices.data?.items?.[0] ?? null;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -39,7 +44,7 @@ export default function Home() {
         <form className="hero-search" onSubmit={submit}>
           <input
             className="input"
-            placeholder="搜课程代码、课程名、教师"
+            placeholder="搜课程名、标题、教师"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             aria-label="搜索资料"
@@ -48,20 +53,27 @@ export default function Home() {
             找资料
           </button>
         </form>
-        <div className="stats-strip">
-          <div className="stat">
-            <b>{stats.data?.published ?? '—'}</b>
-            <span>已收录</span>
-          </div>
-        </div>
       </section>
-
       <div className="section-title">
         <h2>公告</h2>
       </div>
-      <p className="small muted" style={{ marginBottom: 16 }}>
-        站内只收笔记与老师授权的课件。发现不适内容，直接走权利通道，我们收到即下架。
-      </p>
+      <Card>
+        {latestNotice ? (
+          <>
+            <div className="row-between">
+              <strong>{latestNotice.title}</strong>
+              <Link className="tiny" to="/messages">
+                {notices.data && notices.data.items.filter((x) => !x.read).length > 0 ? '有未读 · 查看' : '查看全部'}
+              </Link>
+            </div>
+            <p className="small mt-1" style={{ whiteSpace: 'pre-wrap' }}>
+              {latestNotice.body.length > 120 ? `${latestNotice.body.slice(0, 120)}…` : latestNotice.body}
+            </p>
+          </>
+        ) : (
+          <span className="muted">暂无</span>
+        )}
+      </Card>
 
       {!user ? (
         <PublicSummaryPanel />
@@ -78,7 +90,7 @@ export default function Home() {
                 {item.preview_url ? <img className="mat-thumb" src={item.preview_url} alt="" /> : null}
                 <span className="mat-title">{item.title}</span>
                 <span className="mat-meta">
-                  <span>{item.course_code}</span>
+                  <span>{item.course_name || item.course_code}</span>
                   {item.term ? <span>{termLabel(item.term)}</span> : null}
                   {item.content_kind === 'github' && item.asset_size > 0 ? (
                     <span>{formatBytes(item.asset_size)}</span>

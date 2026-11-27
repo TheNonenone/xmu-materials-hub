@@ -2,7 +2,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api, qs } from '../api';
 import { useDocumentTitle, useAsync } from '../lib/hooks';
 import { Card, Empty, ErrorBox, Loading } from '../ui';
-import { MATERIAL_TYPES, type RankingResponse } from '../../../shared/types';
+import { MATERIAL_TYPES, type MaterialType, type RankingResponse } from '../../../shared/types';
 import { termLabel } from '../../../shared/naming';
 
 export default function Rank() {
@@ -10,17 +10,29 @@ export default function Rank() {
   const [params, setParams] = useSearchParams();
   const metric = params.get('metric') === 'likes' ? 'likes' : 'downloads';
   const scope = params.get('scope') === 'college' ? 'college' : 'all';
+  const type = (MATERIAL_TYPES.some((t) => t.value === params.get('type'))
+    ? params.get('type')
+    : 'lecture_notes') as MaterialType;
   const college = params.get('college') ?? '';
+
   const { data, error, loading, reload } = useAsync<RankingResponse>(
-    () => api.get<RankingResponse>(`/api/rankings${qs({ metric, scope, college })}`),
-    [metric, scope, college],
+    () => api.get<RankingResponse>(`/api/rankings${qs({ metric, scope, type, college })}`),
+    [metric, scope, type, college],
   );
 
   function set(next: Record<string, string>) {
-    const merged: Record<string, string> = { metric, scope, college };
+    const merged: Record<string, string> = { metric, scope, type, college };
     Object.assign(merged, next);
     for (const k of Object.keys(merged)) {
-      if (!merged[k] || (k === 'metric' && merged[k] === 'downloads') || (k === 'scope' && merged[k] === 'all') || (k === 'college' && merged.scope !== 'college')) delete merged[k];
+      if (
+        !merged[k] ||
+        (k === 'metric' && merged[k] === 'downloads') ||
+        (k === 'scope' && merged[k] === 'all') ||
+        (k === 'type' && merged[k] === 'lecture_notes') ||
+        (k === 'college' && merged.scope !== 'college')
+      ) {
+        delete merged[k];
+      }
     }
     setParams(merged);
   }
@@ -35,6 +47,13 @@ export default function Rank() {
       </div>
 
       <div className="rank-head">
+        <div className="seg">
+          {MATERIAL_TYPES.map((t) => (
+            <button key={t.value} className={type === t.value ? 'active' : ''} onClick={() => set({ type: t.value })}>
+              {t.label}
+            </button>
+          ))}
+        </div>
         <div className="seg">
           <button className={metric === 'downloads' ? 'active' : ''} onClick={() => set({ metric: 'downloads' })}>
             下载榜
@@ -55,7 +74,12 @@ export default function Rank() {
           </button>
         </div>
         {scope === 'college' ? (
-          <select className="input" style={{ width: 200 }} value={college} onChange={(e) => set({ scope: 'college', college: e.target.value })}>
+          <select
+            className="input"
+            style={{ width: 200 }}
+            value={college}
+            onChange={(e) => set({ scope: 'college', college: e.target.value })}
+          >
             {(data?.colleges ?? []).map((c) => (
               <option key={c.college} value={c.college}>
                 {c.college}
@@ -70,7 +94,7 @@ export default function Rank() {
       ) : error ? (
         <ErrorBox error={error} onRetry={reload} />
       ) : !data || data.items.length === 0 ? (
-        <Empty title="榜单还是空的" hint="等资料多起来再来看。" />
+        <Empty title="这个榜还是空的" hint="换个类型，或者去上传第一份。" />
       ) : (
         <div className="detail-grid">
           <div className="rank-list">
@@ -78,14 +102,17 @@ export default function Rank() {
               <Link className="rank-item" to={`/m/${item.id}`} key={item.id}>
                 <span className={`rank-num ${i < 3 ? 'top' : ''}`}>{i + 1}</span>
                 {item.preview_url ? (
-                  <img src={item.preview_url} alt="" style={{ width: 64, height: 42, objectFit: 'cover', borderRadius: 6 }} />
+                  <img
+                    src={item.preview_url}
+                    alt=""
+                    style={{ width: 64, height: 42, objectFit: 'cover', borderRadius: 6 }}
+                  />
                 ) : null}
                 <span className="rank-main">
                   <b>{item.title}</b>
                   <span>
-                    {item.course_code}
-                    {item.college ? ` · ${item.college}` : ''} · {termLabel(item.term)} ·{' '}
-                    {MATERIAL_TYPES.find((t) => t.value === item.material_type)?.label}
+                    {item.course_name || item.course_code}
+                    {item.college ? ` · ${item.college}` : ''} · {termLabel(item.term)}
                   </span>
                 </span>
                 <span className="counts">
