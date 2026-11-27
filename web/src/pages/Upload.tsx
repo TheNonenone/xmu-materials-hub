@@ -2,7 +2,7 @@ import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { useDocumentTitle } from '../lib/hooks';
+import { useDocumentTitle, useAsync } from '../lib/hooks';
 import { readImageAsDataUrl } from '../lib/files';
 import { Turnstile } from '../Turnstile';
 import { Card, ErrorBox, Field, Spinner } from '../ui';
@@ -48,6 +48,12 @@ interface Created {
 export default function Upload() {
   useDocumentTitle('上传');
   const { user, config } = useAuth();
+  const defaultUploaderUrl = '/downloads/chuandeng-uploader.zip';
+  const uploader = useAsync<{ url: string }>(
+    () => api.get<{ url: string }>('/api/uploader').catch(() => ({ url: defaultUploaderUrl })),
+    [],
+  );
+  const uploaderUrl = uploader.data?.url || defaultUploaderUrl;
   const [links, setLinks] = useState<string[]>(['']);
   const [form, setForm] = useState({
     title: '',
@@ -228,8 +234,8 @@ export default function Upload() {
           <p className="tiny muted mt-1">
             建议使用 GitHub Release 链接；如果你不知道如何获取链接，可以使用传灯 · GitHub 上传助手。
             {' '}
-            <a href="/downloads/chuandeng-uploader.zip" download>
-              下载上传助手（Windows，约 13 MB）
+            <a href={uploaderUrl} download>
+              下载上传助手（Windows）
             </a>
           </p>
 

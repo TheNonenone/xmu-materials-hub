@@ -925,6 +925,21 @@ async function main() {
   const annEmpty = await call('/api/announcement');
   eq(annEmpty.data?.announcement, null, '清空后公告为空');
 
+  // v5：上传助手下载链接由后台管理
+  const up0 = await call('/api/uploader');
+  eq(up0.data?.url, '/downloads/chuandeng-uploader.zip', '默认上传助手下载地址');
+  const upSet = await call('/api/owner/uploader', {
+    method: 'POST',
+    session: admin,
+    body: { url: 'https://example.com/chuandeng-uploader.zip' },
+  });
+  eq(upSet.data?.url, 'https://example.com/chuandeng-uploader.zip', '所有者可以改上传助手链接');
+  eq(upSet.data?.custom, true, '标记为自定义链接');
+  const upGet = await call('/api/uploader');
+  eq(upGet.data?.url, 'https://example.com/chuandeng-uploader.zip', '公开接口返回新链接');
+  const upReset = await call('/api/owner/uploader', { method: 'DELETE', session: admin });
+  eq(upReset.data?.url, '/downloads/chuandeng-uploader.zip', '可以恢复默认上传助手链接');
+
   console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
   if (fail > 0) {
     console.log('失败项：');

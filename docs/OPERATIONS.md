@@ -40,7 +40,7 @@ pnpm dev              # = build + wrangler dev，http://127.0.0.1:8787
 ```bash
 pnpm typecheck   # worker + web 两套 TS
 pnpm test        # 56 个单元/组件测试（命名、校验、判卷、哈希、页面渲染）
-pnpm e2e         # 219 项端到端检查（需先 pnpm dev 起着）
+pnpm e2e         # 224 项端到端检查（需先 pnpm dev 起着）
 ```
 
 `pnpm e2e` 每次用全新的 `+<runid>` 邮箱登录，不依赖种子账号，也不会撞验证码限流。
@@ -339,3 +339,10 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
 - 首页「公告」读取 `GET /api/announcement`，无需登录；内容存 `site_settings.home_announcement`（JSON）。
 - 所有者在「后台 → 首页公告」直接编辑标题/正文，保存写 `announcement_updated` 审计；清空写 `announcement_cleared`。
 - 上传页链接区增加 GitHub Release 建议文案，并提供 `/downloads/chuandeng-uploader.zip` 静态下载；文件来自 `software/release/传灯上传助手.zip`，不塞进 D1。
+
+### 3.16 上传助手下载链接
+
+- 默认下载地址：`/downloads/chuandeng-uploader.zip`（`web/public/downloads/` 静态资源）。
+- 所有者在「后台 → 上传助手」可改为任意 `https://` 外链或以 `/` 开头的站内路径；可一键恢复默认。
+- 公开接口 `GET /api/uploader` 返回 `{url, default_url, custom, updated_at}`；上传页读取它渲染下载按钮。
+- 修改/恢复写审计（`uploader_link_updated` / `uploader_link_reset`）。

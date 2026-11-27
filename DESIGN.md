@@ -1372,3 +1372,11 @@ TURNSTILE_SECRET
 - 单个文件：上传开始时取当前时间 `YYYYMMDD-HHMMSS`，保留原扩展名，例如 `20261127-201830.pdf`。
 - 批量：同一时间戳追加 `-1`、`-2`，例如 `20261127-201830-1.pdf`，不会重名。
 - 高级设置不再要求先选文件，去掉文件名输入，只保留版本名与 GitHub 标题；文件名规则直接展示。
+
+---
+
+## 32. 2026-11-27 上传助手下载链接管理
+
+- 新增 `site_settings.uploader_download_url`；未设置时使用 `/downloads/chuandeng-uploader.zip`。
+- 后台 owner-only「上传助手」页面编辑链接，支持 http(s) 外链或 `/` 开头的站内路径；恢复默认会删除该设置。
+- 上传页通过公开 `GET /api/uploader` 渲染下载地址，避免把链接写死在前端。
