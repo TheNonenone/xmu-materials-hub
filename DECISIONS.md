@@ -54,6 +54,16 @@
 - 2026-11-26 生产环境 `/api/health` 只返回 `{ok}`，不暴露 D1/KV/邮件/GitHub 的配置状态；本地保留完整 checks 便于排查。
 - 2026-11-26 邮件未配置时登录接口返回 503 并明确写「RESEND_API_KEY 缺失」，而不是含糊的 502，方便运维定位。
 - 2026-11-26 本地开发改用 `scripts/dev.mjs` 生成去掉 `routes` 的 `wrangler.dev.jsonc` 再启动 `wrangler dev`，因为绑定 custom_domain 后 wrangler dev 会把请求 Host 改写成 `chuandeng.xyz`，导致「仅 localhost 开开发模式」的闸门失效；线上部署仍用带 routes 的原配置。
+- 2026-11-27 按用户要求以「提升体验」优先做了一轮改版：极简排版、三主题（纸白/护眼/夜间，存 localStorage，`/theme-init.js` 防闪烁）。
+- 2026-11-27 用户资料只存 `display_name` 与 `avatar`（头像存 KV 小图 ≤200KB，D1 只存 URL）；预览图同理由 KV 存 ≤600KB，不把图片塞进 D1。
+- 2026-11-27 上传改为「只填链接 + 批量」：每行一条，最多 20 条；按 `source_url` 去重，合成 `sha256(link:url)` 以复用原唯一索引；旧的 GitHub Release 四步接口保留但 UI 不再主推。
+- 2026-11-27 链接上传的审核方式：审核员打开链接下载核对；`verify_warnings` 标注 `LINK_UPLOAD`，审核页不再显示大小/哈希。
+- 2026-11-27 下载/点赞按「用户 + 资料」去重；下载经 `/api/materials/:id/download` 302 跳转（字节不经过 Worker），只在新下载时 `download_count + 1`；提交者自己下载不计数。
+- 2026-11-27 榜单公开可读（只给标题、学院、计数，不给下载链接）；总榜与院榜、下载榜与点赞榜都按冗余计数列排序。
+- 2026-11-27 学院/系别/预览图均为可选字段；院榜只统计填了学院的条目。
+- 2026-11-27 新增独立桌面上传助手（`software/uploader/`，Python 3 + tkinter，仅标准库），与网站完全解耦；使用 GitHub PAT + API 建仓库/Release/流式上传，Token 只存本机。
+- 2026-11-27 帮助文档写进 `docs/help/`（三份 md + 截图），站内 `/help` 同步展示精简版。
+
 
 
 

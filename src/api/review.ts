@@ -84,6 +84,11 @@ export async function detail(c: ApiContext): Promise<Response> {
       verified_at: row.verified_at,
       teacher_authorized: row.teacher_authorized === 1,
       needs_arbitration: row.needs_arbitration,
+      content_kind: row.content_kind,
+      source_url: row.source_url,
+      college: row.college,
+      department: row.department,
+      preview_url: row.preview_url,
       review_count: count,
     },
     my_review: myReview

@@ -7,7 +7,7 @@ export interface SubmissionListRow extends SubmissionJoinedRow {
 }
 
 export const SUBMISSION_SELECT = `
-  SELECT s.*, u.github_login AS submitter_github,
+  SELECT s.*, u.github_login AS submitter_github, u.display_name AS submitter_name, u.avatar AS submitter_avatar,
     EXISTS (
       SELECT 1 FROM teacher_whitelist w
       WHERE w.course_code = s.course_code
@@ -52,16 +52,25 @@ export function toListItem(row: SubmissionListRow): MaterialListItem {
     tags: parseJsonArray(row.tags),
     status: row.status as SubmissionStatus,
     submitter_github: row.submitter_github,
+    submitter_name: row.submitter_name,
+    submitter_avatar: row.submitter_avatar,
     teacher_authorized: row.material_type === 'teacher_slides' ? row.teacher_authorized === 1 : false,
     source_type: row.source_type as SourceType,
+    content_kind: row.content_kind === 'link' ? 'link' : 'github',
+    college: row.college,
+    department: row.department,
+    preview_url: row.preview_url,
+    download_count: row.download_count,
+    like_count: row.like_count,
   };
 }
 
-export function toDetail(row: SubmissionListRow, viewerId: string | null): MaterialDetail {
+export function toDetail(row: SubmissionListRow, viewerId: string | null, likedByMe = false): MaterialDetail {
   return {
     ...toListItem(row),
     description: row.description,
     download_url: row.download_url,
+    source_url: row.source_url,
     evidence_url: row.evidence_url,
     repo_owner: row.repo_owner,
     repo_name: row.repo_name,
@@ -72,5 +81,6 @@ export function toDetail(row: SubmissionListRow, viewerId: string | null): Mater
     created_at: row.created_at,
     updated_at: row.updated_at,
     is_mine: viewerId === row.submitter_id,
+    liked_by_me: likedByMe,
   };
 }

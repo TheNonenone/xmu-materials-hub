@@ -77,6 +77,8 @@ export interface MeUser {
   id: string;
   edu_email: string;
   github_login: string | null;
+  display_name: string | null;
+  avatar: string | null;
   role: 'student' | 'reviewer' | 'admin';
   status: string;
   is_owner: boolean;

@@ -7,13 +7,15 @@ import Home from './pages/Home';
 import Search from './pages/Search';
 import Detail from './pages/Detail';
 import Login from './pages/Login';
-import Submit from './pages/Submit';
+import Upload from './pages/Upload';
 import Me from './pages/Me';
 import EditSubmission from './pages/EditSubmission';
 import ReviewQueue from './pages/ReviewQueue';
 import ReviewDetail from './pages/ReviewDetail';
 import Rights from './pages/Rights';
 import Quiz from './pages/Quiz';
+import Rank from './pages/Rank';
+import Help from './pages/Help';
 import Admin from './pages/Admin';
 import { Disclaimer, Guide, NotFound } from './pages/Static';
 
@@ -31,9 +33,11 @@ export default function App() {
       <Route element={<Layout />}>
         <Route index element={<Home />} />
         <Route path="search" element={<Search />} />
+        <Route path="rank" element={<Rank />} />
         <Route path="m/:id" element={<Detail />} />
         <Route path="login" element={<Login />} />
         <Route path="rights" element={<Rights />} />
+        <Route path="help" element={<Help />} />
         <Route path="guide" element={<Guide />} />
         <Route path="disclaimer" element={<Disclaimer />} />
         <Route
@@ -48,7 +52,7 @@ export default function App() {
           path="submit"
           element={
             <RequireAuth>
-              <Submit />
+              <Upload />
             </RequireAuth>
           }
         />

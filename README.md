@@ -3,7 +3,7 @@
 > **厦大学生学习资料索引站。**
 > 我们不存资料，只负责让你找到它。
 
-**状态**：已上线 **https://chuandeng.xyz**（Cloudflare 自定义域名，校园网实测可通）；登录等功能等 `RESEND_API_KEY` / `GITHUB_PAT` / Turnstile key 补齐 ｜ 详细规格见 [DESIGN.md](DESIGN.md)
+**状态**：已上线 **https://chuandeng.xyz**；支持链接批量上传、点赞/下载榜、个人资料、三套主题。登录等依赖 `RESEND_API_KEY`（已配置）；GitHub 校验与 Turnstile 仍需 `GITHUB_PAT` / Turnstile key ｜ 规格见 [DESIGN.md](DESIGN.md)
 
 ---
 
@@ -191,6 +191,8 @@ pnpm dev                            # http://127.0.0.1:8787
 | [AGENTS.md](AGENTS.md) | AI 编码助手 | 交给 AI 开发时用；12 条硬约束、授权范围、已知陷阱 |
 | [DECISIONS.md](DECISIONS.md) | 开发者 | 自主决定与对文档口径的修改，一行一条 |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | 运维 / 接手者 | 本地运行、部署步骤、首个管理员、种子导入、备份、应急流程 |
+| [docs/help/](docs/help/) | 学生 | 图文帮助：网站使用、GitHub 注册、上传助手 |
+| [software/uploader/](software/uploader/) | 想上传的同学 | Windows 上传助手（建仓库 / 发 Release / 复制链接） |
 
 ---
 
@@ -201,12 +203,13 @@ pnpm dev                            # http://127.0.0.1:8787
 - ✅ 内容分类（四类）与教师授权白名单机制完成
 - ✅ 权利响应与应急处理方案完成
 - ✅ 品牌与域名确定（`chuandeng.xyz`）
-- ✅ 代码开发（M1–M7 + 临时身份答题转正 / 站点所有者一票权，本地：55 个单元/组件测试 + 114 项端到端检查通过）
+- ✅ 代码开发（M1–M7 + 临时身份答题转正 / 站点所有者一票权，本地：58 个单元/组件测试 + 139 项端到端检查通过）
 - ✅ Cloudflare 资源（D1 `chuandeng` / KV `chuandeng-kv`）与自定义域名上线（`chuandeng.xyz`，www 301 到主域）
 - ✅ 站点所有者账号预置（校园邮箱 + admin + is_owner）
-- ⬜ 补齐 secrets：`RESEND_API_KEY`（登录必需）、`GITHUB_PAT`（校验必需）、Turnstile site/secret（提交/投诉必需）
-- ⬜ 实测 Resend → Coremail 送达、Turnstile 在大陆校园网可用性
-- ⬜ 种子数据（真实数据需人工整理后走导入脚本）
+- ✅ 链接批量上传 / 点赞 / 下载榜 / 院榜 / 个人资料 / 三套主题
+- ✅ 独立桌面上传助手 + 图文帮助（`docs/help/`、站内 `/help`）
+- ⬜ 补齐 `GITHUB_PAT`（GitHub 校验）、Turnstile site/secret（提交/投诉）
+- ⬜ 真实种子数据（人工整理后走 `scripts/seed.mjs --remote`）
 - ⬜ 招募首批审核员（2–3 人）
 - ⬜ 拿到首批教师课件授权（5 位老师）
 

@@ -577,6 +577,94 @@ async function main() {
   const zGone = await call(`/api/materials/${zId}`, { session: qa });
   eq(zGone.status, 404, '撤销授权后课件立即不可见（INV-11）');
 
+  section('新功能：资料 / 链接上传 / 点赞下载 / 榜单');
+  const pngDataUrl =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const prof = await call('/api/me/profile', {
+    method: 'PATCH',
+    session: qa,
+    body: { display_name: `QA-${RUN.slice(-4)}` },
+  });
+  eq(prof.status, 200, '可以改昵称');
+  eq(prof.data?.display_name, `QA-${RUN.slice(-4)}`, '昵称生效');
+  const avatar = await call('/api/me/avatar', { method: 'POST', session: qa, body: { dataUrl: pngDataUrl } });
+  ok(/^\/api\/images\/avatar_/.test(avatar.data?.avatar ?? ''), '可以上传头像');
+  const avatarGet = await call(avatar.data.avatar);
+  eq(avatarGet.status, 200, '头像可公开读取');
+  const preview = await call('/api/previews', { method: 'POST', session: qa, body: { dataUrl: pngDataUrl } });
+  ok(/^\/api\/images\/preview_/.test(preview.data?.url ?? ''), '可以上传预览图');
+
+  const linkA = `https://example.com/${RUN}/a.pdf`;
+  const linkB = `https://example.com/${RUN}/b.pdf`;
+  const bulk = await call('/api/submissions/links', {
+    method: 'POST',
+    session: qa,
+    body: {
+      meta: {
+        title: `E2E 链接批次 ${RUN}`,
+        course_code: 'link101',
+        course_name: '链接测试课',
+        term: '2026f',
+        material_type: 'lecture_notes',
+        source_type: 'self_authored',
+        college: '信息学院',
+        department: '计算机系',
+        description: '批量上传测试',
+      },
+      links: [
+        { url: linkA, title: `E2E 链接 A ${RUN}` },
+        { url: linkB, title: `E2E 链接 B ${RUN}` },
+        { url: 'http://127.0.0.1/evil.pdf' },
+      ],
+      preview_url: preview.data.url,
+      commitments: [true, true, true, true],
+    },
+  });
+  eq(bulk.status, 201, '批量链接提交成功');
+  eq(bulk.data?.created?.length, 2, '一次创建 2 条');
+  eq(bulk.data?.skipped?.length, 1, '内网链接被跳过');
+  const linkId = bulk.data?.created?.[0]?.id;
+  ok(Boolean(linkId), '拿到链接条目 ID');
+
+  const linkVerdict = await call(`/api/owner/verdict/${linkId}`, {
+    method: 'POST',
+    session: admin,
+    body: { decision: 'publish', notes: '链接可下载，发布' },
+  });
+  eq(linkVerdict.data?.status, 'published', '链接条目可发布');
+  const linkDetail = await call(`/api/materials/${linkId}`, { session: student });
+  eq(linkDetail.data?.item?.content_kind, 'link', '详情标明是链接上传');
+  eq(linkDetail.data?.item?.college, '信息学院', '详情带学院');
+  ok(Boolean(linkDetail.data?.item?.preview_url), '详情带预览图');
+
+  const dw1 = await call(`/api/materials/${linkId}/download`, { session: student });
+  eq(dw1.status, 302, '下载跳转');
+  eq(dw1.headers.get('location'), linkA, '下载跳转到源链接');
+  const after1 = await call(`/api/materials/${linkId}`, { session: student });
+  eq(after1.data?.item?.download_count, 1, '下载计数 +1');
+  await call(`/api/materials/${linkId}/download`, { session: student });
+  const after2 = await call(`/api/materials/${linkId}`, { session: student });
+  eq(after2.data?.item?.download_count, 1, '同一用户重复下载不重复计数');
+
+  const likeOn = await call(`/api/materials/${linkId}/like`, { method: 'POST', session: student });
+  eq(likeOn.data?.liked, true, '可以点赞');
+  eq(likeOn.data?.like_count, 1, '点赞计数 +1');
+  const likeOff = await call(`/api/materials/${linkId}/like`, { method: 'POST', session: student });
+  eq(likeOff.data?.liked, false, '可以取消点赞');
+  eq(likeOff.data?.like_count, 0, '取消后计数回 0');
+
+  const rankCollege = await call(
+    '/api/rankings?metric=likes&scope=college&college=' + encodeURIComponent('信息学院'),
+  );
+  eq(rankCollege.status, 200, '院榜可读');
+  ok(
+    (rankCollege.data?.items ?? []).every((x) => x.college === '信息学院'),
+    '院榜只含该学院',
+  );
+  const rankGuest = await call('/api/rankings?metric=downloads&scope=all');
+  eq(rankGuest.status, 200, '榜单无需登录');
+  ok((rankGuest.data?.colleges ?? []).length > 0, '院榜聚合有数据');
+
   section('M5 管理后台其它动作');
   const force = await call(`/api/admin/submissions/${zId}/status`, {
     method: 'POST',

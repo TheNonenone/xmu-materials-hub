@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <rect width="900" height="560" fill="#f7f4ee"/>
+  <rect x="40" y="30" width="820" height="500" rx="14" fill="#fffdf9" stroke="#e2dccf"/>
+  <rect x="40" y="30" width="820" height="42" rx="14" fill="#efe9dd"/>
+  <circle cx="64" cy="51" r="6" fill="#e2b3a3"/>
+  <circle cx="84" cy="51" r="6" fill="#e2cf9b"/>
+  <circle cx="104" cy="51" r="6" fill="#a8c7a3"/>
+  <text x="130" y="56" font-size="13" fill="#79726a">github.com/signup</text>
+  <text x="450" y="160" text-anchor="middle" font-size="30" font-weight="700" fill="#211f1b">Join GitHub</text>
+  <text x="450" y="190" text-anchor="middle" font-size="14" fill="#79726a">Create your account</text>
+  <rect x="180" y="225" width="540" height="44" rx="8" fill="#fff" stroke="#cfc6b5"/>
+  <text x="196" y="252" font-size="14" fill="#79726a">Username</text>
+  <rect x="180" y="285" width="540" height="44" rx="8" fill="#fff" stroke="#cfc6b5"/>
+  <text x="196" y="312" font-size="14" fill="#79726a">Email</text>
+  <rect x="180" y="345" width="540" height="44" rx="8" fill="#fff" stroke="#cfc6b5"/>
+  <text x="196" y="372" font-size="14" fill="#79726a">Password</text>
+  <rect x="180" y="415" width="540" height="46" rx="8" fill="#1f883d"/>
+  <text x="450" y="444" text-anchor="middle" font-size="16" fill="#fff">Create account</text>
+  <text x="450" y="500" text-anchor="middle" font-size="12" fill="#9a948a">示意图：注册时只需用户名、邮箱、密码，邮箱收验证邮件</text>
+</svg>

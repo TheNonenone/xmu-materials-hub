@@ -112,6 +112,11 @@ export async function arbitrationDetail(c: ApiContext): Promise<Response> {
       verify_mocked: row.verify_mocked,
       needs_arbitration: row.needs_arbitration,
       teacher_authorized: row.teacher_authorized === 1,
+      content_kind: row.content_kind,
+      source_url: row.source_url,
+      college: row.college,
+      department: row.department,
+      preview_url: row.preview_url,
     },
     reviews: reviews.map((r) => ({
       id: r.id,

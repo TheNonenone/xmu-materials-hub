@@ -176,8 +176,10 @@ export async function insertSubmission(db: D1Database, s: NewSubmission): Promis
         id, submitter_id, status, repo_owner, repo_name, tag, asset_id, asset_name, asset_size, sha256, download_url,
         title, description, course_code, course_name, teacher, term, material_type, quoted_sources, tags,
         source_type, evidence_url, license_declared, declared_at, declared_ip, claim_token, claimed_at,
-        review_deadline, needs_arbitration, verify_warnings, verify_mocked, verified_at, created_at, updated_at, published_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+        review_deadline, needs_arbitration, verify_warnings, verify_mocked, verified_at,
+        content_kind, source_url, college, department, preview_url, download_count, like_count, batch_id,
+        created_at, updated_at, published_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
     )
     .bind(
       s.id,
@@ -212,10 +214,25 @@ export async function insertSubmission(db: D1Database, s: NewSubmission): Promis
       s.verify_warnings,
       s.verify_mocked,
       s.verified_at,
+      s.content_kind,
+      s.source_url,
+      s.college,
+      s.department,
+      s.preview_url,
+      s.download_count,
+      s.like_count,
+      s.batch_id,
       s.created_at,
       s.updated_at,
     )
     .run();
+}
+
+export async function findSubmissionBySourceUrl(db: D1Database, url: string): Promise<SubmissionRow | null> {
+  return db
+    .prepare("SELECT * FROM submissions WHERE source_url = ? AND status != 'removed' LIMIT 1")
+    .bind(url)
+    .first<SubmissionRow>();
 }
 
 export async function updateSubmissionMeta(

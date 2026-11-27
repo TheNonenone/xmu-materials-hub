@@ -1,15 +1,10 @@
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { api } from '../api';
-import { ApiError } from '../api';
+import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { Card, Empty, ErrorBox, Loading, LoginGate, StatusPill, formatBytes, formatDate } from '../ui';
-import {
-  MATERIAL_TYPES,
-  STATUS_LABELS,
-  sourceTypeMeta,
-  type MaterialDetail,
-} from '../../../shared/types';
+import { MATERIAL_TYPES, STATUS_LABELS, sourceTypeMeta, type MaterialDetail } from '../../../shared/types';
 import { termLabel } from '../../../shared/naming';
 
 export default function Detail() {
@@ -19,25 +14,21 @@ export default function Detail() {
     () => (user && id ? api.get<{ item: MaterialDetail }>(`/api/materials/${encodeURIComponent(id)}`) : Promise.resolve(null)),
     [user?.id, id],
   );
+  const [liking, setLiking] = useState(false);
+  const [likeError, setLikeError] = useState<unknown>(null);
+  const [likeState, setLikeState] = useState<{ liked: boolean; count: number } | null>(null);
   const item = data?.item ?? null;
-  useDocumentTitle(item?.title ?? '资料详情');
+  useDocumentTitle(item?.title ?? '资料');
+
+  useEffect(() => {
+    setLikeState(null);
+  }, [id]);
 
   if (!user) return <LoginGate next={`/m/${id ?? ''}`} />;
   if (loading) return <Loading />;
-
   if (error) {
     if (error instanceof ApiError && error.status === 404) {
-      return (
-        <Empty
-          title="找不到这份资料"
-          hint="它可能已被下架、暂时挂起，或者链接不对。"
-          action={
-            <Link className="btn btn-ghost" to="/search">
-              回去搜索
-            </Link>
-          }
-        />
-      );
+      return <Empty title="找不到这份资料" hint="可能已下架或链接不对。" action={<Link className="btn btn-ghost" to="/search">回去找</Link>} />;
     }
     return <ErrorBox error={error} onRetry={reload} />;
   }
@@ -45,155 +36,144 @@ export default function Detail() {
 
   const typeMeta = MATERIAL_TYPES.find((t) => t.value === item.material_type);
   const sourceMeta = sourceTypeMeta(item.source_type);
-  const isUnavailable = item.status !== 'published';
+  const unavailable = item.status !== 'published';
+  const host = (() => {
+    try {
+      return new URL(item.source_url ?? item.download_url).hostname;
+    } catch {
+      return null;
+    }
+  })();
+
+  async function toggleLike() {
+    if (!item) return;
+    setLiking(true);
+    setLikeError(null);
+    try {
+      const res = await api.post<{ liked: boolean; like_count: number }>(`/api/materials/${item.id}/like`);
+      setLikeState({ liked: res.liked, count: res.like_count });
+    } catch (err) {
+      setLikeError(err);
+    } finally {
+      setLiking(false);
+    }
+  }
+
+  const liked = likeState?.liked ?? item.liked_by_me;
+  const likeCount = likeState?.count ?? item.like_count;
 
   return (
-    <>
-      <div className="detail-grid">
-        <div>
-          <div className="detail-head">
-            <div className="detail-badges">
-              <span className="badge badge-lamp">{typeMeta?.label ?? item.material_type}</span>
-              <span className="badge">{termLabel(item.term)}</span>
-              <span className="badge">
-                {item.course_code}
-                {item.course_name ? ` · ${item.course_name}` : ''}
-              </span>
-              {item.teacher_authorized ? <span className="badge badge-green">已获授课教师授权</span> : null}
-              {isUnavailable ? <StatusPill status={item.status} /> : null}
-            </div>
-            <h1>{item.title}</h1>
+    <div className="detail-grid">
+      <div>
+        {item.preview_url ? <img className="help-img" src={item.preview_url} alt="预览图" /> : null}
+        <div className="detail-badges">
+          <span className="badge badge-lamp">{typeMeta?.label ?? item.material_type}</span>
+          <span className="badge">{termLabel(item.term)}</span>
+          <span className="badge">{item.course_code}{item.course_name ? ` · ${item.course_name}` : ''}</span>
+          {item.college ? <span className="badge">{item.college}{item.department ? ` · ${item.department}` : ''}</span> : null}
+          {item.teacher_authorized ? <span className="badge badge-green">已获教师授权</span> : null}
+          {unavailable ? <StatusPill status={item.status} /> : null}
+        </div>
+        <h1 style={{ fontSize: 26 }}>{item.title}</h1>
+
+        <div className="row mt-2" style={{ gap: 14 }}>
+          <button className={`like-btn ${liked ? 'liked' : ''}`} onClick={toggleLike} disabled={liking}>
+            ♥ {likeCount}
+          </button>
+          <span className="counts">↓ {item.download_count} 次下载</span>
+          {item.content_kind === 'link' && host ? <span className="badge">来自 {host}</span> : null}
+        </div>
+        {likeError ? <p className="field-msg">{String((likeError as Error).message)}</p> : null}
+
+        {unavailable ? (
+          <div className="notice notice-warn mt-2">
+            当前状态「{STATUS_LABELS[item.status]}」，暂不公开。
           </div>
+        ) : null}
 
-          {isUnavailable ? (
-            <div className="notice notice-warn">
-              该条目当前状态为「{STATUS_LABELS[item.status]}」，暂不对外公开；只有你本人与管理员能看到这一页。
-            </div>
-          ) : null}
+        {typeMeta ? (
+          <p className="small muted mt-2">
+            {typeMeta.definition}
+            {typeMeta.forbid ? ` · ${typeMeta.forbid}` : ''}
+          </p>
+        ) : null}
 
-          {typeMeta ? (
-            <div className="notice mt-2">
-              <strong>{typeMeta.definition}</strong>
-              {typeMeta.forbid ? <> — {typeMeta.forbid}</> : null}
-            </div>
-          ) : null}
-
-          <Card className="mt-2">
-            <h3 style={{ fontSize: 17, marginBottom: 12 }}>资料信息</h3>
-            <dl className="kv">
-              <dt>课程</dt>
-              <dd>
-                {item.course_code}
-                {item.course_name ? ` · ${item.course_name}` : ''}
-              </dd>
-              {item.teacher ? (
+        <Card className="mt-2">
+          <dl className="kv">
+            <dt>整理者</dt>
+            <dd>
+              {item.submitter_avatar ? (
+                <img className="avatar-img" style={{ display: 'inline-block', verticalAlign: 'middle', marginRight: 6 }} src={item.submitter_avatar} alt="" />
+              ) : null}
+              {item.submitter_name || item.submitter_github || '匿名'}
+            </dd>
+            <dt>来源</dt>
+            <dd>
+              {sourceMeta?.label ?? item.source_type}
+              {item.evidence_url ? (
                 <>
-                  <dt>授课教师</dt>
-                  <dd>{item.teacher}</dd>
+                  {' · '}
+                  <a href={item.evidence_url} target="_blank" rel="noreferrer noopener">凭证</a>
                 </>
               ) : null}
-              <dt>学期</dt>
-              <dd>{termLabel(item.term)}</dd>
-              <dt>整理者</dt>
-              <dd>{item.submitter_github ? `@${item.submitter_github}` : '（未填写 GitHub 用户名）'}</dd>
-              <dt>来源类型</dt>
-              <dd>
-                {sourceMeta?.label ?? item.source_type}
-                {item.evidence_url ? (
-                  <>
-                    {' · '}
-                    <a href={item.evidence_url} target="_blank" rel="noreferrer noopener">
-                      查看凭证
-                    </a>
-                  </>
-                ) : null}
-              </dd>
-              <dt>文件</dt>
-              <dd className="mono tiny">{item.asset_name}</dd>
-              <dt>大小</dt>
-              <dd>{formatBytes(item.asset_size)}</dd>
-              <dt>收录时间</dt>
-              <dd>{formatDate(item.published_at ?? item.created_at, true)}</dd>
-              {item.tags.length ? (
-                <>
-                  <dt>标签</dt>
-                  <dd className="row">
-                    {item.tags.map((t) => (
-                      <span className="badge" key={t}>
-                        #{t}
-                      </span>
-                    ))}
-                  </dd>
-                </>
-              ) : null}
-              {item.quoted_sources ? (
-                <>
-                  <dt>引用来源</dt>
-                  <dd>
-                    {Object.entries(item.quoted_sources)
-                      .filter(([, v]) => v !== null && v !== '')
-                      .map(([k, v]) => `${labelForQuoted(k)}：${String(v)}`)
-                      .join('；')}
-                  </dd>
-                </>
-              ) : null}
-            </dl>
-            {item.description ? (
+            </dd>
+            {item.content_kind === 'github' ? (
               <>
-                <hr />
-                <p style={{ whiteSpace: 'pre-wrap' }}>{item.description}</p>
+                <dt>文件</dt>
+                <dd className="mono tiny">{item.asset_name}{item.asset_size > 0 ? ` · ${formatBytes(item.asset_size)}` : ''}</dd>
+                <dt>校验</dt>
+                <dd className="tiny muted">GitHub Release 已校验</dd>
               </>
             ) : null}
-          </Card>
-        </div>
-
-        <div>
-          <div className="download-box">
-            <h3>去 GitHub 下载</h3>
-            <p>文件托管在整理者自己的 GitHub Release 里，本站不做中转。</p>
-            {item.status === 'published' ? (
-              <a className="btn btn-primary btn-block" href={item.download_url} target="_blank" rel="noreferrer noopener">
-                打开 Release 页面
-              </a>
-            ) : (
-              <button className="btn btn-block" disabled>
-                当前不可下载
-              </button>
-            )}
-            <p style={{ marginTop: 12 }}>
-              国内访问 GitHub 可能较慢，建议用多线程下载工具；如果打不开，可稍后重试。
-            </p>
-            <div className="hash" style={{ marginTop: 12 }}>
-              SHA-256
-              <br />
-              {item.sha256}
-            </div>
-          </div>
-
-          <Card className="mt-2">
-            <h3 style={{ fontSize: 16, marginBottom: 8 }}>关于核对</h3>
-            <p className="small muted">
-              提交时已比对文件大小与内容哈希。若你下载到的内容与标题不符，请通过权利人通道反馈。
-            </p>
-            <div className="mt-2">
-              <Link className="btn btn-ghost btn-sm" to={`/rights?submission=${item.id}`}>
-                对这份资料有异议
-              </Link>
-            </div>
-          </Card>
-        </div>
+            <dt>收录</dt>
+            <dd>{formatDate(item.published_at ?? item.created_at)}</dd>
+            {item.tags.length ? (
+              <>
+                <dt>标签</dt>
+                <dd className="row">
+                  {item.tags.map((t) => (
+                    <span className="badge" key={t}>#{t}</span>
+                  ))}
+                </dd>
+              </>
+            ) : null}
+          </dl>
+          {item.description ? (
+            <>
+              <hr />
+              <p style={{ whiteSpace: 'pre-wrap' }}>{item.description}</p>
+            </>
+          ) : null}
+        </Card>
       </div>
-    </>
-  );
-}
 
-function labelForQuoted(key: string): string {
-  const map: Record<string, string> = {
-    book: '教材',
-    edition: '版次',
-    chapter: '章节',
-    exam_session: '考试场次',
-    official_public: '学校已公开',
-  };
-  return map[key] ?? key;
+      <div>
+        <div className="download-box">
+          <h3>{item.content_kind === 'link' ? '打开源文件' : '去 GitHub 下载'}</h3>
+          <p>文件由分享者托管，本站只做跳转。</p>
+          {item.status === 'published' ? (
+            <a
+              className="btn btn-primary btn-block"
+              href={`/api/materials/${item.id}/download`}
+              target="_blank"
+              rel="noreferrer noopener"
+              onClick={() => setTimeout(reload, 1200)}
+            >
+              下载
+            </a>
+          ) : (
+            <button className="btn btn-block" disabled>当前不可下载</button>
+          )}
+          <p style={{ marginTop: 10 }}>{host ? `来源：${host}` : ''}</p>
+        </div>
+
+        <Card className="mt-2">
+          <p className="small muted">内容与标题不符，或你有异议？</p>
+          <Link className="btn btn-ghost btn-sm mt-1" to={`/rights?submission=${item.id}`}>
+            权利通道
+          </Link>
+        </Card>
+      </div>
+    </div>
+  );
 }

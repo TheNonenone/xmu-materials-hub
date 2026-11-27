@@ -1,15 +1,16 @@
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api } from './api';
 import { useAuth } from './auth';
+import { ThemeToggle } from './theme';
 
 function FlameMark() {
   return (
     <svg className="brand-mark" viewBox="0 0 64 64" aria-hidden>
-      <path d="M32 9c5 7 9 12 9 18a9 9 0 1 1-18 0c0-6 4-11 9-18Z" fill="#c2410c" />
-      <path d="M32 22c2.4 3.2 4.3 5.7 4.3 8.6a4.3 4.3 0 1 1-8.6 0c0-2.9 1.9-5.4 4.3-8.6Z" fill="#fde68a" />
-      <rect x="22" y="40" width="20" height="4" rx="2" fill="#211f1b" />
-      <rect x="25" y="47" width="14" height="3.5" rx="1.75" fill="#211f1b" />
-      <rect x="28" y="53" width="8" height="3" rx="1.5" fill="#211f1b" />
+      <path d="M32 9c5 7 9 12 9 18a9 9 0 1 1-18 0c0-6 4-11 9-18Z" fill="currentColor" />
+      <path d="M32 22c2.4 3.2 4.3 5.7 4.3 8.6a4.3 4.3 0 1 1-8.6 0c0-2.9 1.9-5.4 4.3-8.6Z" fill="var(--lamp-soft)" />
+      <rect x="22" y="40" width="20" height="4" rx="2" fill="currentColor" />
+      <rect x="25" y="47" width="14" height="3.5" rx="1.75" fill="currentColor" />
+      <rect x="28" y="53" width="8" height="3" rx="1.5" fill="currentColor" />
     </svg>
   );
 }
@@ -25,7 +26,9 @@ export default function Layout() {
     navigate('/');
   }
 
-  const initial = (user?.github_login ?? user?.edu_email ?? '?').slice(0, 1);
+  const probating = user?.probation && user.role === 'student' && !user.is_owner;
+  const name = user?.display_name || user?.github_login || user?.edu_email.split('@')[0] || '我';
+  const initial = name.slice(0, 1);
 
   return (
     <>
@@ -33,11 +36,7 @@ export default function Layout() {
         <div className="shell topbar-inner">
           <Link to="/" className="brand">
             <FlameMark />
-            <span>
-              传灯
-              <br />
-              <small>Lampada</small>
-            </span>
+            <span>传灯</span>
           </Link>
           <nav className="nav">
             <NavLink to="/" end className={({ isActive }) => (isActive ? 'active' : '')}>
@@ -46,18 +45,15 @@ export default function Layout() {
             <NavLink to="/search" className={({ isActive }) => (isActive ? 'active' : '')}>
               找资料
             </NavLink>
-            {user?.probation && user.role === 'student' && !user.is_owner ? (
-              <NavLink to="/quiz" className={({ isActive }) => (isActive ? 'active' : '')}>
-                答题转正
-              </NavLink>
-            ) : (
-              <NavLink to="/submit" className={({ isActive }) => (isActive ? 'active' : '')}>
-                分享笔记
-              </NavLink>
-            )}
+            <NavLink to={probating ? '/quiz' : '/submit'} className={({ isActive }) => (isActive ? 'active' : '')}>
+              {probating ? '答题转正' : '上传'}
+            </NavLink>
+            <NavLink to="/rank" className={({ isActive }) => (isActive ? 'active' : '')}>
+              榜单
+            </NavLink>
             {(user?.role === 'reviewer' || user?.role === 'admin') && (
               <NavLink to="/review" className={({ isActive }) => (isActive ? 'active' : '')}>
-                审核台
+                审核
               </NavLink>
             )}
             {user?.role === 'admin' && (
@@ -67,15 +63,18 @@ export default function Layout() {
             )}
           </nav>
           <div className="user-area">
-            {loading ? (
-              <span>…</span>
-            ) : user ? (
+            <ThemeToggle />
+            {loading ? null : user ? (
               <>
-                <Link to="/me" className="user-chip">
-                  <span className="avatar">{initial.toUpperCase()}</span>
-                  <span>{user.github_login ?? user.edu_email.split('@')[0]}</span>
-                  {user.is_owner ? <span className="badge badge-lamp">站点所有者</span> : null}
-                  {user.probation ? <span className="badge badge-blue">临时</span> : null}
+                <Link to="/me" className="user-chip" title="个人资料">
+                  {user.avatar ? (
+                    <img className="avatar-img" src={user.avatar} alt="" />
+                  ) : (
+                    <span className="avatar">{initial.toUpperCase()}</span>
+                  )}
+                  <span>{name}</span>
+                  {user.is_owner ? <span className="badge badge-lamp">所有者</span> : null}
+                  {probating ? <span className="badge badge-blue">临时</span> : null}
                 </Link>
                 <button type="button" className="link-btn small" onClick={logout}>
                   退出
@@ -86,7 +85,7 @@ export default function Layout() {
                 to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`}
                 className="btn btn-primary btn-sm"
               >
-                校园邮箱登录
+                登录
               </Link>
             )}
           </div>
@@ -102,25 +101,18 @@ export default function Layout() {
       <footer className="footer">
         <div className="shell footer-grid">
           <div className="disclaimer">
-            <p>
-              <strong>本站不存储、不上传、不中转任何资料文件。</strong>
-              所有资料均由用户自行托管于其 GitHub 仓库，本站仅提供索引与分类信息。
-            </p>
-            <p style={{ marginTop: 8 }}>
-              如您认为站内内容侵犯了您的权利，请通过{' '}
-              <Link to="/rights">权利人通道</Link> 提交，无需注册。我们会在收到通知后立即下架该条目。
+            <p>本站不存储任何资料文件，只做索引；资料由分享者托管在自己的仓库。</p>
+            <p style={{ marginTop: 6 }}>
+              有异议请走 <Link to="/rights">权利人通道</Link>，无需注册，收到即下架。
             </p>
           </div>
           <div>
             <p>
-              <Link to="/guide">提交须知</Link> · <Link to="/disclaimer">免责声明</Link> ·{' '}
-              <Link to="/rights">权利异议</Link>
+              <Link to="/help">使用帮助</Link> · <Link to="/guide">提交须知</Link> ·{' '}
+              <Link to="/disclaimer">免责声明</Link> · <Link to="/rights">权利异议</Link>
             </p>
             <p className="tiny" style={{ marginTop: 8 }}>
-              传灯 · 厦门大学学生学习资料索引 · 非官方项目，不收费、不投放广告
-            </p>
-            <p className="tiny" style={{ marginTop: 4 }}>
-              © 2026 传灯 · 一灯燃百千灯
+              传灯 · 厦门大学学习资料索引 · 非官方，不收费，不投广告
             </p>
           </div>
         </div>

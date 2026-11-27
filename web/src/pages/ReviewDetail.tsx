@@ -43,6 +43,11 @@ interface ReviewItem {
   verified_at: number | null;
   teacher_authorized: boolean;
   review_count: number;
+  content_kind: 'github' | 'link';
+  source_url: string | null;
+  college: string | null;
+  department: string | null;
+  preview_url: string | null;
 }
 
 interface MyReview {
@@ -150,7 +155,19 @@ export default function ReviewDetail() {
               <dt>类型</dt>
               <dd>
                 {typeMeta?.label} — {typeMeta?.definition}
+                <span className="badge" style={{ marginLeft: 8 }}>
+                  {item.content_kind === 'link' ? '链接上传' : 'GitHub Release'}
+                </span>
               </dd>
+              {item.college ? (
+                <>
+                  <dt>学院 / 系别</dt>
+                  <dd>
+                    {item.college}
+                    {item.department ? ` · ${item.department}` : ''}
+                  </dd>
+                </>
+              ) : null}
               <dt>来源</dt>
               <dd>
                 {sourceMeta?.label}
@@ -182,17 +199,32 @@ export default function ReviewDetail() {
               ) : null}
               <dt>整理者</dt>
               <dd>{item.submitter_github ? `@${item.submitter_github}` : '—'}</dd>
-              <dt>文件</dt>
-              <dd className="mono tiny">{item.asset_name}</dd>
-              <dt>大小</dt>
-              <dd>{formatBytes(item.asset_size)}</dd>
-              <dt>SHA-256</dt>
-              <dd className="hash">{item.sha256}</dd>
+              {item.content_kind === 'link' ? (
+                <>
+                  <dt>源链接</dt>
+                  <dd className="tiny">
+                    <a href={item.source_url ?? item.download_url} target="_blank" rel="noreferrer noopener">
+                      打开下载
+                    </a>
+                    <div className="muted">链接上传：请先下载核对内容再决定</div>
+                  </dd>
+                </>
+              ) : (
+                <>
+                  <dt>文件</dt>
+                  <dd className="mono tiny">{item.asset_name}</dd>
+                  <dt>大小</dt>
+                  <dd>{formatBytes(item.asset_size)}</dd>
+                  <dt>SHA-256</dt>
+                  <dd className="hash">{item.sha256}</dd>
+                </>
+              )}
               <dt>承诺时间</dt>
               <dd>
                 {formatDate(item.declared_at, true)} · IP {item.declared_ip}
               </dd>
             </dl>
+            {item.preview_url ? <img className="help-img" src={item.preview_url} alt="预览" /> : null}
             {item.description ? (
               <>
                 <hr />
@@ -200,7 +232,12 @@ export default function ReviewDetail() {
               </>
             ) : null}
             <div className="row mt-2">
-              <a className="btn btn-ghost btn-sm" href={item.download_url} target="_blank" rel="noreferrer noopener">
+              <a
+                className="btn btn-ghost btn-sm"
+                href={item.content_kind === 'link' ? item.source_url ?? item.download_url : item.download_url}
+                target="_blank"
+                rel="noreferrer noopener"
+              >
                 打开文件自行检查
               </a>
               {item.tags.map((t) => (

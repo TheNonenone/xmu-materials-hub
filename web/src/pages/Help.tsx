@@ -1,0 +1,55 @@
+import { Link } from 'react-router-dom';
+import { useDocumentTitle } from '../lib/hooks';
+import { Card } from '../ui';
+
+export default function Help() {
+  useDocumentTitle('使用帮助');
+  return (
+    <div style={{ maxWidth: 820 }}>
+      <div className="page-head">
+        <div>
+          <h1>使用帮助</h1>
+          <p className="sub">三分钟学会用传灯。</p>
+        </div>
+        <Link className="btn btn-ghost btn-sm" to="/guide">
+          提交须知
+        </Link>
+      </div>
+
+      <Card>
+        <h2 className="help-h2" style={{ marginTop: 0 }}>1. 找资料</h2>
+        <div className="help-step"><b>①</b><span>用学校邮箱登录（不用注册）。</span></div>
+        <div className="help-step"><b>②</b><span>搜索课程代码或课程名，点开资料。</span></div>
+        <div className="help-step"><b>③</b><span>点「下载」跳到分享者的文件链接；喜欢就点个 ♥。</span></div>
+        <img className="help-img" src="/help/site-home.png" alt="首页示意图" loading="lazy" />
+      </Card>
+
+      <Card className="mt-2">
+        <h2 className="help-h2" style={{ marginTop: 0 }}>2. 上传资料</h2>
+        <div className="help-step"><b>①</b><span>先把文件放到你能拿到链接的地方（推荐 GitHub Release，下面有工具）。</span></div>
+        <div className="help-step"><b>②</b><span>登录后点「上传」，每行贴一条链接，可以一次贴很多条。</span></div>
+        <div className="help-step"><b>③</b><span>填课程、类型、来源（学院/简介/预览图可选），提交等审核。</span></div>
+        <img className="help-img" src="/help/site-upload.png" alt="上传页示意图" loading="lazy" />
+      </Card>
+
+      <Card className="mt-2">
+        <h2 className="help-h2" style={{ marginTop: 0 }}>3. GitHub 注册与准备</h2>
+        <div className="help-step"><b>①</b><span>打开 <a href="https://github.com/signup" target="_blank" rel="noreferrer noopener">github.com/signup</a>，用邮箱注册并验证。</span></div>
+        <div className="help-step"><b>②</b><span>记住用户名（就是仓库地址里 github.com/<b>你的名字</b> 这一段）。</span></div>
+        <div className="help-step"><b>③</b><span>需要用上传助手时，再按工具里的提示创建一个只读/写入 Contents 的 fine-grained token。</span></div>
+        <img className="help-img" src="/help/github-signup.svg" alt="GitHub 注册示意图" loading="lazy" />
+      </Card>
+
+      <Card className="mt-2">
+        <h2 className="help-h2" style={{ marginTop: 0 }}>4. 上传助手（Windows）</h2>
+        <div className="help-step"><b>①</b><span>在项目 `software/uploader/` 里双击「启动上传助手」。</span></div>
+        <div className="help-step"><b>②</b><span>粘贴 GitHub token → 验证 → 一键建仓库。</span></div>
+        <div className="help-step"><b>③</b><span>选文件 → 填 tag → 上传；完成后复制链接，回到本站「上传」页粘贴。</span></div>
+        <img className="help-img" src="/help/uploader.png" alt="上传助手示意图" loading="lazy" />
+        <p className="small muted mt-2">
+          详细图文说明：见项目里的 <span className="mono">docs/help/</span>（网站使用 / GitHub 注册 / 上传助手）。
+        </p>
+      </Card>
+    </div>
+  );
+}

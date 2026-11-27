@@ -132,6 +132,10 @@ export const ERROR_CODES = {
   RIGHTS_EMAIL_MISMATCH: '工单号与邮箱不匹配。',
   QUIZ_REQUIRED: '你目前是临时身份。先完成入门答题转正，才能提交资料。',
   QUIZ_NOT_READY: '题库还没有配置，暂时无法答题。请联系站点管理员。',
+  LINK_INVALID: '链接格式不对，只支持 http(s) 开头的外部链接。',
+  LINK_PRIVATE: '不允许填写本机或内网地址。',
+  UPLOAD_TOO_LARGE: '图片太大了，请压缩到限制以内。',
+  BULK_LIMIT: '一次提交的链接太多了，请分批提交。',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;
@@ -169,6 +173,8 @@ export const REVIEW_CHECKLIST = [
 export interface PublicUser {
   id: string;
   github_login: string | null;
+  display_name: string | null;
+  avatar: string | null;
   role: 'student' | 'reviewer' | 'admin';
   is_owner: boolean;
   probation: boolean;
@@ -208,13 +214,22 @@ export interface MaterialListItem {
   tags: string[];
   status: SubmissionStatus;
   submitter_github: string | null;
+  submitter_name: string | null;
+  submitter_avatar: string | null;
   teacher_authorized: boolean;
   source_type: SourceType;
+  content_kind: 'github' | 'link';
+  college: string | null;
+  department: string | null;
+  preview_url: string | null;
+  download_count: number;
+  like_count: number;
 }
 
 export interface MaterialDetail extends MaterialListItem {
   description: string | null;
   download_url: string;
+  source_url: string | null;
   evidence_url: string | null;
   repo_owner: string;
   repo_name: string;
@@ -225,6 +240,30 @@ export interface MaterialDetail extends MaterialListItem {
   created_at: number;
   updated_at: number;
   is_mine: boolean;
+  liked_by_me: boolean;
+}
+
+export interface RankItem {
+  id: string;
+  title: string;
+  course_code: string;
+  course_name: string | null;
+  teacher: string | null;
+  term: string;
+  material_type: MaterialType;
+  college: string | null;
+  preview_url: string | null;
+  download_count: number;
+  like_count: number;
+  submitter_name: string | null;
+}
+
+export interface RankingResponse {
+  metric: 'downloads' | 'likes';
+  scope: 'all' | 'college';
+  college: string | null;
+  items: RankItem[];
+  colleges: { college: string; total: number; count: number }[];
 }
 
 export interface Paginated<T> {

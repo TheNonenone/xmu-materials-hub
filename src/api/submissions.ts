@@ -29,6 +29,7 @@ import { verifyRelease, type VerifyInput, type VerifyResult } from '../github/va
 import { releasePageUrl } from '../github/client';
 import {
   findSubmissionBySha,
+  findSubmissionBySourceUrl,
   findSubmissionById,
   insertSubmission,
   listMine,
@@ -330,6 +331,14 @@ export async function create(c: ApiContext): Promise<Response> {
       verify_warnings: JSON.stringify(result.warnings),
       verify_mocked: result.mocked ? 1 : 0,
       verified_at: now,
+      content_kind: 'github',
+      source_url: releasePageUrl(file.repo_owner, file.repo_name, result.release?.tag ?? file.tag),
+      college: null,
+      department: null,
+      preview_url: null,
+      download_count: 0,
+      like_count: 0,
+      batch_id: null,
     });
   } catch (err) {
     const msg = String(err);
@@ -398,6 +407,13 @@ export async function mine(c: ApiContext): Promise<Response> {
       updated_at: row.updated_at,
       published_at: row.published_at,
       needs_arbitration: row.needs_arbitration,
+      content_kind: row.content_kind,
+      source_url: row.source_url,
+      college: row.college,
+      department: row.department,
+      preview_url: row.preview_url,
+      download_count: row.download_count,
+      like_count: row.like_count,
       reject_reasons: reviews
         .filter((r) => r.decision === 'reject')
         .map((r) => ({ reason_codes: parseJsonArray(r.reason_codes), notes: r.notes, created_at: r.created_at })),

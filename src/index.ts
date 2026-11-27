@@ -14,6 +14,10 @@ import * as dev from './api/dev';
 import * as quiz from './api/quiz';
 import * as publicApi from './api/public';
 import * as owner from './api/owner';
+import * as profile from './api/profile';
+import * as links from './api/links';
+import * as engagement from './api/engagement';
+import * as rankings from './api/rankings';
 
 const routes: Route[] = [
   // 健康检查 / 配置 / 统计
@@ -29,16 +33,24 @@ const routes: Route[] = [
   { method: 'POST', path: '/api/auth/logout', handler: auth.logout },
   { method: 'GET', path: '/api/me', handler: auth.me },
   { method: 'PATCH', path: '/api/me', handler: auth.updateProfile },
+  { method: 'PATCH', path: '/api/me/profile', handler: profile.updateProfile },
+  { method: 'POST', path: '/api/me/avatar', handler: profile.uploadAvatar },
+  { method: 'POST', path: '/api/previews', handler: profile.uploadPreview },
+  { method: 'GET', path: '/api/images/:key', handler: profile.serveImage },
 
   // 浏览
   { method: 'GET', path: '/api/materials', handler: materials.listMaterials },
   { method: 'GET', path: '/api/courses', handler: materials.courseSuggest },
+  { method: 'GET', path: '/api/materials/:id/download', handler: engagement.download },
+  { method: 'POST', path: '/api/materials/:id/like', handler: engagement.toggleLike },
+  { method: 'GET', path: '/api/rankings', handler: rankings.rankings },
   { method: 'GET', path: '/api/materials/:id', handler: materials.materialDetail },
 
   // 提交
   { method: 'POST', path: '/api/submissions/naming', handler: submissions.naming },
   { method: 'POST', path: '/api/submissions/verify', handler: submissions.verify },
   { method: 'POST', path: '/api/submissions/parse-url', handler: submissions.parseUrl },
+  { method: 'POST', path: '/api/submissions/links', handler: links.createLinks },
   { method: 'GET', path: '/api/submissions/mine', handler: submissions.mine },
   { method: 'POST', path: '/api/submissions', handler: submissions.create },
   { method: 'PATCH', path: '/api/submissions/:id', handler: submissions.patch },

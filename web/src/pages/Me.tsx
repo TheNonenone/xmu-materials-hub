@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
-import { Card, Empty, ErrorBox, Loading, StatusPill, formatBytes, formatDate } from '../ui';
+import { readImageAsDataUrl } from '../lib/files';
+import { Card, Empty, ErrorBox, Loading, StatusPill, formatDate } from '../ui';
 import { MATERIAL_TYPES, STATUS_HINTS, type MaterialType, type SubmissionStatus } from '../../../shared/types';
 import { termLabel } from '../../../shared/naming';
 
@@ -12,88 +13,143 @@ interface MineItem {
   title: string;
   course_code: string;
   course_name: string | null;
-  teacher: string | null;
   term: string;
   material_type: MaterialType;
   status: SubmissionStatus;
-  asset_name: string;
-  asset_size: number;
-  download_url: string;
-  sha256: string;
-  tags: string[];
-  source_type: string;
   created_at: number;
-  updated_at: number;
-  published_at: number | null;
   needs_arbitration: number;
+  content_kind: 'github' | 'link';
+  source_url: string | null;
+  preview_url: string | null;
+  college: string | null;
+  download_count: number;
+  like_count: number;
   reject_reasons: { reason_codes: string[]; notes: string | null; created_at: number }[];
 }
 
 export default function Me() {
-  useDocumentTitle('我的提交');
+  useDocumentTitle('我的');
   const { user, refresh } = useAuth();
-  const [github, setGithub] = useState(user?.github_login ?? '');
-  const [saving, setSaving] = useState(false);
-  const [profileError, setProfileError] = useState<unknown>(null);
-  const [saved, setSaved] = useState(false);
   const { data, error, loading, reload } = useAsync<{ items: MineItem[] }>(
     () => api.get<{ items: MineItem[] }>('/api/submissions/mine'),
     [],
   );
+  const [name, setName] = useState(user?.display_name ?? '');
+  const [github, setGithub] = useState(user?.github_login ?? '');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [profileError, setProfileError] = useState<unknown>(null);
 
-  async function saveGithub() {
-    setSaving(true);
+  async function saveName() {
+    setBusy('name');
     setProfileError(null);
-    setSaved(false);
     try {
-      await api.patch('/api/me', { github_login: github });
+      await api.patch('/api/me/profile', { display_name: name });
       await refresh();
-      setSaved(true);
+      setNotice('昵称已保存');
     } catch (err) {
       setProfileError(err);
     } finally {
-      setSaving(false);
+      setBusy(null);
+    }
+  }
+
+  async function saveGithub() {
+    setBusy('github');
+    setProfileError(null);
+    try {
+      await api.patch('/api/me', { github_login: github });
+      await refresh();
+      setNotice('GitHub 用户名已保存');
+    } catch (err) {
+      setProfileError(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function pickAvatar(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusy('avatar');
+    setProfileError(null);
+    try {
+      const dataUrl = await readImageAsDataUrl(file, 200 * 1024);
+      await api.post('/api/me/avatar', { dataUrl });
+      await refresh();
+      setNotice('头像已更新');
+    } catch (err) {
+      setProfileError(err);
+    } finally {
+      setBusy(null);
     }
   }
 
   const items = data?.items ?? [];
+  const initial = (user?.display_name || user?.github_login || user?.edu_email || '?').slice(0, 1);
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>我的提交</h1>
-          <p className="sub">{user?.edu_email} · 角色：{roleLabel(user?.role)}</p>
+          <h1>我的</h1>
+          <p className="sub">{user?.edu_email}</p>
         </div>
         <Link className="btn btn-primary" to="/submit">
-          分享新的笔记
+          上传
         </Link>
       </div>
 
+      {notice ? <div className="notice notice-success" style={{ marginBottom: 12 }}>{notice}</div> : null}
+      {profileError ? <div style={{ marginBottom: 12 }}><ErrorBox error={profileError} /></div> : null}
+
       <Card>
-        <h2 style={{ fontSize: 17, marginBottom: 6 }}>GitHub 用户名</h2>
-        <p className="small muted" style={{ marginBottom: 12 }}>
-          Release 预填链接需要它。改 GitHub 账号时记得回来更新，否则链接会指错人。
-        </p>
-        <div className="row">
-          <input
-            className="input"
-            style={{ maxWidth: 280 }}
-            value={github}
-            onChange={(e) => setGithub(e.target.value.replace(/^@/, ''))}
-            placeholder="GitHub 用户名"
-          />
-          <button className="btn btn-ghost" onClick={saveGithub} disabled={saving || !github}>
-            {saving ? '保存中…' : '保存'}
-          </button>
-          {saved ? <span className="badge badge-green">已保存</span> : null}
+        <div className="row" style={{ gap: 16, alignItems: 'center' }}>
+          {user?.avatar ? (
+            <img className="avatar-img lg" src={user.avatar} alt="" />
+          ) : (
+            <span className="avatar" style={{ width: 64, height: 64, fontSize: 26 }}>{initial.toUpperCase()}</span>
+          )}
+          <div>
+            <div className="row">
+              <label className="btn btn-ghost btn-sm">
+                {busy === 'avatar' ? '上传中…' : '换头像'}
+                <input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={pickAvatar} />
+              </label>
+              {user?.is_owner ? <span className="badge badge-lamp">站点所有者</span> : null}
+              {user?.probation ? <span className="badge badge-blue">临时身份</span> : null}
+              {user && !user.probation && !user.is_owner && user.role === 'student' ? <span className="badge badge-green">正式</span> : null}
+              {user?.role === 'reviewer' ? <span className="badge">审核员</span> : null}
+            </div>
+            <p className="tiny muted mt-1">头像 PNG/JPG/WebP，≤200KB；昵称公开显示。</p>
+          </div>
         </div>
-        {profileError ? <div className="mt-1"><ErrorBox error={profileError} /></div> : null}
+
+        <div className="form-grid mt-3">
+          <label className="field">
+            <span className="field-label">昵称</span>
+            <div className="row">
+              <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={20} placeholder="不填就用 GitHub 名" />
+              <button className="btn btn-ghost btn-sm" onClick={saveName} disabled={busy === 'name'}>
+                保存
+              </button>
+            </div>
+          </label>
+          <label className="field">
+            <span className="field-label">GitHub 用户名</span>
+            <div className="row">
+              <input className="input" value={github} onChange={(e) => setGithub(e.target.value.replace(/^@/, ''))} placeholder="octocat" />
+              <button className="btn btn-ghost btn-sm" onClick={saveGithub} disabled={busy === 'github'}>
+                保存
+              </button>
+            </div>
+          </label>
+        </div>
       </Card>
 
       <div className="section-title">
-        <h2>提交记录</h2>
-        <p>共 {items.length} 条</p>
+        <h2>我的上传</h2>
+        <p>{items.length} 条</p>
       </div>
 
       {loading ? (
@@ -101,15 +157,7 @@ export default function Me() {
       ) : error ? (
         <ErrorBox error={error} onRetry={reload} />
       ) : items.length === 0 ? (
-        <Empty
-          title="还没有提交过资料"
-          hint="整理好的笔记，值得让下一届少走一点弯路。"
-          action={
-            <Link className="btn btn-primary" to="/submit">
-              开始分享
-            </Link>
-          }
-        />
+        <Empty title="还没有上传" hint="把你整理的笔记放上来。" action={<Link className="btn btn-primary" to="/submit">上传</Link>} />
       ) : (
         <div className="stack">
           {items.map((item) => (
@@ -119,42 +167,36 @@ export default function Me() {
                   <div className="row" style={{ gap: 8 }}>
                     <StatusPill status={item.status} />
                     {item.needs_arbitration === 1 ? <span className="badge badge-blue">仲裁中</span> : null}
-                    <span className="badge badge-lamp">
-                      {MATERIAL_TYPES.find((t) => t.value === item.material_type)?.label ?? item.material_type}
-                    </span>
+                    <span className="badge badge-lamp">{MATERIAL_TYPES.find((t) => t.value === item.material_type)?.label}</span>
+                    <span className="badge">{item.content_kind === 'link' ? '链接' : 'GitHub'}</span>
                   </div>
-                  <h3 style={{ fontSize: 17, marginTop: 8 }}>
+                  <h3 style={{ fontSize: 16, marginTop: 6 }}>
                     {item.status === 'published' ? <Link to={`/m/${item.id}`}>{item.title}</Link> : item.title}
                   </h3>
-                  <p className="meta muted small">
-                    {item.course_code}
-                    {item.course_name ? ` · ${item.course_name}` : ''} · {termLabel(item.term)} ·{' '}
-                    {formatBytes(item.asset_size)} · 提交于 {formatDate(item.created_at, true)}
+                  <p className="mat-meta">
+                    <span>{item.course_code}</span>
+                    <span>{termLabel(item.term)}</span>
+                    {item.college ? <span>{item.college}</span> : null}
+                    <span>{formatDate(item.created_at)}</span>
+                    <span>♥ {item.like_count}</span>
+                    <span>↓ {item.download_count}</span>
                   </p>
-                  <p className="tiny muted mt-1">{STATUS_HINTS[item.status]}</p>
+                  <p className="tiny muted">{STATUS_HINTS[item.status]}</p>
                 </div>
                 <div className="item-links">
-                  {item.status === 'published' ? (
-                    <a className="btn btn-ghost btn-sm" href={item.download_url} target="_blank" rel="noreferrer noopener">
-                      打开 Release
-                    </a>
-                  ) : null}
                   {item.status === 'rejected' || (item.status === 'pending' && item.needs_arbitration === 0) ? (
                     <Link className="btn btn-ghost btn-sm" to={`/me/${item.id}/edit`}>
-                      修改并重提
+                      修改重提
                     </Link>
                   ) : null}
+                  {item.preview_url ? <img src={item.preview_url} alt="" style={{ width: 80, height: 52, objectFit: 'cover', borderRadius: 6 }} /> : null}
                 </div>
               </div>
-
               {item.reject_reasons.length > 0 ? (
                 <div className="notice notice-danger mt-2">
-                  <strong>驳回理由</strong>
                   {item.reject_reasons.map((r, i) => (
-                    <p key={i} style={{ marginTop: 6 }}>
-                      {r.reason_codes.join('、')}
-                      {r.notes ? `：${r.notes}` : ''}
-                      <span className="tiny muted">（{formatDate(r.created_at)}）</span>
+                    <p key={i} className="small">
+                      {r.reason_codes.join('、')}{r.notes ? `：${r.notes}` : ''}
                     </p>
                   ))}
                 </div>
@@ -165,10 +207,4 @@ export default function Me() {
       )}
     </>
   );
-}
-
-function roleLabel(role?: string): string {
-  if (role === 'admin') return '管理员';
-  if (role === 'reviewer') return '审核员';
-  return '学生';
 }

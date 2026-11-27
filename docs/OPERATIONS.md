@@ -39,8 +39,8 @@ pnpm dev              # = build + wrangler dev，http://127.0.0.1:8787
 
 ```bash
 pnpm typecheck   # worker + web 两套 TS
-pnpm test        # 55 个单元/组件测试（命名、校验、判卷、哈希、页面渲染）
-pnpm e2e         # 114 项端到端检查（需先 pnpm dev 起着）
+pnpm test        # 58 个单元/组件测试（命名、校验、判卷、哈希、页面渲染）
+pnpm e2e         # 139 项端到端检查（需先 pnpm dev 起着）
 ```
 
 `pnpm e2e` 每次用全新的 `+<runid>` 邮箱登录，不依赖种子账号，也不会撞验证码限流。
@@ -196,6 +196,18 @@ pnpm exec wrangler d1 export chuandeng --remote --output backup-$(date +%F).sql
 严格按 `DESIGN.md` §14.4 执行：当天先下架、当天书面回复（只写已下架/本站性质/愿配合，不争辩）、
 当天通知提交者、保留证据、主动告知辅导员、不在任何群聊讨论。
 
+### 3.8 新版功能（2026-11-27 改版）
+
+- **链接批量上传**：`/submit` 只收链接，每行一条，最多 20 条；同一链接自动去重。审核员打开链接下载核对，审核页不再显示哈希/大小。
+- **下载与点赞**：登录用户点「下载」会走 `/api/materials/:id/download`（302 跳到源链接），同一用户同一资料只计一次；提交者自己下载不计。点赞每人一次，可取消。
+- **榜单**：`/rank` 公开可读，下载榜 / 点赞榜 × 总榜 / 院榜；院榜按资料的 `college` 过滤。
+- **个人资料**：`/me` 改昵称、换头像（≤200KB，存 KV）；预览图同理 ≤600KB。
+- **主题**：右上角切换 纸白 / 护眼 / 夜间，存 localStorage。
+- **桌面上传助手**：`software/uploader/`（Python 3 + tkinter，仅标准库）；用法见 `docs/help/3-上传助手.md`。
+- **帮助文档**：`docs/help/` 三份 md + 截图；站内 `/help` 是精简版。
+
+数据库迁移 `0003_profiles_links_rankings.sql` 新增：`users.display_name/avatar`、`submissions.content_kind/source_url/college/department/preview_url/download_count/like_count/batch_id`、`material_downloads`、`material_likes`。
+
 ---
 
 ## 4. 代码地图
@@ -203,7 +215,7 @@ pnpm exec wrangler d1 export chuandeng --remote --output backup-$(date +%F).sql
 ```
 src/
   index.ts          路由入口、页面鉴权（/admin、/review、/admin/quiz）、安全响应头、Cron 占位
-  api/              auth / materials / submissions / review / admin / rights / quiz / public / owner / dev(仅本地)
+  api/              auth / materials / submissions / links / profile / engagement / rankings / review / admin / rights / quiz / public / owner / dev(仅本地)
   auth/             邮箱验证码、会话(KV)、Turnstile、权限守卫
   db/               D1 查询与事务（batch）
   github/           只读客户端 + KV 缓存 + 单飞 + 8 项校验
@@ -211,7 +223,7 @@ src/
   quiz.ts           判卷纯函数（全部答对才通过）
 shared/             前后端共享：类型、分类定义、命名规范
 web/                React + Vite 前端（产物由 Workers Static Assets 托管）
-migrations/         D1 SQL（0001 初始化、0002 临时身份/owner/题库）
+migrations/         D1 SQL（0001 初始化、0002 临时身份/owner/题库、0003 资料/链接/榜单）
 scripts/            seed / grant-role / e2e / dev（本地启动器）
 tests/              单元测试 + 页面冒烟测试
 ```

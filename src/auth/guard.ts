@@ -49,6 +49,8 @@ export function publicUser(user: UserRow) {
     id: user.id,
     edu_email: user.edu_email,
     github_login: user.github_login,
+    display_name: user.display_name,
+    avatar: user.avatar,
     role: user.role,
     status: user.status,
     is_owner: user.is_owner === 1,

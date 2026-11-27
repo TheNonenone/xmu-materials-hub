@@ -58,29 +58,28 @@ export default function Login() {
   return (
     <div className="auth-card">
       <Card>
-        <h1>{sent ? '输入验证码' : '用校园邮箱登录'}</h1>
+        <h1>{sent ? '输入验证码' : '校园邮箱登录'}</h1>
         <p className="auth-lead">
           {sent
             ? `验证码已发往 ${email}，10 分钟内有效。`
-            : '只有 @stu.xmu.edu.cn 邮箱可以登录。不需要注册，也不需要授权任何东西。'}
+            : '只有厦大学生邮箱 @stu.xmu.edu.cn 可以登录'}
         </p>
 
         {error ? <ErrorBox error={error} /> : null}
 
         {!sent ? (
           <form className="stack mt-2" onSubmit={sendCode}>
-            <Field label="校园邮箱" required hint="例如 2024xxxxxx@stu.xmu.edu.cn">
+            <Field label="学校邮箱" required hint="例如 2024xxxxxx@stu.xmu.edu.cn">
               <input
                 className="input"
                 type="email"
                 autoComplete="email"
-                placeholder="你的学号邮箱"
+                placeholder=""
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
               />
             </Field>
-            <p className="turnstile-note">登录不要求人机校验：能收到校园邮箱验证码，已经证明是本人。</p>
             <button className="btn btn-primary btn-block" type="submit" disabled={busy || !email}>
               {busy ? '正在发送…' : '发送验证码'}
             </button>
@@ -118,13 +117,6 @@ export default function Login() {
           </form>
         )}
 
-        <div className="divider-text">关于登录</div>
-        <p className="tiny muted">
-          我们只保存学校邮箱、学号（仅服务端）、GitHub 用户名与提交审核记录。邮箱只用于验证身份与关键通知，不做任何推送。
-        </p>
-        <p className="tiny muted mt-1">
-          毕业后邮箱停用会怎样？账号与身份解耦，历史条目保留，登录可联系管理员迁移。
-        </p>
       </Card>
       <p className="center tiny muted mt-2">
         有异议？<Link to="/rights">权利人通道</Link> 无需登录。

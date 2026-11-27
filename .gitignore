@@ -4,6 +4,8 @@ web/dist/
 wrangler.dev.jsonc
 .tmp/
 .dev.vars
+__pycache__/
+*.pyc
 *.local
 .DS_Store
 Thumbs.db

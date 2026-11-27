@@ -9,6 +9,8 @@ const user = {
   id: 'u1',
   edu_email: 'dev.admin@stu.xmu.edu.cn',
   github_login: 'chuandeng-admin',
+  display_name: '站长',
+  avatar: null,
   role: 'admin',
   status: 'active',
   is_owner: true,
@@ -44,6 +46,7 @@ const material = {
   source_type: 'self_authored',
   description: '按章节整理',
   download_url: 'https://github.com/demo/xmu-materials/releases/tag/math101-2026f-notes-v1',
+  source_url: 'https://github.com/demo/xmu-materials/releases/tag/math101-2026f-notes-v1',
   evidence_url: null,
   repo_owner: 'demo',
   repo_name: 'xmu-materials',
@@ -54,6 +57,38 @@ const material = {
   created_at: 1760000000,
   updated_at: 1760000000,
   is_mine: false,
+  submitter_name: '小林',
+  submitter_avatar: null,
+  content_kind: 'github',
+  college: '数学科学学院',
+  department: null,
+  preview_url: null,
+  download_count: 5,
+  like_count: 3,
+  liked_by_me: false,
+};
+
+const rankFixture = {
+  metric: 'downloads',
+  scope: 'all',
+  college: null,
+  items: [
+    {
+      id: 'm1',
+      title: '高数 A 期末复习提纲',
+      course_code: 'math101',
+      course_name: '高等数学 A',
+      teacher: null,
+      term: '2026f',
+      material_type: 'lecture_notes',
+      college: '数学科学学院',
+      preview_url: null,
+      download_count: 42,
+      like_count: 18,
+      submitter_name: '小林',
+    },
+  ],
+  colleges: [{ college: '数学科学学院', total: 42, count: 1 }],
 };
 
 const reviewItem = {
@@ -107,6 +142,7 @@ function route(url: URL): Response {
   if (p === '/api/owner/quiz/attempts') return json({ items: [] });
   if (p === '/api/stats') return json({ published: 6, courses: 4, generated_at: 1760000000 });
   if (p === '/api/courses') return json({ items: [] });
+  if (p === '/api/rankings') return json(rankFixture);
   if (p === '/api/materials') return json({ items: [material], total: 1, page: 1, size: 20 });
   if (/^\/api\/materials\/[^/]+$/.test(p)) return json({ item: material });
   if (p === '/api/submissions/mine') return json({ items: [] });
@@ -153,34 +189,35 @@ function renderAt(path: string) {
 describe('前端页面冒烟测试', () => {
   it('首页渲染，并显示已登录导航', async () => {
     renderAt('/');
-    await waitFor(() => expect(screen.getByText('传灯')).toBeTruthy());
-    expect(screen.getByText(/把上一届的笔记/)).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText('传灯').length).toBeGreaterThan(0));
+    expect(screen.getByText(/一灯燃百千灯/)).toBeTruthy();
     await waitFor(() => expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy());
   });
 
   it('搜索页渲染结果', async () => {
     renderAt('/search?q=math101');
-    await waitFor(() => expect(screen.getByText('找资料')).toBeTruthy());
+    await waitFor(() => expect(screen.getAllByText('找资料').length).toBeGreaterThan(0));
     await waitFor(() => expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy());
   });
 
-  it('资料详情渲染下载入口与哈希', async () => {
-    const view = renderAt('/m/m1');
+  it('资料详情渲染下载入口', async () => {
+    renderAt('/m/m1');
     await waitFor(() => expect(screen.getByText('去 GitHub 下载')).toBeTruthy());
-    expect(screen.getByText(/打开 Release 页面/)).toBeTruthy();
-    expect(view.container.textContent).toContain('a'.repeat(64));
+    expect(screen.getByText('下载')).toBeTruthy();
+    expect(screen.getByText('♥ 3')).toBeTruthy();
   });
 
-  it('提交向导第 1 步渲染', async () => {
+  it('上传页渲染链接表单', async () => {
     renderAt('/submit');
-    await waitFor(() => expect(screen.getByText(/第 1 步 · 选择文件/)).toBeTruthy());
-    expect(screen.getByText(/把文件拖到这里/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/只填链接，一次可传多条/)).toBeTruthy());
+    expect(screen.getByText('链接')).toBeTruthy();
+    expect(screen.getByText(/提交 0 条/)).toBeTruthy();
   });
 
   it('个人中心渲染（空状态）', async () => {
     renderAt('/me');
-    await waitFor(() => expect(screen.getByText('我的提交')).toBeTruthy());
-    await waitFor(() => expect(screen.getByText('还没有提交过资料')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('我的上传')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('还没有上传')).toBeTruthy());
   });
 
   it('审核台渲染', async () => {
@@ -194,7 +231,6 @@ describe('前端页面冒烟测试', () => {
     await waitFor(() => expect(screen.getByText('四项检查')).toBeTruthy());
     expect(screen.getByText(/把引用别人的部分遮住/)).toBeTruthy();
     expect(screen.getByText('给出你的结论')).toBeTruthy();
-    // 当前 mock 用户是站点所有者，应额外看到一票权入口
     expect(screen.getByText('站点所有者一票权')).toBeTruthy();
   });
 
@@ -210,6 +246,21 @@ describe('前端页面冒烟测试', () => {
     cleanup();
     const disc = renderAt('/disclaimer');
     await waitFor(() => expect(disc.getByRole('heading', { name: '免责声明' })).toBeTruthy());
+  });
+
+  it('帮助页渲染三块说明', async () => {
+    renderAt('/help');
+    await waitFor(() => expect(screen.getByRole('heading', { name: '使用帮助' })).toBeTruthy());
+    expect(screen.getByText('1. 找资料')).toBeTruthy();
+    expect(screen.getByText('4. 上传助手（Windows）')).toBeTruthy();
+  });
+
+  it('排行榜渲染', async () => {
+    renderAt('/rank');
+    await waitFor(() => expect(screen.getByRole('heading', { name: '榜单' })).toBeTruthy());
+    expect(screen.getByText('下载榜')).toBeTruthy();
+    expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
+    expect(screen.getByText('数学科学学院')).toBeTruthy();
   });
 
   it('后台总览与各子页渲染', async () => {
@@ -230,24 +281,23 @@ describe('前端页面冒烟测试', () => {
     }
   });
 
-  it('游客首页展示聚合摘要（课程 + 类型 + 数量）', async () => {
+  it('游客首页展示聚合摘要', async () => {
     sessionUser = null;
     renderAt('/');
     await waitFor(() => expect(screen.getByText(/站内已收录 6 份资料/)).toBeTruthy());
-    expect(screen.getByText(/math101/)).toBeTruthy();
   });
 
-  it('临时身份打不开提交向导，会被引导去答题', async () => {
+  it('临时身份打不开上传页，会被引导去答题', async () => {
     sessionUser = { ...user, role: 'student', is_owner: false, probation: true };
     renderAt('/submit');
-    await waitFor(() => expect(screen.getByText('你目前是临时身份')).toBeTruthy());
-    expect(screen.getByText('去答题转正')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('临时身份')).toBeTruthy());
+    expect(screen.getByText('去答题')).toBeTruthy();
   });
 
   it('登录页渲染邮箱表单（防路由遮蔽回归）', async () => {
     sessionUser = null;
     renderAt('/login');
-    await waitFor(() => expect(screen.getByText('用校园邮箱登录')).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('heading', { name: '校园邮箱登录' })).toBeTruthy());
     expect(screen.getByText('发送验证码')).toBeTruthy();
   });
 

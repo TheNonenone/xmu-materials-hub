@@ -26,12 +26,9 @@ export function PublicSummaryPanel() {
         <div>
           <h2 style={{ fontSize: 19 }}>站内已收录 {data.total} 份资料</h2>
           <p className="small muted mt-1">
-            用校园邮箱登录后可以看到具体条目、跳转下载；未登录只能看到课程与类型的数量。
+            登录可以看到具体条目、跳转下载
           </p>
         </div>
-        <Link className="btn btn-primary" to={loginTo}>
-          校园邮箱登录
-        </Link>
       </div>
 
       <div className="grid grid-4 mt-3" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 10 }}>
@@ -46,23 +43,7 @@ export function PublicSummaryPanel() {
         })}
       </div>
 
-      <div className="section-title" style={{ marginBottom: 8 }}>
-        <h2 style={{ fontSize: 16 }}>覆盖课程</h2>
-        <p>按收录数量排序，最多显示 60 门</p>
-      </div>
-      {data.courses.length === 0 ? (
-        <p className="small muted">还没有收录任何资料。</p>
-      ) : (
-        <div className="row" style={{ gap: 8 }}>
-          {data.courses.slice(0, 24).map((c) => (
-            <span className="badge" key={c.code} title={c.name ?? c.code}>
-              {c.code}
-              {c.name ? ` · ${c.name}` : ''} <strong style={{ marginLeft: 4 }}>{c.count}</strong>
-            </span>
-          ))}
-        </div>
-      )}
-      <p className="tiny muted mt-2">登录后可按课程代码、教师、学期、类型检索并跳转下载。</p>
+      
     </Card>
   );
 }

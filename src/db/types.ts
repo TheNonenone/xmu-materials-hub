@@ -5,6 +5,8 @@ export interface UserRow {
   edu_email: string;
   student_id: string;
   github_login: string | null;
+  display_name: string | null;
+  avatar: string | null;
   enroll_year: number | null;
   college_code: string | null;
   role: 'student' | 'reviewer' | 'admin';
@@ -85,6 +87,14 @@ export interface SubmissionRow {
   verify_warnings: string | null;
   verify_mocked: number;
   verified_at: number | null;
+  content_kind: 'github' | 'link';
+  source_url: string | null;
+  college: string | null;
+  department: string | null;
+  preview_url: string | null;
+  download_count: number;
+  like_count: number;
+  batch_id: string | null;
   created_at: number;
   updated_at: number;
   published_at: number | null;
@@ -92,6 +102,8 @@ export interface SubmissionRow {
 
 export interface SubmissionJoinedRow extends SubmissionRow {
   submitter_github: string | null;
+  submitter_name: string | null;
+  submitter_avatar: string | null;
 }
 
 export interface ReviewRow {

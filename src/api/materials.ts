@@ -37,7 +37,12 @@ export async function materialDetail(c: ApiContext): Promise<Response> {
   if (!row) fail(404, 'NOT_FOUND');
   const privileged = user.role === 'admin' || user.role === 'reviewer' || row.submitter_id === user.id;
   if (row.status !== 'published' && !privileged) fail(404, 'NOT_FOUND');
-  return json({ item: toDetail(row, user.id) });
+  const liked = await c.env.DB.prepare(
+    'SELECT 1 AS x FROM material_likes WHERE submission_id = ? AND user_id = ?',
+  )
+    .bind(row.id, user.id)
+    .first<{ x: number }>();
+  return json({ item: toDetail(row, user.id, !!liked) });
 }
 
 export async function courseSuggest(c: ApiContext): Promise<Response> {

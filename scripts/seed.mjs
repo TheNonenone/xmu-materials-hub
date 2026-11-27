@@ -56,7 +56,7 @@ for (const u of users) {
   const studentId = u.student_id ?? u.email.split('@')[0];
   const enroll = /^\d{4}/.test(studentId) ? Number(studentId.slice(0, 4)) : null;
   lines.push(
-    `INSERT OR IGNORE INTO users (id, edu_email, student_id, github_login, enroll_year, college_code, role, status, is_owner, probation, created_at, last_login_at) VALUES (${q(id)}, ${q(u.email.toLowerCase())}, ${q(studentId)}, ${q(u.github_login ?? null)}, ${n(enroll)}, NULL, ${q(u.role ?? 'student')}, 'active', ${u.is_owner === true ? 1 : 0}, ${u.probation === true ? 1 : 0}, ${n(u.created_at ?? now)}, NULL);`,
+    `INSERT OR IGNORE INTO users (id, edu_email, student_id, github_login, display_name, avatar, enroll_year, college_code, role, status, is_owner, probation, created_at, last_login_at) VALUES (${q(id)}, ${q(u.email.toLowerCase())}, ${q(studentId)}, ${q(u.github_login ?? null)}, ${q(u.display_name ?? null)}, NULL, ${n(enroll)}, NULL, ${q(u.role ?? 'student')}, 'active', ${u.is_owner === true ? 1 : 0}, ${u.probation === true ? 1 : 0}, ${n(u.created_at ?? now)}, NULL);`,
   );
 }
 
@@ -145,12 +145,14 @@ const submissions = data.submissions ?? [];for (const s of submissions) {
       id, submitter_id, status, repo_owner, repo_name, tag, asset_id, asset_name, asset_size, sha256, download_url,
       title, description, course_code, course_name, teacher, term, material_type, quoted_sources, tags,
       source_type, evidence_url, license_declared, declared_at, declared_ip, review_deadline, needs_arbitration,
-      verify_warnings, verify_mocked, verified_at, created_at, updated_at, published_at
+      verify_warnings, verify_mocked, verified_at, content_kind, source_url, college, department, preview_url,
+      download_count, like_count, batch_id, created_at, updated_at, published_at
     ) VALUES (
       ${q(id)}, ${q(submitterId)}, ${q(s.status ?? 'published')}, ${q(s.repo_owner)}, ${q(s.repo_name)}, ${q(s.tag)}, NULL, ${q(s.asset_name)}, ${n(s.asset_size)}, ${q(s.sha256)}, ${q(download)},
       ${q(s.title)}, ${q(s.description ?? null)}, ${q(s.course_code)}, ${q(s.course_name ?? null)}, ${q(s.teacher ?? null)}, ${q(s.term)}, ${q(s.material_type)}, ${j(s.quoted_sources ?? null)}, ${j(s.tags ?? null)},
       ${q(s.source_type)}, ${q(s.evidence_url ?? null)}, 1, ${n(now)}, '0.0.0.0', NULL, 0,
-      ${q(JSON.stringify(['SEED_IMPORT']))}, 0, ${n(now)}, ${n(now)}, ${n(now)}, ${n(publishedAt)}
+      ${q(JSON.stringify(['SEED_IMPORT']))}, 0, ${n(now)}, 'github', ${q(download)}, ${q(s.college ?? null)}, ${q(s.department ?? null)}, ${q(s.preview_url ?? null)},
+      ${n(s.download_count ?? 0)}, ${n(s.like_count ?? 0)}, NULL, ${n(now)}, ${n(now)}, ${n(publishedAt)}
     );`,
   );
   lines.push(

@@ -1170,3 +1170,37 @@ TURNSTILE_SECRET
 - `GET /api/public/summary` 公开返回：收录总数、按课程的数量、按类型的数量。
 - 不含标题、下载链接、提交者、任何个人信息；`/api/materials` 对未登录仍是 401。
 - 首页与搜索页对游客展示该摘要 + 登录入口。
+
+---
+
+## 19. 2026-11-27 体验改版（用户拍板）
+
+本节覆盖此前「四步向导 / 只收笔记 / 未登录只看总数」的部分产品口径，以用户体验优先。
+
+### 19.1 允许与限制
+
+- 上传改为**只提交链接**，支持批量（每行一条，单批 ≤20 条）。文件不在本站，审核员打开链接下载核对。
+- 老的四步 GitHub Release API 保留（向后兼容），但前端不再主推。
+- 资料新增可选字段：学院 `college`、系别 `department`、预览图 `preview_url`。
+- 用户资料：`display_name`、`avatar`（头像与预览图存 KV 小图，D1 只存 URL）。
+- 下载与点赞按「用户 + 资料」去重；提交者自己的下载不计数。
+- 榜单公开可读：下载榜 / 点赞榜 × 总榜（全部已发布）/ 院榜（按 `college` 过滤）。
+- 页面提供 纸白 / 护眼 / 夜间 三套主题，存 localStorage，`/theme-init.js` 防首屏闪烁。
+- 独立桌面上传助手（`software/uploader/`，Python + tkinter，仅标准库）不在本站运行，Token 只存用户本机。
+
+### 19.2 新增接口
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| PATCH | `/api/me/profile` | 改昵称 |
+| POST | `/api/me/avatar` | 上传头像（dataURL，≤200KB） |
+| POST | `/api/previews` | 上传预览图（≤600KB） |
+| GET | `/api/images/:key` | 公开读取头像/预览图（KV） |
+| POST | `/api/submissions/links` | 批量链接提交（≤20 条） |
+| GET | `/api/materials/:id/download` | 计数后 302 跳到源链接 |
+| POST | `/api/materials/:id/like` | 点赞 / 取消 |
+| GET | `/api/rankings` | 榜单（metric/scope/college） |
+
+### 19.3 新增数据表与字段
+
+见 `migrations/0003_profiles_links_rankings.sql`。要点：`users.display_name/avatar`；`submissions.content_kind/source_url/college/department/preview_url/download_count/like_count/batch_id`；`material_downloads`、`material_likes`（复合主键去重）。

@@ -15,6 +15,8 @@ export interface SubmissionMeta {
   tags: string[];
   source_type: SourceType;
   evidence_url: string | null;
+  college: string | null;
+  department: string | null;
 }
 
 function isHttpUrl(v: string): boolean {
@@ -114,6 +116,8 @@ export function parseSubmissionMeta(body: Record<string, unknown>): SubmissionMe
     tags: parseTags(body.tags),
     source_type,
     evidence_url,
+    college: optionalStr(body.college, 'college', 60),
+    department: optionalStr(body.department, 'department', 60),
   };
 }
 

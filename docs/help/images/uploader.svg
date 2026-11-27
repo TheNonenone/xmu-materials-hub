@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 620" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <rect width="900" height="620" fill="#f7f4ee"/>
+  <rect x="30" y="24" width="840" height="572" rx="12" fill="#fffdf9" stroke="#e2dccf"/>
+  <rect x="30" y="24" width="840" height="40" rx="12" fill="#211f1b"/>
+  <text x="52" y="50" font-size="14" fill="#f5ead6">传灯上传助手</text>
+  <text x="840" y="50" text-anchor="end" font-size="12" fill="#c9bda8">v1.0</text>
+
+  <text x="56" y="98" font-size="13" fill="#79726a">GitHub Token（fine-grained，Contents: Read and write）</text>
+  <rect x="56" y="110" width="560" height="38" rx="7" fill="#fff" stroke="#cfc6b5"/>
+  <text x="70" y="134" font-size="13" fill="#b9b2a6">github_pat_••••••••••••••••</text>
+  <rect x="628" y="110" width="106" height="38" rx="7" fill="#c2410c"/>
+  <text x="681" y="134" text-anchor="middle" font-size="13" fill="#fff">验证并保存</text>
+
+  <text x="56" y="184" font-size="13" fill="#79726a">仓库</text>
+  <rect x="56" y="196" width="380" height="38" rx="7" fill="#fff" stroke="#cfc6b5"/>
+  <text x="70" y="220" font-size="13" fill="#4a453e">xmu-materials</text>
+  <rect x="448" y="196" width="130" height="38" rx="7" fill="#efe9dd"/>
+  <text x="513" y="220" text-anchor="middle" font-size="13" fill="#4a453e">创建 / 检查</text>
+  <text x="600" y="220" font-size="12" fill="#79726a">github.com/you/xmu-materials</text>
+
+  <text x="56" y="272" font-size="13" fill="#79726a">本次上传</text>
+  <rect x="56" y="284" width="460" height="38" rx="7" fill="#fff" stroke="#cfc6b5"/>
+  <text x="70" y="308" font-size="13" fill="#4a453e">math101-2026f-notes-final.pdf</text>
+  <rect x="528" y="284" width="130" height="38" rx="7" fill="#efe9dd"/>
+  <text x="593" y="308" text-anchor="middle" font-size="13" fill="#4a453e">选择文件</text>
+
+  <text x="56" y="352" font-size="12" fill="#79726a">tag</text>
+  <rect x="92" y="337" width="260" height="30" rx="6" fill="#fff" stroke="#cfc6b5"/>
+  <text x="104" y="357" font-size="12" fill="#4a453e">math101-2026f-notes-v1</text>
+  <text x="372" y="352" font-size="12" fill="#79726a">资产名</text>
+  <rect x="424" y="337" width="234" height="30" rx="6" fill="#fff" stroke="#cfc6b5"/>
+  <text x="436" y="357" font-size="12" fill="#4a453e">math101-2026f-notes-final.pdf</text>
+
+  <rect x="56" y="386" width="694" height="8" rx="4" fill="#efe9dd"/>
+  <rect x="56" y="386" width="470" height="8" rx="4" fill="#c2410c"/>
+  <rect x="56" y="410" width="170" height="40" rx="7" fill="#211f1b"/>
+  <text x="141" y="435" text-anchor="middle" font-size="14" fill="#f5ead6">上传到 Release</text>
+  <text x="248" y="436" font-size="12" fill="#79726a">正在上传 68% · sha256 已计算</text>
+
+  <rect x="56" y="472" width="694" height="92" rx="8" fill="#f7f4ee" stroke="#e2dccf"/>
+  <text x="72" y="496" font-size="12" fill="#79726a">历史记录</text>
+  <text x="72" y="520" font-size="12" fill="#4a453e">https://github.com/you/xmu-materials/releases/download/math101-2026f-notes-v1/math101-2026f-notes-final.pdf</text>
+  <rect x="660" y="506" width="74" height="28" rx="6" fill="#fff" stroke="#cfc6b5"/>
+  <text x="697" y="525" text-anchor="middle" font-size="12" fill="#4a453e">复制链接</text>
+  <text x="72" y="550" font-size="11" fill="#9a948a">上传完成后把链接粘贴到 chuandeng.xyz 的上传页即可</text>
+</svg>
