@@ -30,6 +30,7 @@ export default function Help() {
         <div className="help-step"><b>①</b><span>先把文件放到你能拿到链接的地方（推荐 GitHub Release，下面有工具）。</span></div>
         <div className="help-step"><b>②</b><span>登录后点「上传」，一个链接一个框，可按「+ 增加一个链接」继续加。</span></div>
         <div className="help-step"><b>③</b><span>选类型（笔记 / 试卷 / 课件），课程、学院、简介、预览图可填可不填，提交等审核。</span></div>
+        <p className="tiny muted">审核员可能修正标题、类型、课程等信息；修改会通过站内「信息」通知你。</p>
         <img className="help-img" src="/help/site-upload.png" alt="上传页示意图" loading="lazy" />
       </Card>
 

@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { Card, ErrorBox, Field, Loading, formatBytes, formatDate } from '../ui';
 import { OwnerVerdict } from './AdminParts';
+import { MetadataEditor } from '../MetadataEditor';
 import { useAuth } from '../auth';
 import {
   MATERIAL_TYPES,
@@ -71,6 +72,7 @@ export default function ReviewDetail() {
   const [notes, setNotes] = useState('');
   const [suggested, setSuggested] = useState('');
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [done, setDone] = useState<{ status: string; needs_arbitration: number } | null>(null);
   useDocumentTitle(data?.item.title ?? '审核');
@@ -153,7 +155,12 @@ export default function ReviewDetail() {
       <div className="detail-grid">
         <div>
           <Card>
-            <h2 style={{ fontSize: 17, marginBottom: 12 }}>条目详情</h2>
+            <div className="row-between" style={{ marginBottom: 12 }}>
+              <h2 style={{ fontSize: 17, margin: 0 }}>条目详情</h2>
+              <button className="btn btn-ghost btn-sm" onClick={() => setEditing(true)}>
+                修改条目信息
+              </button>
+            </div>
             <dl className="kv">
               <dt>类型</dt>
               <dd>
@@ -390,6 +397,19 @@ export default function ReviewDetail() {
           )}
         </div>
       </div>
+
+      {editing ? (
+        <MetadataEditor
+          item={item}
+          endpoint={`/api/review/${item.id}/meta`}
+          pending
+          onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            reload();
+          }}
+        />
+      ) : null}
     </>
   );
 }

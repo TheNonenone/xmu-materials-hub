@@ -18,9 +18,11 @@ export async function listMessages(c: ApiContext): Promise<Response> {
   const rows = await c.env.DB.prepare(
     `SELECT m.id, m.title, m.body, m.created_at,
        EXISTS (SELECT 1 FROM message_reads r WHERE r.message_id = m.id AND r.user_id = ?) AS read
-     FROM messages m ORDER BY m.created_at DESC LIMIT 50`,
+     FROM messages m
+     WHERE m.recipient_id IS NULL OR m.recipient_id = ?
+     ORDER BY m.created_at DESC LIMIT 50`,
   )
-    .bind(user.id)
+    .bind(user.id, user.id)
     .all<MessageRow>();
   const unread = await countUnread(c.env.DB, user.id);
   const items: MessageItem[] = (rows.results ?? []).map((r) => ({
@@ -37,9 +39,10 @@ export async function countUnread(db: D1Database, userId: string): Promise<numbe
   const r = await db
     .prepare(
       `SELECT COUNT(*) AS n FROM messages m
-       WHERE NOT EXISTS (SELECT 1 FROM message_reads r WHERE r.message_id = m.id AND r.user_id = ?)`,
+       WHERE (m.recipient_id IS NULL OR m.recipient_id = ?)
+         AND NOT EXISTS (SELECT 1 FROM message_reads r WHERE r.message_id = m.id AND r.user_id = ?)`,
     )
-    .bind(userId)
+    .bind(userId, userId)
     .first<{ n: number }>();
   return r?.n ?? 0;
 }
@@ -52,7 +55,11 @@ export async function unreadCount(c: ApiContext): Promise<Response> {
 export async function markRead(c: ApiContext): Promise<Response> {
   const user = await requireUser(c.env, c.request);
   const id = c.params.id ?? '';
-  const exists = await c.env.DB.prepare('SELECT 1 AS x FROM messages WHERE id = ?').bind(id).first();
+  const exists = await c.env.DB.prepare(
+    'SELECT 1 AS x FROM messages WHERE id = ? AND (recipient_id IS NULL OR recipient_id = ?)',
+  )
+    .bind(id, user.id)
+    .first();
   if (!exists) fail(404, 'NOT_FOUND');
   await c.env.DB.prepare(
     'INSERT OR IGNORE INTO message_reads (message_id, user_id, read_at) VALUES (?, ?, ?)',
@@ -89,7 +96,23 @@ export async function ownerMessages(c: ApiContext): Promise<Response> {
   const rows = await c.env.DB.prepare(
     `SELECT m.id, m.title, m.body, m.created_at,
        (SELECT COUNT(*) FROM message_reads r WHERE r.message_id = m.id) AS read_count
-     FROM messages m ORDER BY m.created_at DESC LIMIT 50`,
+     FROM messages m WHERE m.recipient_id IS NULL
+     ORDER BY m.created_at DESC LIMIT 50`,
   ).all<{ id: string; title: string; body: string; created_at: number; read_count: number }>();
   return json({ items: rows.results ?? [] });
+}
+
+/** 给单个用户发一条站内通知（不经过广播） */
+export async function notifyUser(
+  db: D1Database,
+  args: { userId: string; title: string; body: string; createdBy: string | null; now: number },
+): Promise<string> {
+  const id = crypto.randomUUID();
+  await db
+    .prepare(
+      'INSERT INTO messages (id, title, body, created_by, created_at, recipient_id) VALUES (?, ?, ?, ?, ?, ?)',
+    )
+    .bind(id, args.title, args.body, args.createdBy, args.now, args.userId)
+    .run();
+  return id;
 }

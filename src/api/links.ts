@@ -6,7 +6,7 @@ import { nowSec } from '../lib/time';
 import { consume } from '../lib/rate-limit';
 import { requireUser } from '../auth/guard';
 import { sha256Hex } from '../lib/crypto';
-import { slugify } from '../../shared/naming';
+import { deriveCourseCode, slugify } from '../../shared/naming';
 import { MATERIAL_TYPE_VALUES, type MaterialType } from '../../shared/types';
 import { parseCommitments } from './metadata';
 import { scanText } from '../db/blocklist';
@@ -78,18 +78,6 @@ function guessExt(url: string, title: string): string {
     /* ignore */
   }
   return 'pdf';
-}
-
-/** 课程代码不再由用户填写：有同名课程就复用，否则从课程名生成稳定代码 */
-function deriveCourseCode(name: string): string {
-  const slug = slugify(name, 28);
-  if (slug.length >= 2) return slug;
-  let h = 2166136261;
-  for (let i = 0; i < name.length; i += 1) {
-    h ^= name.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return `c${(h >>> 0).toString(36)}`;
 }
 
 function currentTerm(now: number): string {

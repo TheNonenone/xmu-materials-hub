@@ -17,6 +17,7 @@ import {
 import { MATERIAL_TYPES, STATUSES, STATUS_LABELS, type QuotaInfo, type SubmissionStatus } from '../../../shared/types';
 import { termLabel } from '../../../shared/naming';
 import { ACTION_LABELS, Modal, OwnerVerdict } from './AdminParts';
+import { MetadataEditor, type EditableMeta } from '../MetadataEditor';
 
 const PAGE_SIZE = 25;
 
@@ -46,6 +47,7 @@ export function SubmissionsPage() {
   const page = Math.max(1, Number(params.get('page') ?? '1') || 1);
   const [qInput, setQInput] = useState(q);
   const [target, setTarget] = useState<AdminSubmission | null>(null);
+  const [editTarget, setEditTarget] = useState<EditableMeta | null>(null);
   const [nextStatus, setNextStatus] = useState<string>('suspended');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -74,6 +76,19 @@ export function SubmissionsPage() {
       setTarget(null);
       setReason('');
       reload();
+    } catch (err) {
+      setActionError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openMetaEditor(item: AdminSubmission) {
+    setBusy(true);
+    setActionError(null);
+    try {
+      const res = await api.get<{ item: EditableMeta }>(`/api/admin/submissions/${item.id}`);
+      setEditTarget(res.item);
     } catch (err) {
       setActionError(err);
     } finally {
@@ -160,6 +175,13 @@ export function SubmissionsPage() {
                     <td className="right nowrap">
                       <button
                         className="btn btn-ghost btn-sm"
+                        onClick={() => openMetaEditor(item)}
+                        disabled={busy}
+                      >
+                        编辑信息
+                      </button>{' '}
+                      <button
+                        className="btn btn-ghost btn-sm"
                         onClick={() => {
                           setTarget(item);
                           setNextStatus(item.status === 'published' ? 'suspended' : 'published');
@@ -214,6 +236,19 @@ export function SubmissionsPage() {
             </button>
           </div>
         </Modal>
+      ) : null}
+
+      {editTarget ? (
+        <MetadataEditor
+          item={editTarget}
+          endpoint={`/api/admin/submissions/${editTarget.id}/meta`}
+          pending={editTarget.status === 'pending'}
+          onClose={() => setEditTarget(null)}
+          onSaved={() => {
+            setEditTarget(null);
+            reload();
+          }}
+        />
       ) : null}
     </>
   );

@@ -104,6 +104,20 @@ export function courseLabel(code: string, name: string | null | undefined): stri
   return name || (code === 'general' ? '未分类' : code);
 }
 
+/** 由课程名生成稳定课程代码：能用 slug 就用，否则用短哈希；空名归到 general */
+export function deriveCourseCode(name: string): string {
+  const text = name.trim();
+  if (!text) return 'general';
+  const slug = slugify(text, 28);
+  if (slug.length >= 2) return slug;
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `c${(h >>> 0).toString(36)}`;
+}
+
 export interface NamingInput {
   courseCode: string;
   term: string;

@@ -290,6 +290,61 @@ export async function updateSubmissionMeta(
     .run();
 }
 
+export async function updateSubmissionEditableMeta(
+  db: D1Database,
+  id: string,
+  fields: {
+    title: string;
+    description: string | null;
+    course_code: string;
+    course_name: string | null;
+    material_type: MaterialType;
+    tags: string | null;
+    college: string | null;
+    department: string | null;
+    preview_url: string | null;
+    updated_at: number;
+  },
+): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE submissions SET
+        title = ?, description = ?, course_code = ?, course_name = ?, material_type = ?,
+        tags = ?, college = ?, department = ?, preview_url = ?, updated_at = ?
+      WHERE id = ?`,
+    )
+    .bind(
+      fields.title,
+      fields.description,
+      fields.course_code,
+      fields.course_name,
+      fields.material_type,
+      fields.tags,
+      fields.college,
+      fields.department,
+      fields.preview_url,
+      fields.updated_at,
+      id,
+    )
+    .run();
+}
+
+export async function resetSubmissionReview(
+  db: D1Database,
+  id: string,
+  reviewDeadline: number | null,
+): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE submissions SET
+        needs_arbitration = 0, arbitrated_at = NULL, arbitrated_by = NULL,
+        review_deadline = ?, updated_at = updated_at
+      WHERE id = ?`,
+    )
+    .bind(reviewDeadline, id)
+    .run();
+}
+
 export async function setSubmissionStatus(
   db: D1Database,
   id: string,

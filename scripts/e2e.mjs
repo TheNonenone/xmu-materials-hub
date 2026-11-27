@@ -639,6 +639,70 @@ async function main() {
   eq(coursePage.status, 200, '课程页可公开访问');
   ok((coursePage.data?.items ?? []).some((x) => x.id === linkId), '课程页聚合到这份资料');
   ok((coursePage.data?.stats?.count ?? 0) >= 1, '课程页有统计');
+  const linkBId = bulk.data?.created?.[1]?.id;
+  ok(Boolean(linkBId), '拿到第二条链接 ID');
+
+  // 审核员修改条目信息，上传者收到定向站内信息
+  const reviewerEdit = await call(`/api/review/${linkBId}/meta`, {
+    method: 'PATCH',
+    session: r1,
+    body: {
+      title: `审核修改标题 ${RUN}`,
+      material_type: 'exam_notes',
+      course_name: '编辑测试课',
+      college: '信息学院',
+      department: '计算机系',
+      tags: ['修改', '测试'],
+      description: '审核员修改后的简介',
+    },
+  });
+  eq(reviewerEdit.status, 200, '审核员可以修改条目信息');
+  ok((reviewerEdit.data?.changed ?? []).includes('title'), '返回改动字段');
+  const editedReview = await call(`/api/review/${linkBId}`, { session: r1 });
+  eq(editedReview.data?.item?.title, `审核修改标题 ${RUN}`, '审核详情看到新标题');
+  eq(editedReview.data?.item?.material_type, 'exam_notes', '类型已修改');
+  eq(editedReview.data?.item?.course_name, '编辑测试课', '课程已修改');
+  const qaInboxAfterReviewer = await call('/api/messages', { session: qa });
+  ok(
+    (qaInboxAfterReviewer.data?.items ?? []).some((x) => x.title.includes('审核员调整')),
+    '上传者收到审核员修改通知',
+  );
+  const studentInboxAfterReviewer = await call('/api/messages', { session: student });
+  ok(
+    !(studentInboxAfterReviewer.data?.items ?? []).some((x) => x.title.includes('审核员调整')),
+    '定向通知不会发给其他用户',
+  );
+
+  const publishEdited = await call(`/api/owner/verdict/${linkBId}`, {
+    method: 'POST',
+    session: admin,
+    body: { decision: 'publish', notes: '修改后发布' },
+  });
+  eq(publishEdited.data?.status, 'published', '审核员修改后的条目可发布');
+
+  const adminEdit = await call(`/api/admin/submissions/${linkBId}/meta`, {
+    method: 'PATCH',
+    session: admin,
+    body: {
+      title: `管理员修改标题 ${RUN}`,
+      material_type: 'teacher_slides',
+      course_name: '管理员课程',
+      college: '经济学院',
+      department: '统计系',
+      tags: ['后台'],
+      description: '管理员修改后的简介',
+    },
+  });
+  eq(adminEdit.status, 200, '管理员可以修改已发布条目');
+  const adminEditedDetail = await call(`/api/materials/${linkBId}`, { session: admin });
+  eq(adminEditedDetail.data?.item?.title, `管理员修改标题 ${RUN}`, '后台修改标题生效');
+  eq(adminEditedDetail.data?.item?.material_type, 'teacher_slides', '后台修改类型生效');
+  eq(adminEditedDetail.data?.item?.course_name, '管理员课程', '后台修改课程生效');
+  const qaInboxAfterAdmin = await call('/api/messages', { session: qa });
+  ok(
+    (qaInboxAfterAdmin.data?.items ?? []).some((x) => x.title.includes('管理员调整')),
+    '上传者收到管理员修改通知',
+  );
 
   // v3：所有者自己上传的条目也要出现在审核页，并能用一票权处理
   const ownLink = `https://example.com/${RUN}/owner-own.pdf`;
@@ -688,9 +752,18 @@ async function main() {
 
   // v6：下载额度（基础 16/150；上传通过审核有奖励；管理员可覆盖）
   const qaQuota = await call('/api/me/quota', { session: qa });
-  eq(qaQuota.data?.quota?.daily_limit, 18, '有 1 份已发布资料时每日额度 18');
-  eq(qaQuota.data?.quota?.monthly_limit, 155, '有 1 份已发布资料时每月额度 155');
-  eq(qaQuota.data?.quota?.daily_bonus, 2, '每日上传奖励 +2');
+  const qaPublished = qaQuota.data?.quota?.published_count ?? 0;
+  eq(
+    qaQuota.data?.quota?.daily_limit,
+    16 + Math.min(qaPublished * 2, 20),
+    '每日额度 = 基础 + 已发布奖励',
+  );
+  eq(
+    qaQuota.data?.quota?.monthly_limit,
+    150 + Math.min(qaPublished * 5, 50),
+    '每月额度 = 基础 + 已发布奖励',
+  );
+  ok(qaQuota.data?.quota?.daily_bonus > 0, '已发布资料带来每日上传奖励');
 
   const quotaUser = await login(`quota+${RUN}@stu.xmu.edu.cn`);
   const quotaMe = await call('/api/me', { session: quotaUser });

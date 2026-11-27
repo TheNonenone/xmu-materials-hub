@@ -22,6 +22,7 @@ import * as messages from './api/messages';
 import * as broken from './api/broken';
 import * as userStats from './api/user-stats';
 import * as quota from './api/quota';
+import * as submissionEdit from './api/submission-edit';
 
 const routes: Route[] = [
   // 健康检查 / 配置 / 统计
@@ -70,6 +71,7 @@ const routes: Route[] = [
   { method: 'GET', path: '/api/review/queue', handler: review.queue },
   { method: 'GET', path: '/api/review/:id', handler: review.detail },
   { method: 'POST', path: '/api/review/:id/decision', handler: review.decide },
+  { method: 'PATCH', path: '/api/review/:id/meta', handler: submissionEdit.reviewerEditMeta },
 
   // 管理
   { method: 'GET', path: '/api/admin/overview', handler: admin.overview },
@@ -78,6 +80,7 @@ const routes: Route[] = [
   { method: 'POST', path: '/api/admin/arbitrate/:id', handler: admin.arbitrate },
   { method: 'GET', path: '/api/admin/submissions', handler: admin.submissions },
   { method: 'GET', path: '/api/admin/submissions/:id', handler: admin.submissionDetail },
+  { method: 'PATCH', path: '/api/admin/submissions/:id/meta', handler: submissionEdit.adminEditMeta },
   { method: 'POST', path: '/api/admin/submissions/:id/status', handler: admin.forceStatus },
   { method: 'GET', path: '/api/admin/whitelist', handler: admin.whitelist },
   { method: 'POST', path: '/api/admin/whitelist', handler: admin.addWhitelist },

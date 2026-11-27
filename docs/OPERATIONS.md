@@ -40,7 +40,7 @@ pnpm dev              # = build + wrangler dev，http://127.0.0.1:8787
 ```bash
 pnpm typecheck   # worker + web 两套 TS
 pnpm test        # 56 个单元/组件测试（命名、校验、判卷、哈希、页面渲染）
-pnpm e2e         # 196 项端到端检查（需先 pnpm dev 起着）
+pnpm e2e         # 210 项端到端检查（需先 pnpm dev 起着）
 ```
 
 `pnpm e2e` 每次用全新的 `+<runid>` 邮箱登录，不依赖种子账号，也不会撞验证码限流。
@@ -317,3 +317,11 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
 - 快捷接口：`GET /api/me/quota`；下载 JSON 模式 `GET /api/materials/:id/download?format=json`；后台设置 `POST /api/admin/users/:id/quota`。
 - 迁移：`0006_download_quota.sql`（`users.quota_daily_limit/quota_monthly_limit`、`download_events`）。
 - 前端详情页显示今日/本月剩余；后台用户列表显示每个用户的使用量与自动/手动额度。
+
+### 3.13 审核 / 后台修改条目信息
+
+- 审核详情页新增「修改条目信息」：标题、类型、课程、学院、系别、标签、简介、预览图。
+- 后台「条目管理」每行新增「编辑信息」，管理员可修改任意状态条目的同样字段。
+- 待审条目被修改时会清空已有审核票、退出仲裁并回到待审队列（管理员/审核员一致）。
+- 修改会写 `edit_metadata` 审计；如果修改人不是上传者，会给上传者发一条定向站内信息（`messages.recipient_id`）。
+- 迁移 `0007_message_recipient.sql`：`messages.recipient_id`（NULL=全站广播）。
