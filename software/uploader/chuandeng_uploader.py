@@ -1005,13 +1005,13 @@ class ChuandengUploaderApp:
                                         style="Upload.TButton",
                                         command=self._start_upload,
                                         state="disabled")
-        self.upload_button.grid(row=1, column=0, sticky="w",
+        self.upload_button.grid(row=1, column=2, sticky="e",
                                 pady=(self._px(2), self._px(2)))
         self.progress_text_label = ttk.Label(
             frame, textvariable=self.progress_text_var, style="Hint.TLabel",
             anchor="w")
-        self.progress_text_label.grid(row=1, column=1, sticky="w",
-                                      padx=(self._px(12), self._px(8)),
+        self.progress_text_label.grid(row=1, column=0, columnspan=2, sticky="w",
+                                      padx=(0, self._px(8)),
                                       pady=(self._px(2), self._px(2)))
 
         self.advanced_button = ttk.Button(
@@ -1050,7 +1050,7 @@ class ChuandengUploaderApp:
         toolbar = ttk.Frame(frame)
         toolbar.grid(row=0, column=0, sticky="ew", pady=(0, self._px(4)))
         toolbar.columnconfigure(0, weight=1)
-        ttk.Label(toolbar, text="双击复制链接；可标记是否已上传或删除记录",
+        ttk.Label(toolbar, text="双击复制链接；可标记是否已提交到传灯或删除记录",
                   style="Hint.TLabel").grid(row=0, column=0, sticky="w")
 
         self.copy_history_button = ttk.Button(
@@ -1062,8 +1062,8 @@ class ChuandengUploaderApp:
             command=self._open_selected_history, state="disabled")
         self.open_history_button.grid(row=0, column=2, padx=(0, self._px(4)))
         self.toggle_history_button = ttk.Button(
-            toolbar, text="标记未上传", width=12,
-            command=self._toggle_selected_history_uploaded, state="disabled")
+            toolbar, text="标记已提交", width=12,
+            command=self._toggle_selected_history_submitted, state="disabled")
         self.toggle_history_button.grid(row=0, column=3, padx=(0, self._px(4)))
         self.delete_history_button = ttk.Button(
             toolbar, text="删除记录", width=9,
@@ -1079,21 +1079,21 @@ class ChuandengUploaderApp:
         tree_frame.columnconfigure(0, weight=1)
         tree_frame.rowconfigure(0, weight=1)
 
-        columns = ("uploaded", "time", "file", "url")
+        columns = ("submitted", "time", "file", "url")
         self.history_tree = ttk.Treeview(
             tree_frame, columns=columns, show="headings", height=4,
             selectmode="browse")
         headings = {
-            "uploaded": ("状态", self._px(78)),
+            "submitted": ("传灯提交", self._px(88)),
             "time": ("上传时间", self._px(125)),
-            "file": ("文件", self._px(210)),
-            "url": ("下载链接", self._px(380)),
+            "file": ("文件", self._px(205)),
+            "url": ("下载链接", self._px(370)),
         }
         for key, (text, width) in headings.items():
             self.history_tree.heading(key, text=text)
             self.history_tree.column(key, width=width, minwidth=self._px(60),
                                      stretch=True, anchor="w")
-        self.history_tree.column("uploaded", stretch=False)
+        self.history_tree.column("submitted", stretch=False)
         self.history_tree.column("time", stretch=False)
 
         y_scroll = ttk.Scrollbar(tree_frame, orient="vertical",
@@ -1943,7 +1943,7 @@ class ChuandengUploaderApp:
                 "size": result.get("size") or file_size,
                 "repo": result.get("repo_full") or repo_full,
                 "release_url": str((result.get("release") or {}).get("html_url") or ""),
-                "uploaded": True,
+                "submitted_to_site": False,
             }
             self._add_history_record(record)
             self._set_var(self.repo_var, result.get("repo") or repo)
@@ -1988,9 +1988,9 @@ class ChuandengUploaderApp:
     # ---- 历史记录 ----------------------------------------------------------
 
     def _record_values(self, record: dict):
-        uploaded = bool(record.get("uploaded", True))
+        submitted = bool(record.get("submitted_to_site", False))
         return (
-            "已上传" if uploaded else "未上传",
+            "已提交" if submitted else "未提交",
             format_history_time(record.get("time")),
             one_line(record.get("file_name"), 120),
             one_line(record.get("url"), 500),
@@ -2075,7 +2075,7 @@ class ChuandengUploaderApp:
             )
             return False
 
-    def _toggle_selected_history_uploaded(self) -> None:
+    def _toggle_selected_history_submitted(self) -> None:
         index = self._selected_history_index()
         if index is None:
             messagebox.showinfo("请先选择记录",
@@ -2083,10 +2083,10 @@ class ChuandengUploaderApp:
                                 parent=self.root)
             return
         record = self.history[index]
-        was_uploaded = bool(record.get("uploaded", True))
-        record["uploaded"] = not was_uploaded
+        was_submitted = bool(record.get("submitted_to_site", False))
+        record["submitted_to_site"] = not was_submitted
         if not self._save_history_or_warn():
-            record["uploaded"] = was_uploaded
+            record["submitted_to_site"] = was_submitted
             return
         self._refresh_history_tree()
         try:
@@ -2096,7 +2096,8 @@ class ChuandengUploaderApp:
             pass
         self._update_history_buttons()
         self._set_status(
-            "已标记为「已上传」。" if record["uploaded"] else "已标记为「未上传」。")
+            "已标记为「已提交到传灯」。"
+            if record["submitted_to_site"] else "已标记为「未提交到传灯」。")
 
     def _delete_selected_history(self) -> None:
         index = self._selected_history_index()
@@ -2133,11 +2134,11 @@ class ChuandengUploaderApp:
         self.toggle_history_button.configure(state=state)
         self.delete_history_button.configure(state=state)
         if record is not None:
-            uploaded = bool(record.get("uploaded", True))
+            submitted = bool(record.get("submitted_to_site", False))
             self.toggle_history_button.configure(
-                text="标记未上传" if uploaded else "标记已上传")
+                text="标记未提交" if submitted else "标记已提交")
         else:
-            self.toggle_history_button.configure(text="标记未上传")
+            self.toggle_history_button.configure(text="标记已提交")
 
     def _copy_selected_history(self) -> None:
         record = self._selected_history_record()
