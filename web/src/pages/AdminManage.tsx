@@ -936,6 +936,101 @@ export function UsersPage() {
   );
 }
 
+/* ------------------------------- 意见建议 ------------------------------- */
+
+interface AdminSuggestion {
+  id: string;
+  user_id: string;
+  content: string;
+  contact: string | null;
+  status: 'new' | 'read';
+  created_at: number;
+  handled_at: number | null;
+  edu_email: string;
+  github_login: string | null;
+}
+
+export function SuggestionsPage() {
+  useDocumentTitle('意见建议');
+  const [filter, setFilter] = useState<'all' | 'new' | 'read'>('all');
+  const { data, error, loading, reload } = useAsync<{ items: AdminSuggestion[] }>(
+    () =>
+      api.get<{ items: AdminSuggestion[] }>(
+        `/api/admin/suggestions${filter === 'all' ? '' : `?status=${filter}`}`,
+      ),
+    [filter],
+  );
+  const [busy, setBusy] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<unknown>(null);
+
+  async function toggle(item: AdminSuggestion) {
+    setBusy(item.id);
+    setActionError(null);
+    try {
+      await api.post(`/api/admin/suggestions/${item.id}/status`, {
+        status: item.status === 'new' ? 'read' : 'new',
+      });
+      reload();
+    } catch (err) {
+      setActionError(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>意见建议</h1>
+          <p className="sub">用户从右下角「提建议」提交的反馈，最新在前。</p>
+        </div>
+      </div>
+      <div className="filter-bar">
+        <select className="input" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)}>
+          <option value="all">全部</option>
+          <option value="new">未读</option>
+          <option value="read">已读</option>
+        </select>
+      </div>
+      {actionError ? <div style={{ marginBottom: 12 }}><ErrorBox error={actionError} /></div> : null}
+      {loading ? (
+        <Loading />
+      ) : error ? (
+        <ErrorBox error={error} onRetry={reload} />
+      ) : !data || data.items.length === 0 ? (
+        <Empty title="还没有建议" hint="用户提的建议会出现在这里。" />
+      ) : (
+        <div className="stack">
+          {data.items.map((item) => (
+            <Card key={item.id}>
+              <div className="row-between">
+                <div className="tiny muted">
+                  {item.edu_email}
+                  {item.github_login ? ` · @${item.github_login}` : ''} · {formatDate(item.created_at, true)}
+                </div>
+                <div className="row">
+                  <span className={`badge ${item.status === 'new' ? 'badge-lamp' : 'badge-green'}`}>
+                    {item.status === 'new' ? '未读' : '已读'}
+                  </span>
+                  <button className="btn btn-ghost btn-sm" onClick={() => toggle(item)} disabled={busy === item.id}>
+                    {item.status === 'new' ? '标为已读' : '标为未读'}
+                  </button>
+                </div>
+              </div>
+              <p style={{ whiteSpace: 'pre-wrap', margin: '10px 0' }}>{item.content}</p>
+              <p className="tiny muted">
+                联系方式：{item.contact || '未留'}
+                {item.handled_at ? ` · 处理于 ${formatDate(item.handled_at, true)}` : ''}
+              </p>
+            </Card>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 /* ------------------------------- 审计日志 ------------------------------- */
 
 interface AuditRow {

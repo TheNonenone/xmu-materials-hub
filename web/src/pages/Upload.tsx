@@ -248,7 +248,7 @@ export default function Upload() {
                 ))}
               </select>
             </Field>
-            <Field label="课程" hint="可不填，用于课程页聚合">
+            <Field label="课程" hint="建议填写">
               <input
                 className="input"
                 value={form.course_name}
@@ -256,7 +256,7 @@ export default function Upload() {
                 placeholder="高等数学 A"
               />
             </Field>
-            <Field label="学院" hint="可不填，用于院榜">
+            <Field label="学院" hint="建议填写">
               <input
                 className="input"
                 list="colleges"
@@ -270,7 +270,7 @@ export default function Upload() {
                 ))}
               </datalist>
             </Field>
-            <Field label="系别" hint="可不填">
+            <Field label="系别" hint="建议填写">
               <input
                 className="input"
                 value={form.department}
@@ -278,7 +278,7 @@ export default function Upload() {
                 placeholder="计算机系"
               />
             </Field>
-            <Field label="标签" hint="可不填，空格分隔">
+            <Field label="标签" hint="建议填写，需空格分隔">
               <input
                 className="input"
                 value={form.tags}
@@ -287,7 +287,7 @@ export default function Upload() {
               />
             </Field>
             <div className="span-2">
-              <Field label="简介" hint="可不填">
+              <Field label="简介" hint="建议填写">
                 <textarea
                   className="input"
                   value={form.description}

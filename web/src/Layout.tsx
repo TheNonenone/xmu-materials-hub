@@ -4,6 +4,7 @@ import { api } from './api';
 import { useAuth } from './auth';
 import { useAsync } from './lib/hooks';
 import { ThemeToggle } from './theme';
+import SuggestionBox from './SuggestionBox';
 
 function FlameMark() {
   return (
@@ -136,6 +137,7 @@ export default function Layout() {
           </div>
         </div>
       </footer>
+      <SuggestionBox />
     </>
   );
 }

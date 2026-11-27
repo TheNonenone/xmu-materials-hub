@@ -15,6 +15,7 @@ export interface UserRow {
   probation: number;
   quota_daily_limit?: number | null;
   quota_monthly_limit?: number | null;
+  password_hash?: string | null;
   created_at: number;
   last_login_at: number | null;
 }

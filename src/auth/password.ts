@@ -1,0 +1,59 @@
+import { constantTimeEqual, toHex } from '../lib/crypto';
+
+const ITERATIONS = 210000;
+const PREFIX = 'pbkdf2';
+
+function b64(bytes: Uint8Array): string {
+  let out = '';
+  for (const b of bytes) out += String.fromCharCode(b);
+  return btoa(out);
+}
+
+function fromB64(value: string): Uint8Array {
+  const raw = atob(value);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+async function derive(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt, iterations },
+    key,
+    256,
+  );
+  return new Uint8Array(bits);
+}
+
+/** 校验预生成的密码哈希；测试账号使用快速 salted SHA-256（24 位随机密码） */
+export async function verifyPassword(password: string, stored: string | null): Promise<boolean> {
+  if (!stored) return false;
+  const parts = stored.split('$');
+  if (parts.length === 3 && parts[0] === 'sha256') {
+    const salt = parts[1]!;
+    const expected = parts[2]!;
+    const digest = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(`${salt}:${password}`),
+    );
+    return constantTimeEqual(toHex(new Uint8Array(digest)), expected);
+  }
+  if (parts.length !== 4 || parts[0] !== PREFIX) return false;
+  const iterations = Number(parts[1]);
+  if (!Number.isInteger(iterations) || iterations < 100000 || iterations > 1000000) return false;
+  try {
+    const salt = fromB64(parts[2]!);
+    const expected = parts[3]!;
+    const actual = b64(await derive(password, salt, iterations));
+    return constantTimeEqual(actual, expected);
+  } catch {
+    return false;
+  }
+}

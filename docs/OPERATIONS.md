@@ -40,7 +40,7 @@ pnpm dev              # = build + wrangler dev，http://127.0.0.1:8787
 ```bash
 pnpm typecheck   # worker + web 两套 TS
 pnpm test        # 56 个单元/组件测试（命名、校验、判卷、哈希、页面渲染）
-pnpm e2e         # 210 项端到端检查（需先 pnpm dev 起着）
+pnpm e2e         # 214 项端到端检查（需先 pnpm dev 起着）
 ```
 
 `pnpm e2e` 每次用全新的 `+<runid>` 邮箱登录，不依赖种子账号，也不会撞验证码限流。
@@ -227,7 +227,7 @@ pnpm exec wrangler d1 export chuandeng --remote --output backup-$(date +%F).sql
 ```
 src/
   index.ts          路由入口、页面鉴权（/admin、/review、/admin/quiz）、安全响应头、Cron 占位
-  api/              auth / materials / submissions / links / profile / engagement / rankings / messages / broken / user-stats / quota / submission-edit / review / admin / rights / quiz / public / owner / dev(仅本地)
+  api/              auth / materials / submissions / links / profile / engagement / rankings / messages / broken / user-stats / quota / submission-edit / suggestions / review / admin / rights / quiz / public / owner / dev(仅本地)
   auth/             邮箱验证码、会话(KV)、Turnstile、权限守卫
   db/               D1 查询与事务（batch）
   github/           只读客户端 + KV 缓存 + 单飞 + 8 项校验
@@ -235,7 +235,7 @@ src/
   quiz.ts           判卷纯函数（全部答对才通过）
 shared/             前后端共享：类型、分类定义、命名规范
 web/                React + Vite 前端（产物由 Workers Static Assets 托管）
-migrations/         D1 SQL（0001 初始化、0002 临时身份/owner/题库、0003 资料/链接/榜单、0004 类型/信息/失效、0006 下载额度、0007 定向消息）
+migrations/         D1 SQL（0001 初始化、0002 临时身份/owner/题库、0003 资料/链接/榜单、0004 类型/信息/失效、0006 下载额度、0007 定向消息、0008 测试账号/建议、0009 测试账号哈希）
 scripts/            seed / grant-role / e2e / dev（本地启动器）
 tests/              单元测试 + 页面冒烟测试
 ```
@@ -325,3 +325,11 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
 - 待审条目被修改时会清空已有审核票、退出仲裁并回到待审队列（管理员/审核员一致）。
 - 修改会写 `edit_metadata` 审计；如果修改人不是上传者，会给上传者发一条定向站内信息（`messages.recipient_id`）。
 - 迁移 `0007_message_recipient.sql`：`messages.recipient_id`（NULL=全站广播）。
+
+### 3.14 意见建议与测试账号
+
+- 右下角「提建议」对所有页面可见；登录用户可提交建议（每用户 3 条/小时），未登录展示站长 QQ 2697911980。
+- 后台「意见建议」可查看、按未读/已读筛选、标记已读；写审计。
+- 四个内部测试账号由迁移预置，只存 salted SHA-256 哈希；使用 `POST /api/auth/password` 直接登录，不经过邮箱验证码。
+- 密码登录入口不放在普通登录页，使用 `/login?mode=password`；密码和角色在交付说明中单独给出，不写进仓库。
+- 后台「教师授权」板块已移除；教师授权接口与白名单数据保留，继续用于 `teacher_slides` 的 INV-11 校验。

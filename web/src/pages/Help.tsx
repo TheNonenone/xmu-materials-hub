@@ -53,6 +53,11 @@ export default function Help() {
           详细图文说明：见项目里的 <span className="mono">docs/help/</span>（网站使用 / GitHub 注册 / 上传助手）。
         </p>
       </Card>
+
+      <Card className="mt-2">
+        <h2 className="help-h2" style={{ marginTop: 0 }}>5. 提建议 / 联系站长</h2>
+        <p>页面右下角有「提建议」按钮，登录后可以直接提交；也可以加站长 QQ <b>2697911980</b>。</p>
+      </Card>
     </div>
   );
 }

@@ -23,6 +23,7 @@ import * as broken from './api/broken';
 import * as userStats from './api/user-stats';
 import * as quota from './api/quota';
 import * as submissionEdit from './api/submission-edit';
+import * as suggestions from './api/suggestions';
 
 const routes: Route[] = [
   // 健康检查 / 配置 / 统计
@@ -35,6 +36,8 @@ const routes: Route[] = [
   // 认证
   { method: 'POST', path: '/api/auth/request-code', handler: auth.requestCode },
   { method: 'POST', path: '/api/auth/verify', handler: auth.verifyCode },
+  { method: 'POST', path: '/api/auth/password', handler: auth.passwordLogin },
+  { method: 'POST', path: '/api/suggestions', handler: suggestions.createSuggestion },
   { method: 'POST', path: '/api/auth/logout', handler: auth.logout },
   { method: 'GET', path: '/api/me', handler: auth.me },
   { method: 'PATCH', path: '/api/me', handler: auth.updateProfile },
@@ -91,6 +94,8 @@ const routes: Route[] = [
   { method: 'POST', path: '/api/admin/users/:id/role', handler: admin.changeRole },
   { method: 'POST', path: '/api/admin/users/:id/status', handler: admin.changeUserStatus },
   { method: 'POST', path: '/api/admin/users/:id/quota', handler: admin.changeQuota },
+  { method: 'GET', path: '/api/admin/suggestions', handler: suggestions.adminSuggestions },
+  { method: 'POST', path: '/api/admin/suggestions/:id/status', handler: suggestions.markSuggestion },
   { method: 'GET', path: '/api/admin/audit', handler: admin.auditLog },
 
   // 权利人通道（免登录）

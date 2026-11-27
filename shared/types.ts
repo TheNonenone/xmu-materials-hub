@@ -121,6 +121,7 @@ export const ERROR_CODES = {
   CODE_INVALID: '验证码不正确或已过期。',
   TURNSTILE_FAILED: '人机校验未通过，请刷新页面重试。',
   ACCOUNT_SUSPENDED: '该账号已被暂停使用。',
+  ACCOUNT_INVALID: '账号或密码不正确。',
   RIGHTS_EMAIL_MISMATCH: '工单号与邮箱不匹配。',
   QUIZ_REQUIRED: '你目前是临时身份。先完成入门答题转正，才能提交资料。',
   QUIZ_NOT_READY: '题库还没有配置，暂时无法答题。请联系站点管理员。',

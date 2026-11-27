@@ -16,6 +16,11 @@ export default function Login() {
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
   const [devCode, setDevCode] = useState<string | null>(null);
+  const [mode, setMode] = useState<'code' | 'password'>(
+    () => (new URLSearchParams(location.search).get('mode') === 'password' ? 'password' : 'code'),
+  );
+  const [account, setAccount] = useState('');
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -55,19 +60,77 @@ export default function Login() {
     }
   }
 
+  async function passwordLogin(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post('/api/auth/password', { email: account, password });
+      await refresh();
+      navigate(next, { replace: true });
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function backToEmail() {
+    setMode('code');
+    setError(null);
+    setSent(false);
+    setCode('');
+    setDevCode(null);
+  }
+
   return (
     <div className="auth-card">
       <Card>
-        <h1>{sent ? '输入验证码' : '校园邮箱登录'}</h1>
+        <h1>{mode === 'password' ? '测试账号登录' : sent ? '输入验证码' : '校园邮箱登录'}</h1>
         <p className="auth-lead">
-          {sent
-            ? `验证码已发往 ${email}，10 分钟内有效。`
-            : '只有厦大学生邮箱 @stu.xmu.edu.cn 可以登录'}
+          {mode === 'password'
+            ? '仅限站长预置的测试账号；普通同学请使用校园邮箱验证码。'
+            : sent
+              ? `验证码已发往 ${email}，10 分钟内有效。`
+              : '只有厦大学生邮箱 @stu.xmu.edu.cn 可以登录'}
         </p>
 
         {error ? <ErrorBox error={error} /> : null}
 
-        {!sent ? (
+        {mode === 'password' ? (
+          <form className="stack mt-2" onSubmit={passwordLogin}>
+            <Field label="测试账号" required>
+              <input
+                className="input"
+                type="text"
+                autoComplete="username"
+                value={account}
+                onChange={(e) => setAccount(e.target.value)}
+                required
+              />
+            </Field>
+            <Field label="密码" required>
+              <input
+                className="input"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </Field>
+            <button
+              className="btn btn-primary btn-block"
+              type="submit"
+              disabled={busy || !account.trim() || !password}
+            >
+              {busy ? '正在登录…' : '登录'}
+            </button>
+            <button type="button" className="link-btn small center" onClick={backToEmail}>
+              返回校园邮箱登录
+            </button>
+          </form>
+        ) : !sent ? (
           <form className="stack mt-2" onSubmit={sendCode}>
             <Field label="学校邮箱" required hint="例如 2024xxxxxx@stu.xmu.edu.cn">
               <input

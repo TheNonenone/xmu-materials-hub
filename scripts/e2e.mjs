@@ -855,6 +855,24 @@ async function main() {
   });
   eq([403, 404].includes(nonOwnerMsg.status), true, '非所有者不能发信息');
 
+  // v5：意见建议（右下角入口的后端）
+  const sug = await call('/api/suggestions', {
+    method: 'POST',
+    session: student,
+    body: { content: `E2E 建议：希望增加夜间模式快捷键 ${RUN}`, contact: 'e2e@example.com' },
+  });
+  eq(sug.status, 201, '登录用户可以提交建议');
+  const sugList = await call('/api/admin/suggestions', { session: admin });
+  const sugRow = (sugList.data?.items ?? []).find((x) => x.content.includes(RUN));
+  ok(Boolean(sugRow), '管理员能看到建议');
+  eq(sugRow?.contact, 'e2e@example.com', '建议联系方式保留');
+  const sugRead = await call(`/api/admin/suggestions/${sugRow?.id}/status`, {
+    method: 'POST',
+    session: admin,
+    body: { status: 'read' },
+  });
+  eq(sugRead.data?.status, 'read', '建议可以标为已读');
+
   const stats = await call('/api/me/stats', { session: qa });
   eq(stats.status, 200, '可以读贡献统计');
   ok(stats.data?.badge?.name === '新灯', '贡献徽章按上传/获赞计算');

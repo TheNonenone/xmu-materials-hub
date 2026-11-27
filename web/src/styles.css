@@ -2171,3 +2171,61 @@ body {
   flex: none;
   margin-top: auto;
 }
+
+/* 右下角建议入口 */
+.suggestion-fab {
+  position: fixed;
+  right: 22px;
+  bottom: 108px;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 15px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--ink-block);
+  color: var(--ink-block-fg);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.18);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+.suggestion-fab:hover {
+  transform: translateY(-2px);
+  opacity: 0.92;
+}
+.suggestion-fab span[aria-hidden] {
+  color: var(--logo-red);
+  font-size: 16px;
+  line-height: 1;
+}
+.suggestion-modal {
+  width: min(560px, calc(100vw - 32px));
+}
+.qq-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.06));
+}
+.qq-box .row {
+  flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+  .suggestion-fab {
+    right: 14px;
+    bottom: 100px;
+    padding: 9px 13px;
+  }
+  .qq-box {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

@@ -7,7 +7,7 @@ import { Card, Empty, ErrorBox, Field, Loading, formatBytes, formatDate } from '
 import { MATERIAL_TYPES } from '../../../shared/types';
 import { termLabel } from '../../../shared/naming';
 import { ACTION_LABELS, Modal, OwnerVerdict, adminNav } from './AdminParts';
-import { AuditPage, RightsPage, SubmissionsPage, UsersPage, WhitelistPage } from './AdminManage';
+import { AuditPage, RightsPage, SubmissionsPage, SuggestionsPage, UsersPage } from './AdminManage';
 import AdminQuiz from './AdminQuiz';
 import AdminMessages from './AdminMessages';
 
@@ -124,7 +124,7 @@ export default function Admin() {
           <Route path="arbitrations/:id" element={<ArbitrationDetailPage />} />
           <Route path="submissions" element={<SubmissionsPage />} />
           <Route path="rights" element={<RightsPage />} />
-          <Route path="whitelist" element={<WhitelistPage />} />
+          <Route path="suggestions" element={<SuggestionsPage />} />
           <Route path="users" element={<UsersPage />} />
           <Route path="quiz" element={<AdminQuiz />} />
           <Route path="messages" element={<AdminMessages />} />
@@ -181,10 +181,6 @@ function OverviewPage({ data, loading, error }: { data: Overview | null; loading
         <div className="stat-card">
           <b>{s.probation}</b>
           <span>临时身份（待转正）</span>
-        </div>
-        <div className="stat-card">
-          <b>{s.whitelistActive}</b>
-          <span>生效中的教师授权</span>
         </div>
         <div className="stat-card">
           <b>{s.users}</b>

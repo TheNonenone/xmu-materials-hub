@@ -7,6 +7,7 @@ import { nowSec } from '../lib/time';
 import { normalizeEduEmail, requireMailConfig, sendOtpEmail } from '../auth/email';
 import { createSession, destroySession } from '../auth/session';
 import { loadUser, publicUser, requireUser } from '../auth/guard';
+import { verifyPassword } from '../auth/password';
 import { consume, isLocked, lock, unlock } from '../lib/rate-limit';
 import { getCode, putCode, deleteCode, bumpAttempts } from '../db/email-codes';
 import { createUser, findUserByEmail, touchLogin } from '../db/users';
@@ -136,8 +137,63 @@ export async function verifyCode(c: ApiContext): Promise<Response> {
   );
 }
 
-export async function logout(c: ApiContext): Promise<Response> {
+/**
+ * 测试账号的密码登录：不走邮箱验证码。
+ * 只对 migration 中预置了 password_hash 的账号生效，并做账号 / IP 限流与失败锁定。
+ */
+export async function passwordLogin(c: ApiContext): Promise<Response> {
+  const body = await readJson<{ email?: unknown; password?: unknown }>(c.request);
+  const email =
+    typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 254) : '';
+  const password = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
+  if (!email || !password) fail(400, 'BAD_REQUEST', '请输入账号和密码');
+
+  if (await isLocked(c.env, `login:${email}`)) fail(429, 'DEVICE_LOCKED');
+  const perAccount = await consume(c.env, `pw:acct:${email}`, 10, 60);
+  if (!perAccount.allowed) fail(429, 'RATE_LIMITED', '尝试过于频繁，请稍后再试');
+  const perIp = await consume(c.env, `pw:ip:${clientIp(c.request)}`, 60, 3600);
+  if (!perIp.allowed) fail(429, 'RATE_LIMITED', '请求过于频繁，请稍后再试');
+
+  const user = await findUserByEmail(c.env.DB, email);
+  const ok = await verifyPassword(password, user?.password_hash ?? null);
+  if (!user || !ok) {
+    const failures = await consume(c.env, `pw:fail:${email}`, 5, 15 * 60);
+    if (failures.count >= 5) await lock(c.env, `login:${email}`, 30 * 60);
+    fail(401, 'ACCOUNT_INVALID', '账号或密码不正确');
+  }
+
+  const now = nowSec();
+  const standing = await c.env.DB.prepare(
+    'SELECT strikes, suspended_until, banned FROM submitter_standing WHERE user_id = ?',
+  )
+    .bind(user.id)
+    .first<{ strikes: number; suspended_until: number | null; banned: number }>();
+  if (user.status !== 'active' || standing?.banned === 1) {
+    fail(403, 'ACCOUNT_SUSPENDED');
+  }
+  if (standing?.suspended_until && standing.suspended_until > now) {
+    fail(403, 'ACCOUNT_SUSPENDED', '提交权限已被暂停，登录暂不可用');
+  }
+
+  await touchLogin(c.env.DB, user.id, now);
+  await writeAudit(c.env.DB, {
+    actorId: user.id,
+    action: 'login_password',
+    targetType: 'user',
+    targetId: user.id,
+    payload: { method: 'password' },
+    now,
+  });
   const secure = c.url.protocol === 'https:';
+  const cookie = await createSession(c.env, user.id, user.role, secure);
+  return json(
+    { user: publicUser({ ...user, last_login_at: now }) },
+    200,
+    { 'set-cookie': cookie },
+  );
+}
+
+export async function logout(c: ApiContext): Promise<Response> {  const secure = c.url.protocol === 'https:';
   const cookie = await destroySession(c.env, c.request, secure);
   return json({ ok: true }, 200, { 'set-cookie': cookie });
 }
