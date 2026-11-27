@@ -1,22 +1,25 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
-import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { Card } from '../ui';
-import type { MessageItem } from '../../../shared/types';
+
+interface HomeAnnouncement {
+  title: string;
+  body: string;
+  updated_at: number;
+}
 
 export default function Home() {
   useDocumentTitle('');
-  const { user } = useAuth();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
 
-  const notices = useAsync<{ items: MessageItem[] } | null>(
-    () => (user ? api.get<{ items: MessageItem[] }>('/api/messages') : Promise.resolve(null)),
-    [user?.id],
+  const notices = useAsync<{ announcement: HomeAnnouncement | null }>(
+    () => api.get<{ announcement: HomeAnnouncement | null }>('/api/announcement'),
+    [],
   );
-  const latestNotice = notices.data?.items?.[0] ?? null;
+  const notice = notices.data?.announcement ?? null;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -48,16 +51,13 @@ export default function Home() {
         <h2>公告</h2>
       </div>
       <Card>
-        {latestNotice ? (
+        {notice ? (
           <>
             <div className="row-between">
-              <strong>{latestNotice.title}</strong>
-              <Link className="tiny" to="/messages">
-                {notices.data && notices.data.items.filter((x) => !x.read).length > 0 ? '有未读 · 查看' : '查看全部'}
-              </Link>
+              <strong>{notice.title}</strong>
             </div>
             <p className="small mt-1" style={{ whiteSpace: 'pre-wrap' }}>
-              {latestNotice.body.length > 120 ? `${latestNotice.body.slice(0, 120)}…` : latestNotice.body}
+              {notice.body}
             </p>
           </>
         ) : (

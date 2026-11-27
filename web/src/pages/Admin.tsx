@@ -9,6 +9,7 @@ import { termLabel } from '../../../shared/naming';
 import { ACTION_LABELS, Modal, OwnerVerdict, adminNav } from './AdminParts';
 import { AuditPage, RightsPage, SubmissionsPage, SuggestionsPage, UsersPage } from './AdminManage';
 import AdminQuiz from './AdminQuiz';
+import AdminAnnouncement from './AdminAnnouncement';
 import AdminMessages from './AdminMessages';
 
 interface Overview {
@@ -127,6 +128,7 @@ export default function Admin() {
           <Route path="suggestions" element={<SuggestionsPage />} />
           <Route path="users" element={<UsersPage />} />
           <Route path="quiz" element={<AdminQuiz />} />
+          <Route path="announcement" element={<AdminAnnouncement />} />
           <Route path="messages" element={<AdminMessages />} />
           <Route path="audit" element={<AuditPage />} />
           <Route path="*" element={<Empty title="页面不存在" hint="后台没有这个页面。" />} />

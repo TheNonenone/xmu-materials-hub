@@ -57,6 +57,7 @@ export const adminNav: AdminNavItem[] = [
   { to: '/admin/suggestions', label: '意见建议' },
   { to: '/admin/users', label: '用户与角色' },
   { to: '/admin/quiz', label: '题库与答题', ownerOnly: true },
+  { to: '/admin/announcement', label: '首页公告', ownerOnly: true },
   { to: '/admin/messages', label: '站内信息', ownerOnly: true },
   { to: '/admin/audit', label: '审计日志' },
 ];

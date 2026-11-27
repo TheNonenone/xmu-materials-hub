@@ -225,6 +225,13 @@ export default function Upload() {
             + 增加一个链接
           </button>
           <p className="tiny muted mt-1">已填 {filled.length} 个；一行一个，最多 20 个。</p>
+          <p className="tiny muted mt-1">
+            建议使用 GitHub Release 链接；如果你不知道如何获取链接，可以使用传灯 · GitHub 上传助手。
+            {' '}
+            <a href="/downloads/chuandeng-uploader.zip" download>
+              下载上传助手（Windows，约 13 MB）
+            </a>
+          </p>
 
           <div className="form-grid mt-3">
             <Field label="标题" required>

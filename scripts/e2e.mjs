@@ -910,6 +910,21 @@ async function main() {
   const inAuditForce = await call(`/api/admin/audit?target_id=${zId}`, { session: admin });
   ok((inAuditForce.data?.items ?? []).length >= 1, '可按目标查审计日志');
 
+  // v5：首页公告由后台直接编辑，访客可读
+  const annSet = await call('/api/owner/announcement', {
+    method: 'POST',
+    session: admin,
+    body: { title: `E2E 公告 ${RUN}`, body: '公告第一行\n公告第二行' },
+  });
+  eq(annSet.status, 200, '所有者可以保存首页公告');
+  const annGet = await call('/api/announcement');
+  eq(annGet.data?.announcement?.title, `E2E 公告 ${RUN}`, '访客能看到新公告');
+  eq(annGet.data?.announcement?.body, '公告第一行\n公告第二行', '公告换行保留');
+  const annClear = await call('/api/owner/announcement', { method: 'DELETE', session: admin });
+  eq(annClear.status, 200, '所有者可以清空公告');
+  const annEmpty = await call('/api/announcement');
+  eq(annEmpty.data?.announcement, null, '清空后公告为空');
+
   console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
   if (fail > 0) {
     console.log('失败项：');

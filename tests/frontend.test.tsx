@@ -143,6 +143,7 @@ function route(url: URL): Response {
   if (p === '/api/stats') return json({ published: 6, courses: 4, generated_at: 1760000000 });
   if (p === '/api/messages') return json({ items: [], unread: 0 });
   if (p === '/api/messages/unread') return json({ unread: 0 });
+  if (p === '/api/announcement') return json({ announcement: null });
   if (p === '/api/me/stats') return json({ uploads: 0, likes: 0, downloads: 0, badge: { key: 'none', name: '路人' } });
   if (p === '/api/me/quota')
     return json({

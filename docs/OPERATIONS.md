@@ -40,7 +40,7 @@ pnpm dev              # = build + wrangler dev，http://127.0.0.1:8787
 ```bash
 pnpm typecheck   # worker + web 两套 TS
 pnpm test        # 56 个单元/组件测试（命名、校验、判卷、哈希、页面渲染）
-pnpm e2e         # 214 项端到端检查（需先 pnpm dev 起着）
+pnpm e2e         # 219 项端到端检查（需先 pnpm dev 起着）
 ```
 
 `pnpm e2e` 每次用全新的 `+<runid>` 邮箱登录，不依赖种子账号，也不会撞验证码限流。
@@ -235,7 +235,7 @@ src/
   quiz.ts           判卷纯函数（全部答对才通过）
 shared/             前后端共享：类型、分类定义、命名规范
 web/                React + Vite 前端（产物由 Workers Static Assets 托管）
-migrations/         D1 SQL（0001 初始化、0002 临时身份/owner/题库、0003 资料/链接/榜单、0004 类型/信息/失效、0006 下载额度、0007 定向消息、0008 测试账号/建议、0009 测试账号哈希）
+migrations/         D1 SQL（0001 初始化、0002 临时身份/owner/题库、0003 资料/链接/榜单、0004 类型/信息/失效、0006 下载额度、0007 定向消息、0008 测试账号/建议、0009 测试账号哈希、0010 首页公告）
 scripts/            seed / grant-role / e2e / dev（本地启动器）
 tests/              单元测试 + 页面冒烟测试
 ```
@@ -333,3 +333,9 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
 - 四个内部测试账号由迁移预置，只存 salted SHA-256 哈希；使用 `POST /api/auth/password` 直接登录，不经过邮箱验证码。
 - 密码登录入口不放在普通登录页，使用 `/login?mode=password`；密码和角色在交付说明中单独给出，不写进仓库。
 - 后台「教师授权」板块已移除；教师授权接口与白名单数据保留，继续用于 `teacher_slides` 的 INV-11 校验。
+
+### 3.15 首页公告与上传助手下载
+
+- 首页「公告」读取 `GET /api/announcement`，无需登录；内容存 `site_settings.home_announcement`（JSON）。
+- 所有者在「后台 → 首页公告」直接编辑标题/正文，保存写 `announcement_updated` 审计；清空写 `announcement_cleared`。
+- 上传页链接区增加 GitHub Release 建议文案，并提供 `/downloads/chuandeng-uploader.zip` 静态下载；文件来自 `software/release/传灯上传助手.zip`，不塞进 D1。

@@ -1355,3 +1355,11 @@ TURNSTILE_SECRET
 - 未登录或想直接联系时展示站长 QQ 2697911980。
 - 4 个预置测试账号存 salted SHA-256 哈希，通过 `/api/auth/password` 登录；入口为 `/login?mode=password`，普通登录页不展示。
 - 教师授权后台 UI 删除；白名单表与 API 保留，避免破坏既有 `teacher_slides` 的 INV-11 校验。
+
+---
+
+## 30. 2026-11-27 首页公告与上传助手下载
+
+- 首页公告从“最新站内信息”中解耦，改为 `site_settings.home_announcement`；后台 owner-only「首页公告」编辑。
+- 公告公开读取，访客可见；保存/清空写审计。
+- 上传助手 zip 作为静态资源放在 `web/public/downloads/chuandeng-uploader.zip`，由 Workers Static Assets 直接提供；不写入 D1。

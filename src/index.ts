@@ -24,6 +24,7 @@ import * as userStats from './api/user-stats';
 import * as quota from './api/quota';
 import * as submissionEdit from './api/submission-edit';
 import * as suggestions from './api/suggestions';
+import * as announcement from './api/announcement';
 
 const routes: Route[] = [
   // 健康检查 / 配置 / 统计
@@ -38,6 +39,7 @@ const routes: Route[] = [
   { method: 'POST', path: '/api/auth/verify', handler: auth.verifyCode },
   { method: 'POST', path: '/api/auth/password', handler: auth.passwordLogin },
   { method: 'POST', path: '/api/suggestions', handler: suggestions.createSuggestion },
+  { method: 'GET', path: '/api/announcement', handler: announcement.getAnnouncement },
   { method: 'POST', path: '/api/auth/logout', handler: auth.logout },
   { method: 'GET', path: '/api/me', handler: auth.me },
   { method: 'PATCH', path: '/api/me', handler: auth.updateProfile },
@@ -117,6 +119,8 @@ const routes: Route[] = [
   { method: 'POST', path: '/api/owner/users/:id/probation', handler: owner.setUserProbation },
   { method: 'POST', path: '/api/owner/verdict/:id', handler: owner.verdict },
   { method: 'POST', path: '/api/owner/messages', handler: messages.createMessage },
+  { method: 'POST', path: '/api/owner/announcement', handler: announcement.setAnnouncement },
+  { method: 'DELETE', path: '/api/owner/announcement', handler: announcement.clearAnnouncement },
   { method: 'GET', path: '/api/owner/messages', handler: messages.ownerMessages },
 
   // 仅本地开发：E2E 用全新邮箱跑，需要临时授予角色（生产环境一律 404）
