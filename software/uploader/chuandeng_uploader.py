@@ -830,6 +830,7 @@ class ChuandengUploaderApp:
 
         self.config = {}
         self.history = []
+        self.current_records = []
 
         self.font_family, self.mono_family, self._line_space = configure_fonts_and_styles(root)
 
@@ -1051,19 +1052,19 @@ class ChuandengUploaderApp:
                                pady=(0, self._px(2)))
         self.copy_button = ttk.Button(frame, text="复制下载链接",
                                       style="BigCopy.TButton", width=14,
-                                      command=self._copy_result_url,
+                                      command=self._copy_current_links,
                                       state="disabled")
         self.copy_button.grid(row=5, column=2, sticky="e",
                               padx=(self._px(8), 0), pady=(0, self._px(2)))
 
     def _build_history_frame(self, parent) -> None:
-        frame = ttk.LabelFrame(parent, text=" 上传记录 ",
+        frame = ttk.LabelFrame(parent, text=" 本次上传内容 ",
                                padding=(self._px(10), self._px(4)))
         frame.grid(row=5, column=0, sticky="nsew", pady=(0, self._px(6)))
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(2, weight=1)
 
-        ttk.Label(frame, text="双击复制单条；「标记」记录是否已提交到传灯",
+        ttk.Label(frame, text="双击复制单条；「历史上传记录」里可以查看全部",
                   style="Hint.TLabel").grid(
             row=0, column=0, sticky="w", pady=(0, self._px(3)))
 
@@ -1071,7 +1072,7 @@ class ChuandengUploaderApp:
         toolbar.grid(row=1, column=0, sticky="e", pady=(0, self._px(4)))
 
         self.batch_history_button = ttk.Button(
-            toolbar, text="批量复制", width=10,
+            toolbar, text="历史上传记录", width=14,
             command=self._open_history_window)
         self.batch_history_button.grid(row=0, column=0,
                                        padx=(0, self._px(4)))
@@ -1083,39 +1084,29 @@ class ChuandengUploaderApp:
             toolbar, text="打开链接", width=9,
             command=self._open_selected_history, state="disabled")
         self.open_history_button.grid(row=0, column=2, padx=(0, self._px(4)))
-        self.toggle_history_button = ttk.Button(
-            toolbar, text="标记", width=10,
-            command=self._toggle_selected_history_submitted, state="disabled")
-        self.toggle_history_button.grid(row=0, column=3, padx=(0, self._px(4)))
         self.delete_history_button = ttk.Button(
             toolbar, text="删除记录", width=9,
             command=self._delete_selected_history, state="disabled")
-        self.delete_history_button.grid(row=0, column=4, padx=(0, self._px(4)))
-        self.refresh_history_button = ttk.Button(
-            toolbar, text="刷新", width=6,
-            command=self._reload_history_from_disk)
-        self.refresh_history_button.grid(row=0, column=5)
+        self.delete_history_button.grid(row=0, column=3)
 
         tree_frame = ttk.Frame(frame)
         tree_frame.grid(row=2, column=0, sticky="nsew")
         tree_frame.columnconfigure(0, weight=1)
         tree_frame.rowconfigure(0, weight=1)
 
-        columns = ("submitted", "time", "file", "url")
+        columns = ("time", "file", "url")
         self.history_tree = ttk.Treeview(
             tree_frame, columns=columns, show="headings", height=4,
             selectmode="browse")
         headings = {
-            "submitted": ("标记", self._px(64)),
-            "time": ("上传时间", self._px(96)),
-            "file": ("文件", self._px(145)),
-            "url": ("下载链接", self._px(240)),
+            "time": ("上传时间", self._px(135)),
+            "file": ("文件", self._px(135)),
+            "url": ("下载链接", self._px(220)),
         }
         for key, (text, width) in headings.items():
             self.history_tree.heading(key, text=text)
             self.history_tree.column(key, width=width, minwidth=self._px(56),
                                      stretch=True, anchor="w")
-        self.history_tree.column("submitted", stretch=False)
         self.history_tree.column("time", stretch=False)
 
         y_scroll = ttk.Scrollbar(tree_frame, orient="vertical",
@@ -1163,6 +1154,9 @@ class ChuandengUploaderApp:
         history, history_error = load_json_file(HISTORY_PATH)
         if isinstance(history, list):
             self.history = [item for item in history if isinstance(item, dict)]
+            # 旧版本有「标记」字段，新版本删掉；顺手清掉
+            for item in self.history:
+                item.pop("submitted_to_site", None)
         elif history is not None:
             warnings.append("历史记录格式不对")
         if history_error:
@@ -1177,7 +1171,7 @@ class ChuandengUploaderApp:
         else:
             status = "先从第 1 步开始：把你的 GitHub 令牌粘贴进来，点「连接 GitHub」。"
         if self.history:
-            status += f" 上次共有 {len(self.history)} 条上传记录。"
+            status += f" 本机有 {len(self.history)} 条历史上传记录。"
         if warnings:
             status += " " + "；".join(warnings)
         self._set_status(status)
@@ -1935,6 +1929,8 @@ class ChuandengUploaderApp:
                 return
             asset_names[str(path)] = name
 
+        self.current_records = []
+        self._refresh_history_tree()
         self._reset_result_area()
         self._upload_running = True
         self.select_button.configure(state="disabled")
@@ -2078,7 +2074,6 @@ class ChuandengUploaderApp:
                     "size": result.get("size"),
                     "repo": result.get("repo_full"),
                     "release_url": str((result.get("release") or {}).get("html_url") or ""),
-                    "submitted_to_site": False,
                 }
                 self._add_history_record(record)
 
@@ -2112,26 +2107,25 @@ class ChuandengUploaderApp:
             if results and not failures:
                 self._last_url = str(results[0].get("url") or "")
                 self.copy_button.configure(
-                    state="normal" if len(results) == 1 else "disabled",
+                    state="normal" if self.current_records else "disabled",
                     text="复制下载链接")
                 if len(results) == 1:
                     self.result_var.set(self._last_url)
                     self.result_title_var.set(
-                        "上传成功！复制这个链接，再去传灯提交页粘贴")
-                    self.result_title_label.configure(style="SuccessStrong.TLabel")
+                        "上传成功！点「复制下载链接」复制这条链接")
                 else:
                     self.result_var.set("")
                     self.result_title_var.set(
-                        f"{len(results)} 个文件上传成功；下载链接已写入下方上传记录")
-                    self.result_title_label.configure(style="SuccessStrong.TLabel")
+                        f"{len(results)} 个文件上传成功；点「复制下载链接」一次复制全部")
+                self.result_title_label.configure(style="SuccessStrong.TLabel")
                 self._set_progress(100, "完成")
                 self._set_status(
-                    f"{len(results)} 个文件上传成功；可在上传记录里逐条复制链接。")
+                    f"{len(results)} 个文件上传成功；链接在下方「本次上传内容」，可一次复制全部。")
                 if len(results) == 1:
                     messagebox.showinfo(
                         "上传成功！",
                         "文件已经传到你的 GitHub。\n\n"
-                        "现在点右边的大按钮「复制下载链接」，"
+                        "点右边的大按钮「复制下载链接」，"
                         "再去传灯提交页粘贴就好。",
                         parent=self.root,
                     )
@@ -2139,15 +2133,15 @@ class ChuandengUploaderApp:
                     messagebox.showinfo(
                         "批量上传成功！",
                         f"{len(results)} 个文件都已经上传。\n\n"
-                        "下载链接已写入下方「上传记录」，"
-                        "选中一条点「复制链接」即可。",
+                        "链接在下方「本次上传内容」，"
+                        "点大按钮「复制下载链接」可以一次复制全部（一行一个）。",
                         parent=self.root,
                     )
             elif results and failures:
                 self.result_var.set("")
-                self.copy_button.configure(state="disabled")
+                self._update_current_copy_button()
                 self.result_title_var.set(
-                    f"成功 {len(results)} 个，失败 {len(failures)} 个；成功链接已写入上传记录")
+                    f"成功 {len(results)} 个，失败 {len(failures)} 个；成功链接在下方「本次上传内容」")
                 self.result_title_label.configure(style="Hint.TLabel")
                 self._set_progress(0, "部分完成")
                 self._set_status(
@@ -2216,9 +2210,7 @@ class ChuandengUploaderApp:
     # ---- 历史记录 ----------------------------------------------------------
 
     def _record_values(self, record: dict):
-        submitted = bool(record.get("submitted_to_site", False))
         return (
-            "已标记" if submitted else "未标记",
             format_history_time(record.get("time")),
             one_line(record.get("file_name"), 120),
             one_line(record.get("url"), 500),
@@ -2230,7 +2222,7 @@ class ChuandengUploaderApp:
         children = self.history_tree.get_children()
         if children:
             self.history_tree.delete(*children)
-        for index, record in enumerate(self.history):
+        for index, record in enumerate(self.current_records):
             if not isinstance(record, dict):
                 continue
             try:
@@ -2239,9 +2231,12 @@ class ChuandengUploaderApp:
             except tk.TclError:
                 continue
         self._update_history_buttons()
+        self._update_current_copy_button()
 
     def _add_history_record(self, record: dict) -> None:
+        record.pop("submitted_to_site", None)
         self.history.insert(0, record)
+        self.current_records.insert(0, record)
         self._refresh_history_tree()
         try:
             save_json_file(HISTORY_PATH, self.history)
@@ -2263,6 +2258,8 @@ class ChuandengUploaderApp:
             return
         if isinstance(data, list):
             self.history = [item for item in data if isinstance(item, dict)]
+            for item in self.history:
+                item.pop("submitted_to_site", None)
         elif data is None:
             self.history = []
         else:
@@ -2280,7 +2277,8 @@ class ChuandengUploaderApp:
             index = int(selection[0])
         except (TypeError, ValueError):
             return None
-        if 0 <= index < len(self.history) and isinstance(self.history[index], dict):
+        if 0 <= index < len(self.current_records) and isinstance(
+                self.current_records[index], dict):
             return index
         return None
 
@@ -2288,7 +2286,7 @@ class ChuandengUploaderApp:
         index = self._selected_history_index()
         if index is None:
             return None
-        return self.history[index]
+        return self.current_records[index]
 
     def _save_history_or_warn(self) -> bool:
         try:
@@ -2303,48 +2301,33 @@ class ChuandengUploaderApp:
             )
             return False
 
-    def _toggle_selected_history_submitted(self) -> None:
-        index = self._selected_history_index()
-        if index is None:
-            messagebox.showinfo("请先选择记录",
-                                "请在下方表格中选中一条上传记录。",
-                                parent=self.root)
-            return
-        record = self.history[index]
-        was_submitted = bool(record.get("submitted_to_site", False))
-        record["submitted_to_site"] = not was_submitted
-        if not self._save_history_or_warn():
-            record["submitted_to_site"] = was_submitted
-            return
-        self._refresh_history_tree()
-        try:
-            self.history_tree.selection_set(str(index))
-            self.history_tree.focus(str(index))
-        except tk.TclError:
-            pass
-        self._update_history_buttons()
-        self._set_status(
-            "已标记这条记录。" if record["submitted_to_site"] else "已取消标记。")
-
     def _delete_selected_history(self) -> None:
         index = self._selected_history_index()
         if index is None:
             messagebox.showinfo("请先选择记录",
-                                "请在下方表格中选中一条上传记录。",
+                                "请在下方表格中选中一条本次上传的记录。",
                                 parent=self.root)
             return
-        record = self.history[index]
+        record = self.current_records[index]
         name = one_line(record.get("file_name"), 120) or "这条记录"
         if not messagebox.askyesno(
-            "删除上传记录",
-            f"只删除本机的这条上传记录，不会删除 GitHub 上的文件。\n\n"
-            f"{name}\n\n确定删除吗？",
+            "删除这条记录",
+            f"只删除本机的这条记录，不会删除 GitHub 上的文件。\n\n"
+            f"{name}\n\n本次上传内容和历史记录里都会删除，确定吗？",
             parent=self.root,
         ):
             return
-        removed = self.history.pop(index)
+        removed_current = self.current_records.pop(index)
+        history_index = None
+        try:
+            history_index = self.history.index(record)
+            self.history.pop(history_index)
+        except ValueError:
+            history_index = None
         if not self._save_history_or_warn():
-            self.history.insert(index, removed)
+            self.current_records.insert(index, removed_current)
+            if history_index is not None:
+                self.history.insert(history_index, record)
             return
         self._refresh_history_tree()
         self._update_history_buttons()
@@ -2358,23 +2341,24 @@ class ChuandengUploaderApp:
         state = "normal" if record is not None else "disabled"
         self.copy_history_button.configure(state=state)
         self.open_history_button.configure(state=state)
-        self.toggle_history_button.configure(state=state)
         self.delete_history_button.configure(state=state)
         has_history = any(isinstance(item, dict) for item in self.history)
         self.batch_history_button.configure(
             state="normal" if has_history else "disabled")
-        if record is not None:
-            submitted = bool(record.get("submitted_to_site", False))
-            self.toggle_history_button.configure(
-                text="取消标记" if submitted else "标记")
-        else:
-            self.toggle_history_button.configure(text="标记")
+
+    def _update_current_copy_button(self) -> None:
+        if not hasattr(self, "copy_button"):
+            return
+        has_urls = any(
+            str(record.get("url") or "").strip()
+            for record in self.current_records if isinstance(record, dict))
+        self.copy_button.configure(state="normal" if has_urls else "disabled")
 
     def _copy_selected_history(self) -> None:
         record = self._selected_history_record()
         if record is None:
             messagebox.showinfo("请先选择记录",
-                                "请在下方表格中选中一条上传记录。",
+                                "请在下方表格中选中一条本次上传的记录。",
                                 parent=self.root)
             return
         url = str(record.get("url") or "").strip()
@@ -2388,7 +2372,7 @@ class ChuandengUploaderApp:
         record = self._selected_history_record()
         if record is None:
             messagebox.showinfo("请先选择记录",
-                                "请在下方表格中选中一条上传记录。",
+                                "请在下方表格中选中一条本次上传的记录。",
                                 parent=self.root)
             return
         url = str(record.get("url") or "").strip()
@@ -2403,8 +2387,8 @@ class ChuandengUploaderApp:
             index = int(row_id)
         except (TypeError, ValueError):
             return
-        if 0 <= index < len(self.history):
-            record = self.history[index]
+        if 0 <= index < len(self.current_records):
+            record = self.current_records[index]
             url = str(record.get("url") or "").strip() if isinstance(record, dict) else ""
             if url:
                 self._copy_text(url, "已复制下载链接，可以去粘贴了。")
@@ -2418,15 +2402,15 @@ class ChuandengUploaderApp:
         records = [item for item in self.history if isinstance(item, dict)]
         if not records:
             messagebox.showinfo(
-                "还没有上传记录",
-                "上传成功后的下载链接会记录在这里。",
+                "还没有历史上传记录",
+                "上传成功后的链接会保存在这里，方便以后查看。",
                 parent=self.root,
             )
             return
 
         window = tk.Toplevel(self.root)
         self._history_window = window
-        window.title("上传记录 · 批量复制链接")
+        window.title("历史上传记录")
         window.transient(self.root)
         window.resizable(True, True)
         window.columnconfigure(0, weight=1)
@@ -2439,13 +2423,13 @@ class ChuandengUploaderApp:
 
         ttk.Label(
             body,
-            text=("选中一条或多条（Ctrl / Shift 多选），复制的链接一行一个，"
-                  "可以直接粘到传灯上传页。"),
+            text=("这里是从本机保存的历史记录。选中一条或多条（Ctrl / Shift 多选），"
+                  "复制的链接一行一个，可以直接粘到传灯上传页。"),
             style="Hint.TLabel", justify="left",
             wraplength=self._px(720),
         ).grid(row=0, column=0, sticky="w")
 
-        hint_var = tk.StringVar(value=f"共 {len(records)} 条记录")
+        hint_var = tk.StringVar(value=f"共 {len(records)} 条历史记录")
         ttk.Label(body, textvariable=hint_var, style="Hint.TLabel").grid(
             row=1, column=0, sticky="w", pady=(self._px(4), self._px(6)))
 
@@ -2454,11 +2438,10 @@ class ChuandengUploaderApp:
         tree_frame.columnconfigure(0, weight=1)
         tree_frame.rowconfigure(0, weight=1)
 
-        columns = ("mark", "time", "file", "url")
+        columns = ("time", "file", "url")
         tree = ttk.Treeview(tree_frame, columns=columns, show="headings",
                             selectmode="extended", height=14)
         headings = {
-            "mark": ("标记", self._px(70)),
             "time": ("上传时间", self._px(140)),
             "file": ("文件", self._px(220)),
             "url": ("下载链接", self._px(420)),
@@ -2467,7 +2450,6 @@ class ChuandengUploaderApp:
             tree.heading(key, text=text)
             tree.column(key, width=width, minwidth=self._px(56),
                         stretch=True, anchor="w")
-        tree.column("mark", stretch=False)
         tree.column("time", stretch=False)
         for index, record in enumerate(records):
             try:
@@ -2522,17 +2504,12 @@ class ChuandengUploaderApp:
                     continue
             copy_urls(indexes, "先在列表里选中要复制的记录。")
 
-        def copy_unmarked():
-            indexes = [i for i, record in enumerate(records)
-                       if not bool(record.get("submitted_to_site", False))]
-            copy_urls(indexes, "没有未标记的记录，全部都已经标记过了。")
-
         def update_hint(_event=None):
             count = len(tree.selection())
             if count:
-                hint_var.set(f"共 {len(records)} 条记录，已选 {count} 条")
+                hint_var.set(f"共 {len(records)} 条历史记录，已选 {count} 条")
             else:
-                hint_var.set(f"共 {len(records)} 条记录")
+                hint_var.set(f"共 {len(records)} 条历史记录")
 
         tree.bind("<<TreeviewSelect>>", update_hint)
 
@@ -2549,12 +2526,9 @@ class ChuandengUploaderApp:
                                           padx=(0, self._px(6)))
         ttk.Button(buttons, text="复制选中链接", width=13,
                    command=copy_selected).grid(row=0, column=1,
-                                               padx=(0, self._px(6)))
-        ttk.Button(buttons, text="复制未标记链接", width=14,
-                   command=copy_unmarked).grid(row=0, column=2,
                                                padx=(0, self._px(10)))
         ttk.Button(buttons, text="关闭", width=8,
-                   command=close).grid(row=0, column=3)
+                   command=close).grid(row=0, column=2)
 
         window.protocol("WM_DELETE_WINDOW", close)
         window.bind("<Escape>", lambda _event: close())
@@ -2578,12 +2552,13 @@ class ChuandengUploaderApp:
 
     def _reset_result_area(self) -> None:
         self.result_var.set("")
-        self.result_title_var.set("上传成功后，下载链接会出现在这里")
+        self.result_title_var.set("上传成功后，本次上传的链接会出现在下面")
         if hasattr(self, "result_title_label"):
             self.result_title_label.configure(style="Hint.TLabel")
         if hasattr(self, "copy_button"):
             self.copy_button.configure(
                 state="disabled", text="复制下载链接")
+        self._update_current_copy_button()
         if self._copy_reset_id is not None:
             try:
                 self.root.after_cancel(self._copy_reset_id)
@@ -2591,13 +2566,21 @@ class ChuandengUploaderApp:
                 pass
             self._copy_reset_id = None
 
-    def _copy_result_url(self) -> None:
-        url = self.result_var.get().strip()
-        if not url:
-            messagebox.showinfo("还没有链接", "请先上传文件。",
+    def _copy_current_links(self) -> None:
+        urls = [
+            str(record.get("url") or "").strip()
+            for record in self.current_records
+            if isinstance(record, dict)
+        ]
+        urls = [url for url in urls if url]
+        if not urls:
+            messagebox.showinfo("还没有本次上传链接",
+                                "先上传文件，再来复制。",
                                 parent=self.root)
             return
-        if not self._copy_text(url, "下载链接已复制，去传灯提交页粘贴吧。"):
+        if not self._copy_text(
+                "\n".join(urls),
+                f"已复制 {len(urls)} 条链接（一行一个），可以粘到传灯提交页了。"):
             return
         self.copy_button.configure(text="已复制！")
         if self._copy_reset_id is not None:
