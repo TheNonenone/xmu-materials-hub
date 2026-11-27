@@ -79,7 +79,9 @@ export default function Rank() {
             style={{ width: 200 }}
             value={college}
             onChange={(e) => set({ scope: 'college', college: e.target.value })}
+            aria-label="学院"
           >
+            <option value="">全部学院</option>
             {(data?.colleges ?? []).map((c) => (
               <option key={c.college} value={c.college}>
                 {c.college}

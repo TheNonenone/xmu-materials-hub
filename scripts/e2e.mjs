@@ -716,6 +716,61 @@ async function main() {
     '学院筛选只返回该学院',
   );
 
+  const searchByCollege = await call(
+    `/api/materials?size=50&q=${encodeURIComponent('信息学院')}`,
+    { session: student },
+  );
+  ok(
+    (searchByCollege.data?.items ?? []).some((x) => x.id === linkId),
+    '关键词可以匹配学院名',
+  );
+  const searchByTitle = await call(
+    `/api/materials?size=50&q=${encodeURIComponent('E2E 链接 A')}`,
+    { session: student },
+  );
+  ok(
+    (searchByTitle.data?.items ?? []).some((x) => x.id === linkId),
+    '关键词可以匹配资料名',
+  );
+  const sortDownloads = await call('/api/materials?size=50&sort=downloads', { session: student });
+  const downloadCounts = (sortDownloads.data?.items ?? []).map((x) => x.download_count);
+  ok(
+    downloadCounts.every((value, index) => index === 0 || downloadCounts[index - 1] >= value),
+    '按下载量排序',
+  );
+  const sortLikes = await call('/api/materials?size=50&sort=likes', { session: student });
+  const likeCounts = (sortLikes.data?.items ?? []).map((x) => x.like_count);
+  ok(
+    likeCounts.every((value, index) => index === 0 || likeCounts[index - 1] >= value),
+    '按点赞量排序',
+  );
+
+  const collectionSub = await call('/api/submissions/links', {
+    method: 'POST',
+    session: qa,
+    body: {
+      title: `E2E 集合院榜 ${RUN}`,
+      material_type: 'collection',
+      college: '信息学院',
+      links: [{ url: `https://example.com/${RUN}/collection-ranking.pdf` }],
+      commitments: [true, true, true],
+    },
+  });
+  const collectionId = collectionSub.data?.created?.[0]?.id;
+  ok(Boolean(collectionId), '创建集合条目用于院榜测试');
+  await call(`/api/owner/verdict/${collectionId}`, {
+    method: 'POST',
+    session: admin,
+    body: { decision: 'publish', notes: '院榜测试发布' },
+  });
+  const collectionRank = await call(
+    '/api/rankings?scope=college&metric=downloads&type=collection',
+  );
+  ok(
+    (collectionRank.data?.colleges ?? []).some((c) => c.college === '信息学院'),
+    '集合院榜能列出学院',
+  );
+
   const coursePage = await call(`/api/courses/${encodeURIComponent(linkCourseCode)}`);
   eq(coursePage.status, 200, '课程页可公开访问');
   ok((coursePage.data?.items ?? []).some((x) => x.id === linkId), '课程页聚合到这份资料');

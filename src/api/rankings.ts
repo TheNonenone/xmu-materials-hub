@@ -17,9 +17,10 @@ export async function rankings(c: ApiContext): Promise<Response> {
     : 'lecture_notes';
   const college = (q.get('college') ?? '').trim().slice(0, 60);
   const orderCol = metric === 'likes' ? 's.like_count' : 's.download_count';
+  const dbType = materialTypeToDb(type);
 
   const where: string[] = ["s.status = 'published'", 's.material_type = ?'];
-  const binds: unknown[] = [materialTypeToDb(type)];
+  const binds: unknown[] = [dbType];
   if (scope === 'college' && college) {
     where.push('s.college = ?');
     binds.push(college);
@@ -58,7 +59,7 @@ export async function rankings(c: ApiContext): Promise<Response> {
      ORDER BY total DESC, count DESC
      LIMIT 30`,
   )
-    .bind(type)
+    .bind(dbType)
     .all<{ college: string; total: number; count: number }>();
 
   const items: RankItem[] = (rows.results ?? []).map((r) => ({

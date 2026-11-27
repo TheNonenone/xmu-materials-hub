@@ -430,3 +430,10 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
 - 公开资料/榜单响应移除 `term` 字段，页面不再显示「上传学期」；DB `term` 仅用于命名。
 - 无课程资料（`general`）不再显示「未分类」，课程标签与课程链接直接省略。
 - 后台条目管理中，已发布条目不再显示「一票通过 / 一票否决」，只保留编辑信息与改状态。
+
+### 3.27 榜单院榜与搜索排序（2026-11-28）
+
+- 修复院榜学院为空：`/api/rankings` 的 `colleges` 聚合与条目查询统一使用 `materialTypeToDb(type)`，集合类型（DB `textbook_notes`）也能列出学院。
+- 院榜学院下拉补「全部学院」。
+- 找资料搜索框改为「资料名/学院」，`q` 新增 `college LIKE`。
+- 排序新增 `downloads` / `likes`，分别按下载量、点赞量倒序。

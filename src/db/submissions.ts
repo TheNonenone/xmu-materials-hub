@@ -42,8 +42,10 @@ function buildPublicFilters(f: MaterialFilters): {
 
   if (f.q) {
     const kw = f.q.trim();
-    where.push('(s.course_code = ? OR s.title LIKE ? OR s.course_name LIKE ? OR s.teacher LIKE ? OR s.tags LIKE ?)');
-    binds.push(kw.toLowerCase(), `%${kw}%`, `%${kw}%`, `%${kw}%`, `%${kw}%`);
+    where.push(
+      '(s.course_code = ? OR s.title LIKE ? OR s.course_name LIKE ? OR s.teacher LIKE ? OR s.tags LIKE ? OR s.college LIKE ?)',
+    );
+    binds.push(kw.toLowerCase(), `%${kw}%`, `%${kw}%`, `%${kw}%`, `%${kw}%`, `%${kw}%`);
   }
   if (f.course) {
     where.push('s.course_code = ?');
@@ -72,6 +74,10 @@ function buildPublicFilters(f: MaterialFilters): {
   const orderBinds: unknown[] = [];
   if (f.sort === 'old') {
     order = 'ORDER BY s.published_at ASC';
+  } else if (f.sort === 'downloads') {
+    order = 'ORDER BY s.download_count DESC, s.published_at DESC';
+  } else if (f.sort === 'likes') {
+    order = 'ORDER BY s.like_count DESC, s.published_at DESC';
   } else if (exact) {
     order =
       'ORDER BY CASE WHEN s.course_code = ? THEN 0 WHEN s.course_code LIKE ? THEN 1 ELSE 2 END, s.published_at DESC';

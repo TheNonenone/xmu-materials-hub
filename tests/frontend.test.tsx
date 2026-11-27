@@ -224,6 +224,9 @@ describe('前端页面冒烟测试', () => {
     await waitFor(() => expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy());
     expect(screen.getByLabelText('学院')).toBeTruthy();
     expect(screen.getByRole('option', { name: '全部学院' })).toBeTruthy();
+    expect(screen.getByPlaceholderText('资料名/学院')).toBeTruthy();
+    expect(screen.getByRole('option', { name: '下载量' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: '点赞量' })).toBeTruthy();
     expect(screen.queryByText(/学期/)).toBeNull();
   });
 
@@ -350,15 +353,19 @@ describe('前端页面冒烟测试', () => {
     expect(screen.getByText('4. 上传助手（Windows）')).toBeTruthy();
   });
 
-  it('排行榜渲染三类', async () => {
+  it('排行榜渲染四类，院榜有学院选项', async () => {
     renderAt('/rank');
     await waitFor(() => expect(screen.getByRole('heading', { name: '榜单' })).toBeTruthy());
     expect(screen.getByText('下载榜')).toBeTruthy();
     expect(screen.getByText('笔记')).toBeTruthy();
     expect(screen.getByText('试卷')).toBeTruthy();
     expect(screen.getByText('课件')).toBeTruthy();
+    expect(screen.getByText('集合')).toBeTruthy();
     expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
     expect(screen.getAllByText('数学科学学院').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: '院榜' }));
+    await waitFor(() => expect(screen.getByRole('option', { name: '全部学院' })).toBeTruthy());
+    expect(screen.getByRole('option', { name: '数学科学学院' })).toBeTruthy();
   });
 
   it('后台总览与各子页渲染', async () => {

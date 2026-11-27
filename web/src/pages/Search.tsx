@@ -55,7 +55,7 @@ export default function Search() {
         <div className="page-head">
           <div>
             <h1>找资料</h1>
-            <p className="sub">登录后可按课程、教师、学院、类型检索。</p>
+            <p className="sub">登录后可按资料名、学院、课程、教师、类型检索。</p>
           </div>
         </div>
         <PublicSummaryPanel />
@@ -79,7 +79,7 @@ export default function Search() {
           <input
             className="input"
             style={{ flex: '1 1 260px' }}
-            placeholder="课程代码 / 课程名 / 教师"
+            placeholder="资料名/学院"
             value={qInput}
             onChange={(e) => setQInput(e.target.value)}
             aria-label="关键词"
@@ -100,9 +100,11 @@ export default function Search() {
               </option>
             ))}
           </select>
-          <select className="input" value={sort} onChange={(e) => update({ sort: e.target.value, page: '1' })}>
+          <select className="input" value={sort} onChange={(e) => update({ sort: e.target.value, page: '1' })} aria-label="排序">
             <option value="new">最新</option>
             <option value="old">最早</option>
+            <option value="downloads">下载量</option>
+            <option value="likes">点赞量</option>
           </select>
           <button className="btn btn-primary" type="submit">
             搜索
