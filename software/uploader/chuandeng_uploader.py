@@ -934,7 +934,7 @@ class ChuandengUploaderApp:
         ttk.Label(row, text="GitHub 令牌").grid(
             row=0, column=0, sticky="w", padx=(0, self._px(6)))
         self.token_entry = ttk.Entry(row, textvariable=self.token_var,
-                                     show="•", width=42)
+                                     show="•", width=34)
         self.token_entry.grid(row=0, column=1, sticky="ew")
 
         self.show_token_check = ttk.Checkbutton(
@@ -952,7 +952,7 @@ class ChuandengUploaderApp:
             text=("在 GitHub 生成一个只用来上传的令牌；它只保存在这台电脑。"
                   "遇到问题可点右上角「使用说明」。"),
             style="Hint.TLabel",
-            wraplength=self._px(760),
+            wraplength=self._px(520),
             justify="left",
         )
         hint.grid(row=1, column=0, sticky="w", pady=(self._px(4), 0))
@@ -972,7 +972,7 @@ class ChuandengUploaderApp:
                                       command=self._check_or_create_repo)
         self.repo_button.grid(row=0, column=2, padx=(self._px(8), self._px(10)))
 
-        ttk.Label(frame, text="公开仓库，用来放资料；没有就自动新建",
+        ttk.Label(frame, text="公开仓库，没有会自动新建",
                   style="Hint.TLabel").grid(row=0, column=3, sticky="w")
 
     def _build_upload_frame(self, parent) -> None:
@@ -988,7 +988,7 @@ class ChuandengUploaderApp:
                                 pady=(self._px(2), self._px(4)))
 
         self.file_label = ttk.Label(frame, textvariable=self.file_var,
-                                    style="Hint.TLabel", anchor="w", width=28)
+                                    style="Hint.TLabel", anchor="w", width=22)
         self.file_label.grid(row=0, column=1, sticky="ew",
                              padx=(self._px(12), self._px(8)),
                              pady=(self._px(2), self._px(4)))
@@ -1065,7 +1065,7 @@ class ChuandengUploaderApp:
         toolbar = ttk.Frame(frame)
         toolbar.grid(row=0, column=0, sticky="ew", pady=(0, self._px(4)))
         toolbar.columnconfigure(0, weight=1)
-        ttk.Label(toolbar, text="双击复制链接；可标记是否已提交到传灯或删除记录",
+        ttk.Label(toolbar, text="双击复制；可标记或删除记录",
                   style="Hint.TLabel").grid(row=0, column=0, sticky="w")
 
         self.copy_history_button = ttk.Button(
@@ -1099,10 +1099,10 @@ class ChuandengUploaderApp:
             tree_frame, columns=columns, show="headings", height=4,
             selectmode="browse")
         headings = {
-            "submitted": ("传灯提交", self._px(88)),
-            "time": ("上传时间", self._px(125)),
-            "file": ("文件", self._px(205)),
-            "url": ("下载链接", self._px(370)),
+            "submitted": ("传灯提交", self._px(72)),
+            "time": ("上传时间", self._px(96)),
+            "file": ("文件", self._px(145)),
+            "url": ("下载链接", self._px(240)),
         }
         for key, (text, width) in headings.items():
             self.history_tree.heading(key, text=text)
@@ -2590,8 +2590,12 @@ class ChuandengUploaderApp:
         width = min(width, max_width)
         height = min(height, max_height)
 
-        self.root.minsize(min(self._px(860), width),
-                          min(self._px(580), height))
+        # 允许 Windows 把窗口拖到屏幕一侧分屏；最小宽度不能超过半屏，
+        # 否则系统会把“半屏”放大到 3/5 屏并且看起来无法缩放。
+        min_width = min(self._px(560), max(self._px(480), screen_w // 2))
+        min_height = min(self._px(520), max(self._px(400), screen_h - self._px(80)))
+        self.root.resizable(True, True)
+        self.root.minsize(min_width, min_height)
         x = max(0, (screen_w - width) // 2)
         y = max(0, (screen_h - height) // 2 - self._px(20))
         self.root.geometry(f"{width}x{height}+{x}+{y}")
