@@ -378,7 +378,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
 - 首次登录必须用邮箱验证码：新账号没有 `password_hash`，密码登录必然失败；密码只能在登录后设置。
 - 「我的」页新增「登录密码」区块：未设置时是「设置密码」；已设置时是「修改密码」，需要当前密码。
 - 用验证码登录的会话（`SessionData.method='code'`）可直接重设密码，作为忘记密码的兜底；用密码登录的会话必须提供当前密码。
-- 密码以 PBKDF2-SHA256（210000 次、16 字节随机盐）存储，长度 8–72 位；预置测试账号的 salted SHA-256 格式继续兼容。
+- 密码以 PBKDF2-SHA256（100000 次、16 字节随机盐）存储，长度 8–72 位；预置测试账号的 salted SHA-256 格式继续兼容。
 - `GET /api/me` 返回 `has_password`；设置/修改写审计 `password_set` / `password_changed`，不记录密码本身。
 - 登录页常驻小字给出学生邮箱入口 `https://mail.stu.xmu.edu.cn/`。
 - 限流：设置密码每用户 10 次/10 分钟；密码登录失败 5 次锁 30 分钟（沿用旧逻辑）。
@@ -407,3 +407,4 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
 - 账号安全：Cloudflare、Resend、GitHub 都开 2FA；D1 导出不要放在项目目录。
 - 题库第二题「下面说法错误的是：」原来的 `correct_index` 配错（指向了正确说法），已改为「网站可以收集正在被售卖的资料…」这一项；同时把排序从 0/0 改为 0/1。
 - 管理端删除选项时会同步修正“正确答案”下标（`web/src/lib/quiz-form.ts`）；答题未通过时页面会显示得分与「回去对照提交须知」的提示。
+- 密码 PBKDF2 迭代从 210000 降到 100000：线上 Worker 在 150000 次以上会校验失败（2026-11-28 用真实账号复现），100000 次实测可登录。

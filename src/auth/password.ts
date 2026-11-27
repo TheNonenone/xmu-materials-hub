@@ -1,6 +1,8 @@
 import { constantTimeEqual, toHex } from '../lib/crypto';
 
-const ITERATIONS = 210000;
+// Cloudflare Workers 的 CPU 限制下，PBKDF2 150k 次以上会在线上校验失败；
+// 100k 是生产实测可用的上限（2026-11-28 用真实账号验证过）。
+const ITERATIONS = 100000;
 const PREFIX = 'pbkdf2';
 
 /** 用户自设密码的长度范围（与前端提示保持一致） */

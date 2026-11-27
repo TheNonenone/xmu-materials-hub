@@ -17,7 +17,7 @@ describe('密码哈希', () => {
     const a = await hashPassword('lampada-2026');
     const b = await hashPassword('lampada-2026');
     expect(a).not.toBe(b);
-    expect(a.startsWith('pbkdf2$210000$')).toBe(true);
+    expect(a.startsWith('pbkdf2$100000$')).toBe(true);
     await expect(verifyPassword('lampada-2026', a)).resolves.toBe(true);
     await expect(verifyPassword('lampada-2026', b)).resolves.toBe(true);
     await expect(verifyPassword('lampada-2027', a)).resolves.toBe(false);

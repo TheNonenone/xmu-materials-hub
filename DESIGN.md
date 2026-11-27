@@ -1414,7 +1414,7 @@ TURNSTILE_SECRET
 - `POST /api/me/password`：`{current_password?, new_password}`，长度 8–72 位。
 - 用验证码登录的会话（`SessionData.method='code'`）可免当前密码重设，作为忘记密码的兜底；用密码登录的会话必须提供当前密码。
 - `publicUser` 增加 `has_password`；会话新增 `method` 字段。
-- 密码用 PBKDF2-SHA256（210000 次、16 字节随机盐）保存；预置测试账号的 salted SHA-256 继续兼容。
+- 密码用 PBKDF2-SHA256（100000 次、16 字节随机盐）保存；预置测试账号的 salted SHA-256 继续兼容。
 - 审计 `password_set` / `password_changed`（不含密码本身）；设置密码限流 10 次/10 分钟，密码登录沿用 5 次失败锁 30 分钟。
 - 密码登录失败不区分「账号不存在」与「还没设置密码」，避免被用来枚举账号。
 
@@ -1447,3 +1447,4 @@ TURNSTILE_SECRET
 - 题库第二题「下面说法错误的是：」的 `correct_index` 修正为「网站可以收集正在被售卖的资料…」一项，排序从 0/0 改为 0/1。
 - 管理端删除选项时同步修正正确答案下标（`web/src/lib/quiz-form.ts`），避免删除正确项前面的选项后答案错位。
 - `.tmp/` 中的生产库导出与带个人浏览器的整屏截图已清理；源码仓库暂无 remote，若公开需先重写 git 历史。
+- 密码 PBKDF2 迭代从 210000 降到 100000：线上 Worker 在 150000 次以上会校验失败（2026-11-28 用真实账号复现）；100000 次实测可登录。
