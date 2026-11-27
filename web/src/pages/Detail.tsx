@@ -7,6 +7,25 @@ import { Card, Empty, ErrorBox, Loading, LoginGate, StatusPill, formatBytes, for
 import { MATERIAL_TYPES, STATUS_LABELS, type MaterialDetail, type QuotaInfo } from '../../../shared/types';
 import { courseLabel, termLabel } from '../../../shared/naming';
 
+function displaySource(item: MaterialDetail): string {
+  if (item.content_kind === 'github' && item.repo_owner && item.repo_name) {
+    return `https://github.com/${item.repo_owner}/${item.repo_name}/releases`;
+  }
+  const raw = item.source_url ?? item.download_url;
+  try {
+    const u = new URL(raw);
+    if (u.hostname === 'github.com') {
+      const parts = u.pathname.split('/').filter(Boolean);
+      if (parts.length >= 4 && parts[2] === 'releases') {
+        return `https://github.com/${parts[0]}/${parts[1]}/releases`;
+      }
+    }
+  } catch {
+    // keep the original URL if it cannot be parsed
+  }
+  return raw;
+}
+
 export default function Detail() {
   const { id } = useParams();
   const { user } = useAuth();
@@ -48,10 +67,7 @@ export default function Detail() {
 
   const typeMeta = MATERIAL_TYPES.find((t) => t.value === item.material_type);
   const unavailable = item.status !== 'published';
-  const sourceHref =
-    item.content_kind === 'github' && item.repo_owner && item.repo_name && item.tag
-      ? `https://github.com/${item.repo_owner}/${item.repo_name}/releases/tag/${item.tag}`
-      : item.source_url ?? item.download_url;
+  const sourceHref = displaySource(item);
   const host = (() => {
     try {
       return new URL(item.source_url ?? item.download_url).hostname;
