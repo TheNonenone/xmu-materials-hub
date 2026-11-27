@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
-import { Card, formatDate } from '../ui';
+import { Card, LampMark, formatDate } from '../ui';
 
 interface HomeAnnouncement {
   title: string;
@@ -110,7 +110,9 @@ export default function Home() {
             </div>
           ) : (
             <div className="home-notice-empty">
-              <span className="home-notice-empty-icon" aria-hidden>灯</span>
+              <span className="home-notice-empty-icon" aria-hidden>
+                <LampMark size={20} />
+              </span>
               <div>
                 <b>暂无公告</b>
                 <p>新的通知会出现在这里。</p>

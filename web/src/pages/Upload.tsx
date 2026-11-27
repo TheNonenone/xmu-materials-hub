@@ -6,7 +6,7 @@ import { useDocumentTitle, useAsync } from '../lib/hooks';
 import { readImageAsDataUrl } from '../lib/files';
 import { MAX_LINKS_PER_BATCH, parseLinkInput } from '../lib/link-input';
 import { Turnstile } from '../Turnstile';
-import { Card, ErrorBox, Field, Spinner } from '../ui';
+import { Card, ErrorBox, Field, Modal, Spinner } from '../ui';
 import { MATERIAL_TYPES, type MaterialType } from '../../../shared/types';
 
 const COLLEGES = [
@@ -46,6 +46,20 @@ interface Created {
   skipped: { url: string; reason: string }[];
 }
 
+interface LinkRow {
+  id: string;
+  url: string;
+  title: string;
+}
+
+function newLinkRow(): LinkRow {
+  return {
+    id: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+    url: '',
+    title: '',
+  };
+}
+
 export default function Upload() {
   useDocumentTitle('上传');
   const { user, config } = useAuth();
@@ -62,10 +76,10 @@ export default function Upload() {
         .catch(() => null),
     [],
   );
-  const [linkText, setLinkText] = useState('');
-  const parsed = useMemo(() => parseLinkInput(linkText), [linkText]);
+  const [rows, setRows] = useState<LinkRow[]>(() => [newLinkRow()]);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchText, setBatchText] = useState('');
   const [form, setForm] = useState({
-    title: '',
     course_name: '',
     material_type: 'lecture_notes' as MaterialType,
     college: '',
@@ -83,16 +97,78 @@ export default function Upload() {
   const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<Created | null>(null);
 
-  const filled = parsed.links;
+  const rowResults = useMemo(
+    () =>
+      rows.map((row) => {
+        const value = row.url.trim();
+        if (!value) return { url: null as string | null, error: null as string | null, filled: false };
+        const parsed = parseLinkInput(value);
+        if (parsed.links.length > 1) {
+          return { url: null, error: '一个方框只能填一个链接，多个链接请用「批量上传」', filled: true };
+        }
+        if (parsed.errors.length > 0) {
+          return { url: null, error: parsed.errors[0]!.message, filled: true };
+        }
+        if (parsed.links.length === 0) {
+          return { url: null, error: '链接格式有误', filled: true };
+        }
+        return { url: parsed.links[0]!, error: null as string | null, filled: true };
+      }),
+    [rows],
+  );
+  const batchParsed = useMemo(() => parseLinkInput(batchText), [batchText]);
+  const validRows = rows
+    .map((row, index) => ({ row, url: rowResults[index]!.url }))
+    .filter((x): x is { row: LinkRow; url: string } => Boolean(x.url));
+  const filledCount = rowResults.filter((r) => r.filled).length;
+  const linkInputError = rowResults.some((r) => r.error);
+  const missingTitles = validRows.filter((x) => x.row.title.trim().length < 2).length;
+  const existingForBatch = rows.filter((row) => row.url.trim() || row.title.trim()).length;
+  const batchAvailable = Math.max(0, MAX_LINKS_PER_BATCH - existingForBatch);
+  const batchTooMany = batchParsed.links.length > batchAvailable;
   const quota = linkQuota.data;
-  const quotaBlocked =
-    !!quota && (quota.remaining <= 0 || filled.length > quota.remaining);
-  const linkInputError = parsed.errors.length > 0 || parsed.overflow;
+  const quotaBlocked = !!quota && (quota.remaining <= 0 || validRows.length > quota.remaining);
   const turnstileRequired = !config?.dev_mode && Boolean(config?.turnstile_site_key);
   const typeMeta = MATERIAL_TYPES.find((t) => t.value === form.material_type);
 
   function update<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
     setForm((f) => ({ ...f, [key]: value }));
+  }
+
+  function updateRow(id: string, patch: Partial<Pick<LinkRow, 'url' | 'title'>>) {
+    setRows((prev) => prev.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+  }
+
+  function addRow() {
+    setRows((prev) => (prev.length >= MAX_LINKS_PER_BATCH ? prev : [...prev, newLinkRow()]));
+  }
+
+  function removeRow(id: string) {
+    setRows((prev) => {
+      if (prev.length <= 1) return [newLinkRow()];
+      return prev.filter((row) => row.id !== id);
+    });
+  }
+
+  function openBatch() {
+    setBatchText('');
+    setBatchOpen(true);
+  }
+
+  function confirmBatch() {
+    if (
+      batchParsed.links.length === 0 ||
+      batchParsed.errors.length > 0 ||
+      batchParsed.overflow ||
+      batchTooMany
+    ) {
+      return;
+    }
+    const base = rows.filter((row) => row.url.trim() || row.title.trim());
+    const generated = batchParsed.links.slice(0, batchAvailable).map((url) => ({ ...newLinkRow(), url }));
+    setRows([...base, ...generated]);
+    setBatchOpen(false);
+    setBatchText('');
   }
 
   async function pickPreview(e: ChangeEvent<HTMLInputElement>) {
@@ -113,12 +189,14 @@ export default function Upload() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (validRows.length === 0 || linkInputError || missingTitles > 0) return;
     setBusy(true);
     setError(null);
     setResult(null);
     try {
+      const batchTitle = validRows[0]!.row.title.trim();
       const res = await api.post<Created>('/api/submissions/links', {
-        title: form.title,
+        title: batchTitle,
         course_name: form.course_name || undefined,
         material_type: form.material_type,
         college: form.college || undefined,
@@ -126,12 +204,12 @@ export default function Upload() {
         description: form.description || undefined,
         tags: form.tags.split(/[,，\s]+/).filter(Boolean),
         preview_url: preview || undefined,
-        links: filled.map((url) => ({ url })),
+        links: validRows.map((x) => ({ url: x.url, title: x.row.title.trim() })),
         commitments,
         turnstileToken: token,
       });
       setResult(res);
-      setLinkText('');
+      setRows([newLinkRow()]);
       linkQuota.reload();
     } catch (err) {
       setError(err);
@@ -199,7 +277,7 @@ export default function Upload() {
       <div className="page-head">
         <div>
           <h1>上传</h1>
-          <p className="sub">把链接粘进方框，一行一个。文件放你自己的仓库或网盘，本站不存文件。</p>
+          <p className="sub">一个链接一个方框，每个链接单独填标题；需要批量时点「批量上传」。</p>
         </div>
         <Link className="btn btn-ghost btn-sm" to="/help">
           怎么拿链接
@@ -214,49 +292,78 @@ export default function Upload() {
             <span className="step-badge">1</span>
             <div>
               <h2>粘贴链接</h2>
-              <p>一行一个链接，最多 100 个；文件仍放在你自己的 GitHub 仓库或网盘。</p>
+              <p>一个链接一个方框；每个链接单独填标题。需要一次加多个时，点「批量上传」。</p>
             </div>
           </div>
-          <Field
-            label="链接"
-            required
-            hint="一行一个链接，最多 100 个；从上传助手复制后可以直接粘贴。"
-          >
-            <textarea
-              className="input link-textarea"
-              value={linkText}
-              onChange={(e) => setLinkText(e.target.value)}
-              rows={8}
-              spellCheck={false}
-              placeholder={'https://github.com/you/xmu-materials/releases/download/…/笔记.pdf\nhttps://github.com/you/xmu-materials/releases/download/…/试卷.pdf'}
-            />
-          </Field>
 
-          {parsed.errors.length > 0 ? (
+          <div className="upload-tools">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={addRow}
+              disabled={rows.length >= MAX_LINKS_PER_BATCH}
+            >
+              + 增加一个链接
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={openBatch}>
+              批量上传…
+            </button>
+            <span className="tiny muted">
+              {rows.length} 个链接框 · 每批最多 {MAX_LINKS_PER_BATCH} 个
+            </span>
+          </div>
+
+          <div className="link-rows">
+            {rows.map((row, index) => {
+              const rowResult = rowResults[index]!;
+              return (
+                <div className="link-row" key={row.id}>
+                  <div className="link-row-top">
+                    <span className="link-row-no">#{index + 1}</span>
+                    <button type="button" className="link-btn small" onClick={() => removeRow(row.id)}>
+                      删除
+                    </button>
+                  </div>
+                  <Field label="下载链接" required hint="一个方框只放一个链接">
+                    <input
+                      className="input"
+                      value={row.url}
+                      onChange={(e) => updateRow(row.id, { url: e.target.value })}
+                      placeholder="https://github.com/you/xmu-materials/releases/download/…/笔记.pdf"
+                      spellCheck={false}
+                    />
+                  </Field>
+                  {rowResult.error ? <p className="field-msg">{rowResult.error}</p> : null}
+                  <Field label="标题" required hint="这个链接对应的资料标题">
+                    <input
+                      className="input"
+                      value={row.title}
+                      maxLength={120}
+                      onChange={(e) => updateRow(row.id, { title: e.target.value })}
+                      placeholder="例如：高数期末复习提纲"
+                    />
+                  </Field>
+                </div>
+              );
+            })}
+          </div>
+
+          {linkInputError ? (
             <div className="notice notice-danger mt-2">
               <strong>链接格式有误</strong>
-              <p className="tiny">要求一行一个链接；如果一次粘了多个，请用换行分开。</p>
-              <ul className="link-error-list">
-                {parsed.errors.slice(0, 6).map((e) => (
-                  <li key={e.line}>
-                    第 {e.line} 行：{e.message}
-                  </li>
-                ))}
-                {parsed.errors.length > 6 ? <li>还有 {parsed.errors.length - 6} 行没显示…</li> : null}
-              </ul>
+              <p className="tiny">一个方框只能填一个链接；需要一次粘贴多个，请点「批量上传」。</p>
             </div>
           ) : null}
 
-          {parsed.overflow ? (
+          {missingTitles > 0 ? (
             <div className="notice notice-warn mt-2">
-              <strong>一次最多 {MAX_LINKS_PER_BATCH} 个链接</strong>
-              <p className="tiny">这次填了 {filled.length} 个，请分批提交。</p>
+              <strong>还有 {missingTitles} 个链接标题没填好</strong>
+              <p className="tiny">每个文件都要有自己的标题（至少 2 个字），审核通过后才能被正确检索。</p>
             </div>
           ) : null}
 
-          <p className={`tiny mt-1 ${linkInputError ? 'text-danger' : 'muted'}`}>
-            已识别 {filled.length} 个有效链接
-            {parsed.errors.length > 0 ? `，${parsed.errors.length} 行格式有误` : ''}；每批最多 {MAX_LINKS_PER_BATCH} 个。
+          <p className={`tiny mt-1 ${linkInputError || missingTitles > 0 ? 'text-danger' : 'muted'}`}>
+            已填 {filledCount} 个链接；每个链接都要填标题。每批最多 {MAX_LINKS_PER_BATCH} 个。
           </p>
 
           {quota ? (
@@ -264,8 +371,8 @@ export default function Upload() {
               今日已提交 {quota.used} / {quota.limit} 个链接，还剩 {quota.remaining} 个。
               {quota.remaining <= 0
                 ? ' 今天的额度已用完。'
-                : filled.length > quota.remaining
-                  ? ` 本次填了 ${filled.length} 个，超过剩余额度。`
+                : filledCount > quota.remaining
+                  ? ` 本次填了 ${filledCount} 个，超过剩余额度。`
                   : ''}
             </p>
           ) : null}
@@ -283,19 +390,11 @@ export default function Upload() {
             <span className="step-badge">2</span>
             <div>
               <h2>资料信息</h2>
-              <p>标题和类型必填，课程、学院、简介等建议填写，方便同学检索。</p>
+              <p>这些信息对这一批链接都生效；每个链接的标题在上一步单独填写。</p>
             </div>
           </div>
 
           <div className="form-grid">
-            <Field label="标题" required>
-              <input
-                className="input"
-                value={form.title}
-                onChange={(e) => update('title', e.target.value)}
-                placeholder="例如：高数期末复习提纲"
-              />
-            </Field>
             <Field label="类型" required hint={typeMeta?.definition}>
               <select
                 className="input"
@@ -416,17 +515,88 @@ export default function Upload() {
                 busy ||
                 quotaBlocked ||
                 linkInputError ||
-                filled.length === 0 ||
-                !form.title.trim() ||
+                validRows.length === 0 ||
+                missingTitles > 0 ||
                 !commitments.every(Boolean) ||
                 (turnstileRequired && !token)
               }
             >
-              {busy ? '提交中…' : `提交 ${filled.length} 条`}
+              {busy ? '提交中…' : `提交 ${validRows.length} 条`}
             </button>
           </div>
         </Card>
       </form>
+
+      {batchOpen ? (
+        <Modal title="批量上传" onClose={() => setBatchOpen(false)} wide>
+          <p className="small muted">
+            一行一个链接。确定后，每个链接会生成一个链接框；标题在生成后逐个填写。
+          </p>
+          <div className="mt-2">
+            <Field label="链接列表" hint="一行一个，最多 100 个">
+              <textarea
+                className="input link-textarea"
+                rows={8}
+                value={batchText}
+                onChange={(e) => setBatchText(e.target.value)}
+                spellCheck={false}
+                autoFocus
+                placeholder={'https://github.com/you/xmu-materials/releases/download/…/笔记.pdf\nhttps://github.com/you/xmu-materials/releases/download/…/试卷.pdf'}
+              />
+            </Field>
+          </div>
+
+          {batchParsed.errors.length > 0 ? (
+            <div className="notice notice-danger mt-2">
+              <strong>链接格式有误</strong>
+              <ul className="link-error-list">
+                {batchParsed.errors.slice(0, 6).map((e) => (
+                  <li key={e.line}>
+                    第 {e.line} 行：{e.message}
+                  </li>
+                ))}
+                {batchParsed.errors.length > 6 ? <li>还有 {batchParsed.errors.length - 6} 行没显示…</li> : null}
+              </ul>
+            </div>
+          ) : null}
+
+          {batchParsed.overflow ? (
+            <div className="notice notice-warn mt-2">
+              <strong>一次最多 {MAX_LINKS_PER_BATCH} 个链接</strong>
+            </div>
+          ) : null}
+
+          {batchTooMany ? (
+            <div className="notice notice-warn mt-2">
+              <strong>链接框会超过上限</strong>
+              <p className="tiny">
+                当前已有 {existingForBatch} 个链接框，这里最多还能生成 {batchAvailable} 个。
+              </p>
+            </div>
+          ) : null}
+
+          <p className="tiny muted mt-1">将生成 {batchParsed.links.length} 个链接框。</p>
+
+          <div className="modal-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setBatchOpen(false)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={confirmBatch}
+              disabled={
+                batchParsed.links.length === 0 ||
+                batchParsed.errors.length > 0 ||
+                batchParsed.overflow ||
+                batchTooMany
+              }
+            >
+              确定，生成 {batchParsed.links.length} 个链接框
+            </button>
+          </div>
+        </Modal>
+      ) : null}
     </>
   );
 }

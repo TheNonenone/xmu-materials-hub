@@ -231,27 +231,62 @@ describe('前端页面冒烟测试', () => {
     expect(screen.getByText('♥ 3')).toBeTruthy();
   });
 
-  it('上传页渲染链接方框', async () => {
+  it('上传页默认一个链接一个方框，并提供批量上传', async () => {
     const view = renderAt('/submit');
-    await waitFor(() => expect(view.container.querySelector('textarea.link-textarea')).toBeTruthy());
-    expect(screen.getByText(/把链接粘进方框，一行一个/)).toBeTruthy();
-    expect(screen.getByText(/已识别 0 个有效链接/)).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        view.container.querySelector('input[placeholder^="https://github.com/you"]'),
+      ).toBeTruthy(),
+    );
+    expect(screen.getByRole('button', { name: /批量上传/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /\+ 增加一个链接/ })).toBeTruthy();
+    expect(screen.getByText(/已填 0 个链接/)).toBeTruthy();
     expect(screen.getByText(/提交 0 条/)).toBeTruthy();
+    expect(screen.getByPlaceholderText('例如：高数期末复习提纲')).toBeTruthy();
   });
 
-  it('上传页把同一行的多个链接判为格式错误', async () => {
+  it('批量上传会为每行链接生成一个链接框', async () => {
     const view = renderAt('/submit');
+    await waitFor(() => expect(screen.getByRole('button', { name: /批量上传/ })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /批量上传/ }));
+
     const box = await waitFor(() => {
-      const el = view.container.querySelector('textarea.link-textarea');
+      const el = document.querySelector('textarea.link-textarea');
       expect(el).toBeTruthy();
       return el as HTMLTextAreaElement;
     });
+
     fireEvent.change(box, {
       target: { value: 'https://example.com/a.pdf https://example.com/b.pdf' },
     });
     await waitFor(() => expect(screen.getByText('链接格式有误')).toBeTruthy());
     expect(screen.getByText(/这一行里有多个链接，请一行一个/)).toBeTruthy();
-    expect(screen.getByText(/已识别 0 个有效链接/)).toBeTruthy();
+
+    fireEvent.change(box, {
+      target: { value: 'https://example.com/a.pdf\nhttps://example.com/b.pdf' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /确定，生成 2 个链接框/ }));
+
+    await waitFor(() =>
+      expect(
+        view.container.querySelectorAll('input[placeholder^="https://github.com/you"]'),
+      ).toHaveLength(2),
+    );
+    expect(screen.getAllByPlaceholderText('例如：高数期末复习提纲')).toHaveLength(2);
+  });
+
+  it('单个链接框粘贴多个链接会提示格式错误', async () => {
+    const view = renderAt('/submit');
+    const input = await waitFor(() => {
+      const el = view.container.querySelector('input[placeholder^="https://github.com/you"]');
+      expect(el).toBeTruthy();
+      return el as HTMLInputElement;
+    });
+    fireEvent.change(input, {
+      target: { value: 'https://example.com/a.pdf https://example.com/b.pdf' },
+    });
+    await waitFor(() => expect(screen.getByText('链接格式有误')).toBeTruthy());
+    expect(screen.getAllByText(/一个方框只能填一个链接/).length).toBeGreaterThan(0);
   });
 
   it('个人中心渲染（空状态）', async () => {

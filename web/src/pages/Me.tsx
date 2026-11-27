@@ -123,7 +123,7 @@ export default function Me() {
   }
 
   const items = data?.items ?? [];
-  const initial = (user?.display_name || user?.github_login || user?.edu_email || '?').slice(0, 1);
+  const initial = (user?.display_name || user?.github_login || '同学').slice(0, 1);
 
   return (
     <>

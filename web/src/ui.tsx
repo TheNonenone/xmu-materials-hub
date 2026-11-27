@@ -16,6 +16,18 @@ export function Card({ children, className, style }: { children: ReactNode; clas
   );
 }
 
+export function LampMark({ size = 24 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 64 64" width={size} height={size} aria-hidden focusable="false">
+      <path d="M32 8c5 7 9 12 9 19a9 9 0 1 1-18 0c0-7 4-12 9-19Z" fill="currentColor" />
+      <path d="M32 21c2.4 3.3 4.2 5.7 4.2 8.6a4.2 4.2 0 1 1-8.4 0c0-2.9 1.8-5.3 4.2-8.6Z" fill="var(--lamp-soft)" />
+      <rect x="22" y="40" width="20" height="4" rx="2" fill="currentColor" />
+      <rect x="25" y="47" width="14" height="3.5" rx="1.75" fill="currentColor" />
+      <rect x="28" y="53" width="8" height="3" rx="1.5" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function Modal({
   title,
   children,
@@ -97,7 +109,7 @@ export function Empty({ title, hint, action }: { title: string; hint?: ReactNode
   return (
     <div className="empty">
       <div className="empty-mark" aria-hidden>
-        ○
+        <LampMark size={22} />
       </div>
       <p className="empty-title">{title}</p>
       {hint ? <p className="empty-hint">{hint}</p> : null}

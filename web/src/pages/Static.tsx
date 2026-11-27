@@ -13,7 +13,9 @@ export function Guide() {
         <h2>提交前请确认</h2>
         <ol>
           <li>请先把文件放到<strong>你自己的 GitHub 仓库或网盘</strong>，本站不保存任何文件。</li>
-          <li>链接粘在一个方框里，<strong>一行一个</strong>，每批最多 100 个；贴公开可下载的 https 链接，不要贴网盘提取页。</li>
+          <li>
+            一个链接一个方框，每个链接<strong>单独填标题</strong>；多个链接可以点「批量上传」一次拆成多个方框。每批最多 100 个，贴公开可下载的 https 链接，不要贴网盘提取页。
+          </li>
           <li>请选择<strong>类型</strong>（笔记 / 试卷 / 课件 / 集合），并尽量填写课程与学院；这些信息用于检索和院榜。</li>
           <li>
             <strong>绝对不要上传</strong>：任何正在售卖的资料、从他人店铺或网站爬取的内容、含他人个人信息的材料。
@@ -65,8 +67,9 @@ export function Disclaimer() {
       </ul>
 
       <h2>本站不做什么</h2>
-      <table className="data mt-2">
-        <tbody>
+      <div className="table-wrap mt-2">
+        <table className="data">
+          <tbody>
           <tr>
             <td className="nowrap">不存储、不中转任何文件</td>
             <td>文件由分享者托管；我们不承担存储与传播责任</td>
@@ -91,8 +94,9 @@ export function Disclaimer() {
             <td className="nowrap">不自动抓取、不自动收录</td>
             <td>所有条目都来自用户主动提交</td>
           </tr>
-        </tbody>
-      </table>
+          </tbody>
+        </table>
+      </div>
 
       <h2>第一条红线</h2>
       <p>
