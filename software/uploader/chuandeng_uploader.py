@@ -1252,16 +1252,23 @@ class ChuandengUploaderApp:
         self._set_repo_badge("● 仓库未准备", "bad")
 
     def _open_readme(self) -> None:
+        frozen = bool(getattr(sys, "frozen", False))
+        exe_dir = Path(sys.executable).resolve().parent if frozen else Path(__file__).resolve().parent
+        meipass = Path(getattr(sys, "_MEIPASS", "")) if getattr(sys, "_MEIPASS", None) else None
         candidates = [
+            exe_dir / "使用说明.md",
+            exe_dir / "README.md",
+            meipass / "README.md" if meipass else None,
             README_PATH,
+            Path(__file__).resolve().parent.parent / "README.md",
             Path(__file__).resolve().parent / "README.md",
         ]
-        readme = next((path for path in candidates if path.is_file()), None)
+        readme = next((path for path in candidates if path and path.is_file()), None)
         if readme is None:
             messagebox.showwarning(
                 "找不到使用说明",
                 "没有找到使用说明文件。\n\n"
-                "请确认 software/README.md 还在原来的位置。",
+                "请确认「使用说明.md」和软件放在同一个文件夹。",
                 parent=self.root,
             )
             return

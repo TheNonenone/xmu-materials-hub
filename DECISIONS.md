@@ -104,3 +104,7 @@
 
 - 2026-11-27 澄清：历史记录的标记含义是「是否已经提交到传灯网站」，不是「是否上传到 GitHub」。改用新字段 `submitted_to_site`（默认 false/未提交），旧 `uploaded` 字段不再用于显示；按钮改为「标记已提交 / 标记未提交」。
 - 2026-11-27 上传助手的「上传到 GitHub」按钮移到窗口右侧，位于「去传灯提交页」按钮正上方。
+
+- 2026-11-27 上传助手打包为 Windows 单文件 exe（PyInstaller onefile + windowed，图标使用站点图标），zip 内附 `使用说明.md`；`software/release/` 不提交。
+- 2026-11-27 上传助手使用说明精简为 exe 用户版：删除 Python/cmd/开发与 PAT 创建步骤，只保留打开、连接、仓库、上传/复制、历史标记/删除、常见问题与安全。
+- 2026-11-27 `_open_readme` 兼容打包：优先 exe 同级 `使用说明.md`/`README.md`，其次 PyInstaller 内置 README，最后开发目录。

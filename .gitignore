@@ -9,3 +9,4 @@ __pycache__/
 *.local
 .DS_Store
 Thumbs.db
+software/release/

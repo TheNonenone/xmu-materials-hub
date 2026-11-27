@@ -288,3 +288,22 @@ tests/              单元测试 + 页面冒烟测试
 - 分别测 Coremail、QQ 邮箱、163、Gmail，不要只测一个。
 
 > 注意：登录验证码是事务邮件，不要加 `List-Unsubscribe` 或“营销”字样；也不要把验证码放到图片里。
+
+### 3.11 上传助手打包（Windows exe）
+
+```
+python -m pip install pyinstaller
+python -m PyInstaller --noconfirm --clean --onefile --windowed ^
+  --name "传灯上传助手" ^
+  --icon ".tmp\chuandeng.ico" ^
+  --add-data "software\README.md;." ^
+  --distpath "software\release" ^
+  --workpath ".tmp\pyinstaller\build" ^
+  --specpath ".tmp\pyinstaller" ^
+  "software\uploader\chuandeng_uploader.py"
+```
+
+- 产物：`software/release/传灯上传助手.exe`（约 13MB，未签名，首次运行 SmartScreen 会提示）。
+- 把 `software/README.md` 复制成 `software/release/使用说明.md`，与 exe 一起打 zip 发给用户。
+- `software/release/` 已在 `.gitignore` 中，不提交构建产物。
+- 程序会把 README 一并打包作为兜底；exe 同目录有 `使用说明.md` 时优先打开外部文件。
