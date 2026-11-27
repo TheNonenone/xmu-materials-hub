@@ -19,10 +19,11 @@ import {
   findActiveWhitelist,
   revokeWhitelist,
 } from '../db/whitelist';
-import { listUsers, setUserRole, setUserStatus } from '../db/users';
+import { listUsers, setUserRole, setUserStatus, findUserById } from '../db/users';
 import { normalizeCourseCode } from '../../shared/naming';
 import { parseJsonArray, parseJsonObject } from '../db/map';
 import { STATUSES } from '../../shared/types';
+import { getQuota, getQuotasForUsers } from '../quota';
 
 function paging(c: ApiContext): { limit: number; offset: number } {
   const q = c.url.searchParams;
@@ -349,6 +350,7 @@ export async function users(c: ApiContext): Promise<Response> {
   await requireAdmin(c.env, c.request);
   const { limit, offset } = paging(c);
   const data = await listUsers(c.env.DB, { q: c.url.searchParams.get('q'), limit, offset });
+  const quotas = await getQuotasForUsers(c.env.DB, data.items, nowSec());
   return json({
     items: data.items.map((u) => ({
       id: u.id,
@@ -360,11 +362,45 @@ export async function users(c: ApiContext): Promise<Response> {
       probation: u.probation === 1,
       created_at: u.created_at,
       last_login_at: u.last_login_at,
+      quota: quotas.get(u.id) ?? null,
     })),
     total: data.total,
     limit,
     offset,
   });
+}
+
+export async function changeQuota(c: ApiContext): Promise<Response> {
+  const admin = await requireAdmin(c.env, c.request);
+  const target = c.params.id ?? '';
+  const targetUser = await findUserById(c.env.DB, target);
+  if (!targetUser) fail(404, 'NOT_FOUND');
+  const body = await readJson<{ daily_limit?: unknown; monthly_limit?: unknown }>(c.request);
+  const parseLimit = (raw: unknown, field: string): number | null => {
+    if (raw === null || raw === undefined || raw === '') return null;
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 0 || n > 10000) {
+      fail(400, 'BAD_REQUEST', `${field} 必须是 0–10000 的整数，留空表示自动`);
+    }
+    return n;
+  };
+  const daily = parseLimit(body.daily_limit, '每日额度');
+  const monthly = parseLimit(body.monthly_limit, '每月额度');
+  await c.env.DB.prepare(
+    'UPDATE users SET quota_daily_limit = ?, quota_monthly_limit = ? WHERE id = ?',
+  )
+    .bind(daily, monthly, target)
+    .run();
+  const quota = await getQuota(c.env.DB, target, nowSec());
+  await writeAudit(c.env.DB, {
+    actorId: admin.id,
+    action: 'set_quota',
+    targetType: 'user',
+    targetId: target,
+    payload: { daily_limit: daily, monthly_limit: monthly },
+    now: nowSec(),
+  });
+  return json({ ok: true, quota });
 }
 
 export async function changeRole(c: ApiContext): Promise<Response> {

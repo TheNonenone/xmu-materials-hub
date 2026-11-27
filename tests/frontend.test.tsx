@@ -144,6 +144,22 @@ function route(url: URL): Response {
   if (p === '/api/messages') return json({ items: [], unread: 0 });
   if (p === '/api/messages/unread') return json({ unread: 0 });
   if (p === '/api/me/stats') return json({ uploads: 0, likes: 0, downloads: 0, badge: { key: 'none', name: '路人' } });
+  if (p === '/api/me/quota')
+    return json({
+      quota: {
+        daily_limit: 16,
+        daily_used: 0,
+        daily_remaining: 16,
+        monthly_limit: 150,
+        monthly_used: 0,
+        monthly_remaining: 150,
+        daily_bonus: 0,
+        monthly_bonus: 0,
+        published_count: 0,
+        override_daily: null,
+        override_monthly: null,
+      },
+    });
   if (p === '/api/courses') return json({ items: [] });
   if (p === '/api/rankings') return json(rankFixture);
   if (p === '/api/materials') return json({ items: [material], total: 1, page: 1, size: 20 });

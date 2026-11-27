@@ -14,7 +14,7 @@ import {
   formatBytes,
   formatDate,
 } from '../ui';
-import { MATERIAL_TYPES, STATUSES, STATUS_LABELS, type SubmissionStatus } from '../../../shared/types';
+import { MATERIAL_TYPES, STATUSES, STATUS_LABELS, type QuotaInfo, type SubmissionStatus } from '../../../shared/types';
 import { termLabel } from '../../../shared/naming';
 import { ACTION_LABELS, Modal, OwnerVerdict } from './AdminParts';
 
@@ -618,6 +618,7 @@ interface AdminUser {
   probation: boolean;
   created_at: number;
   last_login_at: number | null;
+  quota: QuotaInfo | null;
 }
 
 export function UsersPage() {
@@ -634,6 +635,9 @@ export function UsersPage() {
   const [target, setTarget] = useState<AdminUser | null>(null);
   const [role, setRole] = useState<'student' | 'reviewer' | 'admin'>('reviewer');
   const [banReason, setBanReason] = useState('');
+  const [quotaTarget, setQuotaTarget] = useState<AdminUser | null>(null);
+  const [dailyInput, setDailyInput] = useState('');
+  const [monthlyInput, setMonthlyInput] = useState('');
 
   async function changeRole() {
     if (!target) return;
@@ -672,6 +676,31 @@ export function UsersPage() {
     setActionError(null);
     try {
       await api.post(`/api/owner/users/${user.id}/probation`, { probation: false });
+      reload();
+    } catch (err) {
+      setActionError(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function openQuota(user: AdminUser) {
+    setQuotaTarget(user);
+    setDailyInput(user.quota?.override_daily != null ? String(user.quota.override_daily) : '');
+    setMonthlyInput(user.quota?.override_monthly != null ? String(user.quota.override_monthly) : '');
+    setActionError(null);
+  }
+
+  async function saveQuota() {
+    if (!quotaTarget) return;
+    setBusy(quotaTarget.id);
+    setActionError(null);
+    try {
+      await api.post(`/api/admin/users/${quotaTarget.id}/quota`, {
+        daily_limit: dailyInput.trim() === '' ? null : Number(dailyInput),
+        monthly_limit: monthlyInput.trim() === '' ? null : Number(monthlyInput),
+      });
+      setQuotaTarget(null);
       reload();
     } catch (err) {
       setActionError(err);
@@ -722,6 +751,7 @@ export function UsersPage() {
                 <th>角色</th>
                 <th>身份</th>
                 <th>状态</th>
+                <th>下载额度</th>
                 <th>最近登录</th>
                 <th />
               </tr>
@@ -747,6 +777,28 @@ export function UsersPage() {
                     <span className={`badge ${u.status === 'active' ? 'badge-green' : 'badge-red'}`}>
                       {u.status === 'active' ? '正常' : '已封禁'}
                     </span>
+                  </td>
+                  <td className="tiny nowrap">
+                    {u.quota ? (
+                      <>
+                        <div>
+                          日 {u.quota.daily_used}/{u.quota.daily_limit}
+                          {u.quota.daily_bonus > 0 ? `（+${u.quota.daily_bonus}）` : ''}
+                        </div>
+                        <div>
+                          月 {u.quota.monthly_used}/{u.quota.monthly_limit}
+                          {u.quota.monthly_bonus > 0 ? `（+${u.quota.monthly_bonus}）` : ''}
+                        </div>
+                        {u.quota.override_daily != null || u.quota.override_monthly != null ? (
+                          <span className="badge badge-blue">手动额度</span>
+                        ) : null}{' '}
+                        <button className="link-btn small" onClick={() => openQuota(u)}>
+                          调整
+                        </button>
+                      </>
+                    ) : (
+                      '—'
+                    )}
                   </td>
                   <td className="tiny nowrap">{formatDate(u.last_login_at, true)}</td>
                   <td className="right nowrap">
@@ -795,6 +847,51 @@ export function UsersPage() {
               取消
             </button>
             <button className="btn btn-primary" onClick={changeRole} disabled={busy === target.id}>
+              保存
+            </button>
+          </div>
+        </Modal>
+      ) : null}
+
+      {quotaTarget ? (
+        <Modal title={`下载额度：${quotaTarget.edu_email}`} onClose={() => setQuotaTarget(null)}>
+          {actionError ? <div style={{ marginBottom: 12 }}><ErrorBox error={actionError} /></div> : null}
+          <div className="notice mt-1">
+            留空 = 自动：每日 {16 + (quotaTarget.quota?.daily_bonus ?? 0)} 次、每月{' '}
+            {150 + (quotaTarget.quota?.monthly_bonus ?? 0)} 次。
+            <br />
+            已发布资料会带来上传奖励：每日 +2（最多 +20），每月 +5（最多 +50）。
+          </div>
+          <div className="form-grid mt-2">
+            <Field label="每日额度" hint="留空使用自动值">
+              <input
+                className="input"
+                type="number"
+                min={0}
+                max={10000}
+                value={dailyInput}
+                onChange={(e) => setDailyInput(e.target.value)}
+                placeholder="自动"
+              />
+            </Field>
+            <Field label="每月额度" hint="留空使用自动值">
+              <input
+                className="input"
+                type="number"
+                min={0}
+                max={10000}
+                value={monthlyInput}
+                onChange={(e) => setMonthlyInput(e.target.value)}
+                placeholder="自动"
+              />
+            </Field>
+          </div>
+          <p className="tiny muted mt-2">手动额度会覆盖自动值；清空两个输入框保存即可恢复自动。</p>
+          <div className="modal-actions">
+            <button className="btn btn-ghost" onClick={() => setQuotaTarget(null)}>
+              取消
+            </button>
+            <button className="btn btn-primary" onClick={saveQuota} disabled={busy === quotaTarget.id}>
               保存
             </button>
           </div>

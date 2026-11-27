@@ -21,6 +21,7 @@ import * as rankings from './api/rankings';
 import * as messages from './api/messages';
 import * as broken from './api/broken';
 import * as userStats from './api/user-stats';
+import * as quota from './api/quota';
 
 const routes: Route[] = [
   // 健康检查 / 配置 / 统计
@@ -46,6 +47,7 @@ const routes: Route[] = [
   { method: 'GET', path: '/api/courses', handler: materials.courseSuggest },
   { method: 'GET', path: '/api/courses/:code', handler: materials.coursePage },
   { method: 'GET', path: '/api/me/stats', handler: userStats.myStats },
+  { method: 'GET', path: '/api/me/quota', handler: quota.myQuota },
   { method: 'GET', path: '/api/messages', handler: messages.listMessages },
   { method: 'GET', path: '/api/messages/unread', handler: messages.unreadCount },
   { method: 'POST', path: '/api/messages/:id/read', handler: messages.markRead },
@@ -85,6 +87,7 @@ const routes: Route[] = [
   { method: 'GET', path: '/api/admin/users', handler: admin.users },
   { method: 'POST', path: '/api/admin/users/:id/role', handler: admin.changeRole },
   { method: 'POST', path: '/api/admin/users/:id/status', handler: admin.changeUserStatus },
+  { method: 'POST', path: '/api/admin/users/:id/quota', handler: admin.changeQuota },
   { method: 'GET', path: '/api/admin/audit', handler: admin.auditLog },
 
   // 权利人通道（免登录）

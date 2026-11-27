@@ -20,6 +20,7 @@ export const ACTION_LABELS: Record<string, string> = {
   grant_owner_bootstrap: '脚本设置站点所有者',
   ban_user: '封禁账号',
   unban_user: '解除封禁',
+  set_quota: '调整下载额度',
   grant_teacher_auth: '新增教师授权',
   revoke_teacher_auth: '撤销教师授权',
   user_created: '新用户登录',

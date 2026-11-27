@@ -4,7 +4,7 @@ import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { Card, Empty, ErrorBox, Loading, LoginGate, StatusPill, formatBytes, formatDate } from '../ui';
-import { MATERIAL_TYPES, STATUS_LABELS, type MaterialDetail } from '../../../shared/types';
+import { MATERIAL_TYPES, STATUS_LABELS, type MaterialDetail, type QuotaInfo } from '../../../shared/types';
 import { courseLabel, termLabel } from '../../../shared/naming';
 
 export default function Detail() {
@@ -18,14 +18,22 @@ export default function Detail() {
   const [likeError, setLikeError] = useState<unknown>(null);
   const [likeState, setLikeState] = useState<{ liked: boolean; count: number } | null>(null);
   const [downloadState, setDownloadState] = useState<{ downloaded: boolean; count: number } | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [reporting, setReporting] = useState(false);
   const [reportMsg, setReportMsg] = useState<string | null>(null);
+  const quotaState = useAsync<{ quota: QuotaInfo } | null>(
+    () => (user ? api.get<{ quota: QuotaInfo }>('/api/me/quota') : Promise.resolve(null)),
+    [user?.id],
+  );
+  const quota = quotaState.data?.quota ?? null;
   const item = data?.item ?? null;
   useDocumentTitle(item?.title ?? '资料');
 
   useEffect(() => {
     setLikeState(null);
     setDownloadState(null);
+    setDownloadError(null);
   }, [id]);
 
   if (!user) return <LoginGate next={`/m/${id ?? ''}`} />;
@@ -75,13 +83,57 @@ export default function Detail() {
   const likeCount = likeState?.count ?? item.like_count;
   const downloaded = downloadState?.downloaded ?? item.downloaded_by_me;
   const downloadCount = downloadState?.count ?? item.download_count;
+  const quotaExhausted = !!quota && (quota.daily_remaining <= 0 || quota.monthly_remaining <= 0);
 
-  function handleDownload() {
-    if (!downloaded) {
-      setDownloadState({ downloaded: true, count: downloadCount + 1 });
+  async function handleDownload() {
+    if (!item || downloading) return;
+    if (quotaExhausted) {
+      setDownloadError(
+        quota.daily_remaining <= 0
+          ? `今日下载额度已用完（${quota.daily_used}/${quota.daily_limit}）。`
+          : `本月下载额度已用完（${quota.monthly_used}/${quota.monthly_limit}）。`,
+      );
+      return;
     }
-    // 302 跳转在另一个标签页里完成，稍后回读服务端计数
-    window.setTimeout(reload, 1600);
+    // 先同步开一个空白页，避免 fetch 后 window.open 被拦截
+    const tab = window.open('', '_blank');
+    if (!tab) {
+      setDownloadError('浏览器拦截了新窗口，请允许本站弹窗后再试。');
+      return;
+    }
+    setDownloading(true);
+    setDownloadError(null);
+    try {
+      const res = await fetch(`/api/materials/${item.id}/download?format=json`, {
+        headers: { 'x-requested-with': 'XMLHttpRequest' },
+      });
+      const payload = (await res.json().catch(() => null)) as
+        | { url?: string; quota?: QuotaInfo; error?: { message?: string } }
+        | null;
+      if (!res.ok) {
+        tab.close();
+        setDownloadError(payload?.error?.message ?? '下载失败，请稍后重试。');
+        quotaState.reload();
+        return;
+      }
+      const target = payload?.url;
+      if (!target) {
+        tab.close();
+        setDownloadError('下载地址为空，请报告失效。');
+        return;
+      }
+      tab.location.href = target;
+      if (!downloaded) {
+        setDownloadState({ downloaded: true, count: downloadCount + 1 });
+      }
+      quotaState.reload();
+      window.setTimeout(reload, 1600);
+    } catch (err) {
+      tab.close();
+      setDownloadError((err as Error).message);
+    } finally {
+      setDownloading(false);
+    }
   }
 
   async function reportBroken() {
@@ -207,22 +259,34 @@ export default function Detail() {
           <h3>{item.content_kind === 'link' ? '打开源文件' : '去 GitHub 下载'}</h3>
           <p>文件由分享者托管，本站只做跳转。</p>
           {item.status === 'published' ? (
-            <a
+            <button
               className="btn btn-primary btn-block"
-              href={`/api/materials/${item.id}/download`}
-              target="_blank"
-              rel="noreferrer noopener"
               onClick={handleDownload}
+              disabled={downloading || quotaExhausted}
             >
-              下载
-            </a>
+              {downloading
+                ? '正在打开…'
+                : quotaExhausted
+                  ? quota.daily_remaining <= 0
+                    ? '今日额度已用完'
+                    : '本月额度已用完'
+                  : '下载'}
+            </button>
           ) : (
             <button className="btn btn-block" disabled>当前不可下载</button>
           )}
+          {quota ? (
+            <p style={{ marginTop: 8 }}>
+              今日剩余 {quota.daily_remaining}/{quota.daily_limit} 次 · 本月剩余{' '}
+              {quota.monthly_remaining}/{quota.monthly_limit} 次
+              {quota.daily_bonus > 0 ? `（上传奖励 +${quota.daily_bonus}）` : ''}
+            </p>
+          ) : null}
+          {downloadError ? <p style={{ marginTop: 8, color: '#ffd0c8' }}>{downloadError}</p> : null}
           {downloaded ? (
-            <p style={{ marginTop: 8 }}>你已下载过；这个账号重复下载不再计数，文件仍可再次打开。</p>
+            <p style={{ marginTop: 8 }}>你已下载过；再次下载仍会占用额度，但下载量不会重复增加。</p>
           ) : (
-            <p style={{ marginTop: 8 }}>同一账号每份资料只计一次下载。</p>
+            <p style={{ marginTop: 8 }}>每次成功下载都会占用一次额度；同一资料只计一次下载量。</p>
           )}
           <p style={{ marginTop: 10 }}>{host ? `来源：${host}` : ''}</p>
         </div>

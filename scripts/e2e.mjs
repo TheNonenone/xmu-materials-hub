@@ -686,6 +686,55 @@ async function main() {
   eq(afterOwn.data?.item?.download_count, 2, '提交者本人下载也计数一次');
   eq(afterOwn.data?.item?.downloaded_by_me, true, '详情标记本人已下载');
 
+  // v6：下载额度（基础 16/150；上传通过审核有奖励；管理员可覆盖）
+  const qaQuota = await call('/api/me/quota', { session: qa });
+  eq(qaQuota.data?.quota?.daily_limit, 18, '有 1 份已发布资料时每日额度 18');
+  eq(qaQuota.data?.quota?.monthly_limit, 155, '有 1 份已发布资料时每月额度 155');
+  eq(qaQuota.data?.quota?.daily_bonus, 2, '每日上传奖励 +2');
+
+  const quotaUser = await login(`quota+${RUN}@stu.xmu.edu.cn`);
+  const quotaMe = await call('/api/me', { session: quotaUser });
+  const quotaUserId = quotaMe.data?.user?.id;
+  ok(Boolean(quotaUserId), '拿到额度测试用户 ID');
+  const q0 = await call('/api/me/quota', { session: quotaUser });
+  eq(q0.data?.quota?.daily_limit, 16, '新用户每日基础额度 16');
+  eq(q0.data?.quota?.monthly_limit, 150, '新用户每月基础额度 150');
+  for (let i = 0; i < 16; i += 1) {
+    const r = await call(`/api/materials/${linkId}/download?format=json`, { session: quotaUser });
+    eq(r.status, 200, `第 ${i + 1} 次下载在额度内`);
+  }
+  const quotaFull = await call('/api/me/quota', { session: quotaUser });
+  eq(quotaFull.data?.quota?.daily_used, 16, '额度用满 16 次');
+  eq(quotaFull.data?.quota?.daily_remaining, 0, '今日剩余 0');
+  const blocked = await call(`/api/materials/${linkId}/download?format=json`, { session: quotaUser });
+  eq(blocked.status, 429, '第 17 次被每日额度拦住');
+  eq(blocked.data?.error?.code, 'DOWNLOAD_LIMIT', '返回 DOWNLOAD_LIMIT');
+
+  const override = await call(`/api/admin/users/${quotaUserId}/quota`, {
+    method: 'POST',
+    session: admin,
+    body: { daily_limit: 100, monthly_limit: 100 },
+  });
+  eq(override.data?.quota?.daily_limit, 100, '管理员可以把每日额度改为 100');
+  eq(override.data?.quota?.monthly_limit, 100, '管理员可以把每月额度改为 100');
+  const afterOverride = await call(`/api/materials/${linkId}/download?format=json`, { session: quotaUser });
+  eq(afterOverride.status, 200, '提高额度后可以继续下载');
+
+  await call(`/api/admin/users/${quotaUserId}/quota`, {
+    method: 'POST',
+    session: admin,
+    body: { daily_limit: 100, monthly_limit: 1 },
+  });
+  const monthlyBlocked = await call(`/api/materials/${linkId}/download?format=json`, { session: quotaUser });
+  eq(monthlyBlocked.status, 429, '每月额度用完后也会被拦住');
+  await call(`/api/admin/users/${quotaUserId}/quota`, {
+    method: 'POST',
+    session: admin,
+    body: { daily_limit: null, monthly_limit: null },
+  });
+  const quotaRestored = await call('/api/me/quota', { session: quotaUser });
+  eq(quotaRestored.data?.quota?.daily_limit, 16, '清空覆盖后恢复自动额度');
+
   const likeOn = await call(`/api/materials/${linkId}/like`, { method: 'POST', session: student });
   eq(likeOn.data?.liked, true, '可以点赞');
   eq(likeOn.data?.like_count, 1, '点赞计数 +1');

@@ -13,6 +13,8 @@ export interface UserRow {
   status: 'active' | 'suspended';
   is_owner: number;
   probation: number;
+  quota_daily_limit?: number | null;
+  quota_monthly_limit?: number | null;
   created_at: number;
   last_login_at: number | null;
 }

@@ -21,6 +21,7 @@ export default function Help() {
         <div className="help-step"><b>①</b><span>用学校邮箱登录（不用注册）。</span></div>
         <div className="help-step"><b>②</b><span>搜索课程代码或课程名，点开资料。</span></div>
         <div className="help-step"><b>③</b><span>点「下载」跳到分享者的文件链接；喜欢就点个 ♥。</span></div>
+        <p className="tiny muted">下载有每日/每月额度，详情页会显示剩余次数；上传资料通过审核会增加额度。</p>
         <img className="help-img" src="/help/site-home.png" alt="首页示意图" loading="lazy" />
       </Card>
 

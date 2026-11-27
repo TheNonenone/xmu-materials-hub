@@ -261,6 +261,20 @@ export interface RankingResponse {
   colleges: { college: string; total: number; count: number }[];
 }
 
+export interface QuotaInfo {
+  daily_limit: number;
+  daily_used: number;
+  daily_remaining: number;
+  monthly_limit: number;
+  monthly_used: number;
+  monthly_remaining: number;
+  daily_bonus: number;
+  monthly_bonus: number;
+  published_count: number;
+  override_daily: number | null;
+  override_monthly: number | null;
+}
+
 export interface MessageItem {
   id: string;
   title: string;
