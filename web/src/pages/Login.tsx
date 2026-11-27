@@ -185,7 +185,6 @@ export default function Login() {
             <button className="btn btn-primary btn-block" type="submit" disabled={busy || !email}>
               {busy ? '正在发送…' : '发送验证码'}
             </button>
-            {noCodeButton}
           </form>
         ) : (
           <form className="stack mt-2" onSubmit={verify}>

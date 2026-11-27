@@ -202,7 +202,7 @@ pnpm exec wrangler d1 export chuandeng --remote --output backup-$(date +%F).sql
 - **链接批量上传**：`/submit` 只收链接，每行一条，最多 20 条；同一链接自动去重。审核员打开链接下载核对，审核页不再显示哈希/大小。
 - **下载与点赞**：登录用户点「下载」会走 `/api/materials/:id/download`（302 跳到源链接），同一用户同一资料只计一次下载量；每次成功下载都消耗每日/每月额度。点赞每人一次，可取消。
 - **榜单**：`/rank` 公开可读，下载榜 / 点赞榜 × 总榜 / 院榜；院榜按资料的 `college` 过滤。
-- **个人资料**：`/me` 改昵称、换头像（≤200KB，存 KV）；预览图同理 ≤600KB。
+- **个人资料**：`/me` 改昵称、换头像（≤800KB，存 KV）；预览图同理 ≤600KB。
 - **主题**：右上角切换 纸白 / 护眼 / 夜间，存 localStorage。
 - **桌面上传助手**：`software/uploader/`（Python 3 + tkinter，仅标准库）；用法见 `docs/help/3-上传助手.md`。
 - **帮助文档**：`docs/help/` 三份 md + 截图；站内 `/help` 是精简版。
@@ -390,3 +390,9 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
 - 上传助手：上传记录列「传灯提交」改为「标记」（已标记 / 未标记，默认未标记），数据字段仍是 `submitted_to_site`。
 - 上传助手：新增「批量复制」按钮，打开记录窗口后可复制全部 / 选中 / 未标记链接，粘贴出来一行一个。
 - 站内下载包 `web/public/downloads/chuandeng-uploader.zip` 已重新打包（含新版 exe 与使用说明）；`software/release/` 为本地构建产物，不入库。
+
+### 3.22 验证码提示时机、头像上限与下载框文案
+
+- 「没收到验证码？」按钮只在验证码发送成功后出现；发送前不显示。
+- 头像上限 800KB（`src/api/profile.ts` 的 `AVATAR_MAX_BYTES` 与「我的」页读取限制一致）。
+- 资料详情页下载框去掉额度说明与「来源：域名」；来源仍在详情信息区的「来源」一行展示。

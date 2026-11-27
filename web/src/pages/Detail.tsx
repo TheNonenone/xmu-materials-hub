@@ -302,10 +302,7 @@ export default function Detail() {
           {downloadError ? <p style={{ marginTop: 8, color: '#ffd0c8' }}>{downloadError}</p> : null}
           {downloaded ? (
             <p style={{ marginTop: 8 }}>你已下载过；再次下载仍会占用额度，但下载量不会重复增加。</p>
-          ) : (
-            <p style={{ marginTop: 8 }}>每次成功下载都会占用一次额度；同一资料只计一次下载量。</p>
-          )}
-          <p style={{ marginTop: 10 }}>{host ? `来源：${host}` : ''}</p>
+          ) : null}
         </div>
 
         <Card className="mt-2">

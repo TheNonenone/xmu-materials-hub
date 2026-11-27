@@ -43,9 +43,12 @@ export function errorResponse(err: unknown): Response {
   return json({ error: { code: 'INTERNAL', message: ERROR_CODES.INTERNAL } }, 500);
 }
 
-export async function readJson<T = Record<string, unknown>>(request: Request): Promise<T> {
+export async function readJson<T = Record<string, unknown>>(
+  request: Request,
+  maxBytes = MAX_JSON_BODY,
+): Promise<T> {
   const len = Number(request.headers.get('content-length') ?? '0');
-  if (Number.isFinite(len) && len > MAX_JSON_BODY) {
+  if (Number.isFinite(len) && len > maxBytes) {
     fail(413, 'BAD_REQUEST', '请求体过大');
   }
   const ct = request.headers.get('content-type') ?? '';

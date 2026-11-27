@@ -9,8 +9,10 @@ import { writeAudit } from '../db/audit';
 const IMAGE_RE = /^data:(image\/(png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/;
 const KEY_RE = /^(avatar|preview)_[0-9a-f-]{36}_[0-9a-z]{8,32}$/;
 
-export const AVATAR_MAX_BYTES = 200 * 1024;
+export const AVATAR_MAX_BYTES = 800 * 1024;
 export const PREVIEW_MAX_BYTES = 600 * 1024;
+/** 图片以 dataURL 传输，base64 会膨胀约 1/3，这里单独放宽请求体上限（其余接口仍是 64KB） */
+const IMAGE_JSON_MAX_BYTES = 2 * 1024 * 1024;
 
 interface StoreOptions {
   kind: 'avatar' | 'preview';
@@ -62,7 +64,7 @@ export async function updateProfile(c: ApiContext): Promise<Response> {
 
 export async function uploadAvatar(c: ApiContext): Promise<Response> {
   const user = await requireUser(c.env, c.request);
-  const body = await readJson<{ dataUrl?: unknown }>(c.request);
+  const body = await readJson<{ dataUrl?: unknown }>(c.request, IMAGE_JSON_MAX_BYTES);
   const url = await storeImage(c, body.dataUrl, { kind: 'avatar', maxBytes: AVATAR_MAX_BYTES });
   // 旧头像不再引用就删掉，避免 KV 里堆垃圾
   if (user.avatar?.startsWith('/api/images/')) {
@@ -75,7 +77,7 @@ export async function uploadAvatar(c: ApiContext): Promise<Response> {
 
 export async function uploadPreview(c: ApiContext): Promise<Response> {
   await requireUser(c.env, c.request);
-  const body = await readJson<{ dataUrl?: unknown }>(c.request);
+  const body = await readJson<{ dataUrl?: unknown }>(c.request, IMAGE_JSON_MAX_BYTES);
   const url = await storeImage(c, body.dataUrl, { kind: 'preview', maxBytes: PREVIEW_MAX_BYTES });
   return json({ ok: true, url });
 }

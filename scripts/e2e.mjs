@@ -653,6 +653,14 @@ async function main() {
   ok(/^\/api\/images\/avatar_/.test(avatar.data?.avatar ?? ''), '可以上传头像');
   const avatarGet = await call(avatar.data.avatar);
   eq(avatarGet.status, 200, '头像可公开读取');
+  const midAvatar = `data:image/png;base64,${Buffer.alloc(300 * 1024, 65).toString('base64')}`;
+  const midAvatarRes = await call('/api/me/avatar', { method: 'POST', session: qa, body: { dataUrl: midAvatar } });
+  eq(midAvatarRes.status, 200, '300KB 头像可以上传（上限已放宽到 800KB）');
+  const bigAvatar = `data:image/png;base64,${Buffer.alloc(900 * 1024, 65).toString('base64')}`;
+  const bigAvatarRes = await call('/api/me/avatar', { method: 'POST', session: qa, body: { dataUrl: bigAvatar } });
+  eq(bigAvatarRes.status, 413, '超过 800KB 的头像被拒');
+  const avatarRestore = await call('/api/me/avatar', { method: 'POST', session: qa, body: { dataUrl: pngDataUrl } });
+  eq(avatarRestore.status, 200, '恢复小头像');
   const preview = await call('/api/previews', { method: 'POST', session: qa, body: { dataUrl: pngDataUrl } });
   ok(/^\/api\/images\/preview_/.test(preview.data?.url ?? ''), '可以上传预览图');
 

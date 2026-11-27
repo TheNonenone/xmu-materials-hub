@@ -82,7 +82,7 @@ export default function Me() {
     setBusy('avatar');
     setProfileError(null);
     try {
-      const dataUrl = await readImageAsDataUrl(file, 200 * 1024);
+      const dataUrl = await readImageAsDataUrl(file, 800 * 1024);
       await api.post('/api/me/avatar', { dataUrl });
       await refresh();
       setNotice('头像已更新');
@@ -164,7 +164,7 @@ export default function Me() {
                 已发布 {stats.data.uploads} 份 · 获赞 {stats.data.likes} · 被下载 {stats.data.downloads} 次
               </p>
             ) : null}
-            <p className="tiny muted mt-1">头像 PNG/JPG/WebP，≤200KB；昵称公开显示。</p>
+            <p className="tiny muted mt-1">头像 PNG/JPG/WebP，≤800KB；昵称公开显示。</p>
           </div>
         </div>
 

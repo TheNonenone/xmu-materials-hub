@@ -130,6 +130,7 @@ function route(url: URL): Response {
       : json({ error: { code: 'UNAUTHORIZED', message: '请先登录' } }, 401);
   }
   if (p === '/api/public/summary') return json(summary);
+  if (p === '/api/auth/request-code') return json({ ok: true, dev_code: '123456' });
   if (p === '/api/quiz') {
     return json({
       required: sessionUser?.probation === true,
@@ -355,10 +356,18 @@ describe('前端页面冒烟测试', () => {
     expect(screen.getByRole('tab', { name: '验证码登录' })).toBeTruthy();
   });
 
-  it('登录页「没收到验证码？」弹窗显示文字与邮箱截图', async () => {
+  it('登录页发出验证码后才显示「没收到验证码？」，弹窗含文字与邮箱截图', async () => {
     sessionUser = null;
     const view = renderAt('/login');
     await waitFor(() => expect(screen.getByRole('heading', { name: '校园邮箱登录' })).toBeTruthy());
+    expect(screen.queryByRole('button', { name: '没收到验证码？' })).toBeNull();
+
+    fireEvent.change(view.container.querySelector('input[type=email]') as HTMLInputElement, {
+      target: { value: 'dev.student@stu.xmu.edu.cn' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '发送验证码' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '没收到验证码？' })).toBeTruthy());
+
     fireEvent.click(screen.getByRole('button', { name: '没收到验证码？' }));
     await waitFor(() => expect(screen.getByRole('dialog', { name: '没收到验证码？' })).toBeTruthy());
     const dialog = screen.getByRole('dialog');
