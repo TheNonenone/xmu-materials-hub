@@ -14,7 +14,9 @@ export async function assertTurnstile(
 ): Promise<void> {
   if (devBypass) return;
   if (!env.TURNSTILE_SECRET) {
-    fail(503, 'INTERNAL', '人机校验未配置，请联系管理员');
+    // 还没配 Turnstile 的 key 时不阻塞业务；配好后自动恢复强制校验
+    console.warn('TURNSTILE_SECRET 未配置，跳过人机校验');
+    return;
   }
   if (!token) fail(403, 'TURNSTILE_FAILED');
   const body = new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token, remoteip: ip });

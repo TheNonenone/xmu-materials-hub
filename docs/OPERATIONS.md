@@ -76,11 +76,11 @@ deploy.cmd         # 双击：构建并部署到 chuandeng.xyz（会先确认）
 | Worker | 已部署，绑定 `chuandeng.xyz` + `www.chuandeng.xyz`；`workers.dev` 与 Preview URLs 均已关闭 |
 | 站点所有者 | 你的校园邮箱已预置为 `admin` + `is_owner=1` + `probation=0` |
 | SESSION_SECRET | 已设置（随机 32 字节） |
-| 缺失 secrets | `RESEND_API_KEY`、`GITHUB_PAT`、`TURNSTILE_SECRET`、`TURNSTILE_SITE_KEY` |
+| 缺失 secrets | `GITHUB_PAT`（仅旧四步流程）、Turnstile site/secret（未配置时自动跳过校验） |
 
-> 因此：页面与聚合摘要可以打开，**登录返回 503「邮件服务未配置」**，管理员暂时进不了后台。
-> 补上 Resend key 后登录即可用；补上 PAT 后 GitHub 校验可用；补上 Turnstile 后提交/投诉可用。
-> 生产环境 `/api/health` 只返回 `{ok:true}`，不再暴露依赖配置状态。
+> 因此：页面、登录、链接上传、点赞/榜单、权利通道都可以用。
+> 未配置 Turnstile 时提交/投诉跳过人机校验（只靠登录与限流）；配置 `TURNSTILE_SECRET` + `TURNSTILE_SITE_KEY` 后自动恢复强制。
+> `GITHUB_PAT` 只影响旧的 GitHub Release 四步校验接口，当前前端用链接上传，不需要它。
 
 ### 2.1 建资源（已完成，留作重新初始化时参考）
 

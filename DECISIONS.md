@@ -63,6 +63,8 @@
 - 2026-11-27 学院/系别/预览图均为可选字段；院榜只统计填了学院的条目。
 - 2026-11-27 新增独立桌面上传助手（`software/uploader/`，Python 3 + tkinter，仅标准库），与网站完全解耦；使用 GitHub PAT + API 建仓库/Release/流式上传，Token 只存本机。
 - 2026-11-27 帮助文档写进 `docs/help/`（三份 md + 截图），站内 `/help` 同步展示精简版。
+- 2026-11-27 Turnstile 未配置 `TURNSTILE_SECRET` 时跳过校验（只打警告），配置后自动恢复强制；前端也只在配置了 site key 时要求 token。避免没有 key 时提交/投诉直接 503，用户可先用起来。
+
 
 
 

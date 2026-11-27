@@ -3,7 +3,7 @@
 > **厦大学生学习资料索引站。**
 > 我们不存资料，只负责让你找到它。
 
-**状态**：已上线 **https://chuandeng.xyz**；支持链接批量上传、点赞/下载榜、个人资料、三套主题。登录等依赖 `RESEND_API_KEY`（已配置）；GitHub 校验与 Turnstile 仍需 `GITHUB_PAT` / Turnstile key ｜ 规格见 [DESIGN.md](DESIGN.md)
+**状态**：已上线 **https://chuandeng.xyz**；链接批量上传、点赞/下载榜、个人资料、三套主题、桌面上传助手均可用。`RESEND_API_KEY` 已配置、登录已通；Turnstile 未配置时自动跳过，GitHub PAT 仅旧的四步流程需要 ｜ 规格见 [DESIGN.md](DESIGN.md)
 
 ---
 
@@ -208,7 +208,7 @@ pnpm dev                            # http://127.0.0.1:8787
 - ✅ 站点所有者账号预置（校园邮箱 + admin + is_owner）
 - ✅ 链接批量上传 / 点赞 / 下载榜 / 院榜 / 个人资料 / 三套主题
 - ✅ 独立桌面上传助手 + 图文帮助（`docs/help/`、站内 `/help`）
-- ⬜ 补齐 `GITHUB_PAT`（GitHub 校验）、Turnstile site/secret（提交/投诉）
+- ⬜ 可选的加固：配置 Turnstile（未配置时跳过）、`GITHUB_PAT`（仅旧四步流程用）
 - ⬜ 真实种子数据（人工整理后走 `scripts/seed.mjs --remote`）
 - ⬜ 招募首批审核员（2–3 人）
 - ⬜ 拿到首批教师课件授权（5 位老师）

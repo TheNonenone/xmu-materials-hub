@@ -84,6 +84,8 @@ export default function Upload() {
   const typeMeta = materialTypeMeta(meta.material_type);
   const sourceMeta = sourceTypeMeta(meta.source_type);
   const term = `${meta.year}${meta.season}`;
+  // 只有配置了 Turnstile 才要求 token；未配置时服务端会跳过
+  const turnstileRequired = !config?.dev_mode && Boolean(config?.turnstile_site_key);
 
   const parsedLinks = useMemo(
     () =>
@@ -353,7 +355,7 @@ export default function Upload() {
                 !meta.title.trim() ||
                 !meta.course_code.trim() ||
                 !commitments.every(Boolean) ||
-                (!config?.dev_mode && !token)
+                (turnstileRequired && !token)
               }
             >
               {busy ? '提交中…' : `提交 ${parsedLinks.length} 条`}
