@@ -176,8 +176,7 @@ export default function Detail() {
 
   return (
     <div className="detail-grid">
-      <div>
-        {item.preview_url ? <img className="help-img" src={item.preview_url} alt="预览图" /> : null}
+      <div className="detail-head">
         <div className="detail-badges">
           <span className="badge badge-lamp">{typeMeta?.label ?? item.material_type}</span>
           <span className="badge">{termLabel(item.term)}</span>
@@ -188,7 +187,7 @@ export default function Detail() {
           {item.teacher_authorized ? <span className="badge badge-green">已获教师授权</span> : null}
           {unavailable ? <StatusPill status={item.status} /> : null}
         </div>
-        <h1 style={{ fontSize: 26 }}>{item.title}</h1>
+        <h1>{item.title}</h1>
 
         <div className="row mt-2" style={{ gap: 14 }}>
           <button
@@ -216,6 +215,8 @@ export default function Detail() {
             {typeMeta.forbid ? ` · ${typeMeta.forbid}` : ''}
           </p>
         ) : null}
+
+        {item.preview_url ? <img className="help-img detail-preview" src={item.preview_url} alt="预览图" /> : null}
 
         <Card className="mt-2">
           <dl className="kv">

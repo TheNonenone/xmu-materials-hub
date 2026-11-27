@@ -209,7 +209,14 @@ export default function Upload() {
       {error ? <div style={{ marginBottom: 14 }}><ErrorBox error={error} /></div> : null}
 
       <form onSubmit={submit}>
-        <Card>
+        <Card className="form-section">
+          <div className="form-section-head">
+            <span className="step-badge">1</span>
+            <div>
+              <h2>粘贴链接</h2>
+              <p>一行一个链接，最多 100 个；文件仍放在你自己的 GitHub 仓库或网盘。</p>
+            </div>
+          </div>
           <Field
             label="链接"
             required
@@ -269,8 +276,18 @@ export default function Upload() {
               下载上传助手（Windows）
             </a>
           </p>
+        </Card>
 
-          <div className="form-grid mt-3">
+        <Card className="form-section">
+          <div className="form-section-head">
+            <span className="step-badge">2</span>
+            <div>
+              <h2>资料信息</h2>
+              <p>标题和类型必填，课程、学院、简介等建议填写，方便同学检索。</p>
+            </div>
+          </div>
+
+          <div className="form-grid">
             <Field label="标题" required>
               <input
                 className="input"
@@ -358,8 +375,18 @@ export default function Upload() {
               </Field>
             </div>
           </div>
+        </Card>
 
-          <div className="stack mt-3">
+        <Card className="form-section">
+          <div className="form-section-head">
+            <span className="step-badge">3</span>
+            <div>
+              <h2>确认并提交</h2>
+              <p>勾选下面的承诺后提交；审核通过才会公开。</p>
+            </div>
+          </div>
+
+          <div className="stack">
             {COMMITMENTS.map((text, i) => (
               <label className="check" key={text}>
                 <input

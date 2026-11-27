@@ -61,11 +61,11 @@ export default function Search() {
       <div className="page-head">
         <div>
           <h1>找资料</h1>
-          <p className="sub">{data.data?.total ?? 0} 条</p>
+          <p className="sub">共 {data.data?.total ?? 0} 条资料</p>
         </div>
       </div>
 
-      <Card>
+      <Card className="filter-card">
         <form className="filter-bar" onSubmit={submit} style={{ marginBottom: 0 }}>
           <input
             className="input"
@@ -75,14 +75,6 @@ export default function Search() {
             onChange={(e) => setQInput(e.target.value)}
             aria-label="关键词"
           />
-          <select className="input" value={type} onChange={(e) => update({ type: e.target.value, page: '1' })}>
-            <option value="">全部类型</option>
-            {MATERIAL_TYPES.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
-            ))}
-          </select>
           <select className="input" value={sort} onChange={(e) => update({ sort: e.target.value, page: '1' })}>
             <option value="new">最新</option>
             <option value="old">最早</option>
@@ -91,6 +83,29 @@ export default function Search() {
             搜索
           </button>
         </form>
+        <div className="type-tabs" role="tablist" aria-label="资料类型">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!type}
+            className={!type ? 'active' : ''}
+            onClick={() => update({ type: '', page: '1' })}
+          >
+            全部
+          </button>
+          {MATERIAL_TYPES.map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              role="tab"
+              aria-selected={type === t.value}
+              className={type === t.value ? 'active' : ''}
+              onClick={() => update({ type: t.value, page: '1' })}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </Card>
 
       <div className="mt-2">

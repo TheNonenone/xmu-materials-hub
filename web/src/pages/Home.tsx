@@ -19,6 +19,10 @@ export default function Home() {
     () => api.get<{ announcement: HomeAnnouncement | null }>('/api/announcement'),
     [],
   );
+  const summary = useAsync<{
+    total: number;
+    courses: { code: string; name: string; count: number }[];
+  }>(() => api.get('/api/public/summary'), []);
   const notice = notices.data?.announcement ?? null;
 
   function submit(e: FormEvent) {
@@ -68,6 +72,20 @@ export default function Home() {
           <span aria-hidden>·</span>
           <Link to="/rank">看看榜单</Link>
         </div>
+
+        {summary.data ? (
+          <p className="home-stats">
+            {summary.data.total > 0 ? (
+              <>
+                <span><b>{summary.data.total}</b> 份资料</span>
+                <span><b>{summary.data.courses.length}</b> 门课程</span>
+                <span>由厦大同学共同整理</span>
+              </>
+            ) : (
+              <span>正在收集第一批资料</span>
+            )}
+          </p>
+        ) : null}
       </section>
 
       <section className="home-notice-section" aria-labelledby="home-notice-title">
