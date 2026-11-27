@@ -58,7 +58,7 @@ ACCEPT = "application/vnd.github+json"
 API_VERSION = "2022-11-28"
 
 WINDOW_WIDTH = 960
-WINDOW_HEIGHT = 660
+WINDOW_HEIGHT = 720
 HASH_CHUNK = 1024 * 1024
 UPLOAD_CHUNK = 256 * 1024
 
@@ -816,10 +816,8 @@ class ChuandengUploaderApp:
         self._hash_ready = False
         self._hash_gen = 0
         self._hash_cancel = None
-        self.selected_path = None
-        self._file_size = 0
-        self._file_mtime_ns = 0
-        self._file_sha = ""
+        self._prepare_running = False
+        self.selected_files = []
         self._last_url = ""
         self._repo_url = ""
         self._repo_full_checked = ""
@@ -986,13 +984,13 @@ class ChuandengUploaderApp:
         frame.columnconfigure(1, weight=1)
 
         self.select_button = ttk.Button(
-            frame, text="选择文件…", style="BigFile.TButton",
-            command=self._choose_file)
+            frame, text="选择文件…（可多选）", style="BigFile.TButton",
+            command=self._choose_files)
         self.select_button.grid(row=0, column=0, sticky="w",
                                 pady=(self._px(2), self._px(4)))
 
         self.file_label = ttk.Label(frame, textvariable=self.file_var,
-                                    style="Hint.TLabel", anchor="w", width=30)
+                                    style="Hint.TLabel", anchor="w", width=28)
         self.file_label.grid(row=0, column=1, sticky="ew",
                              padx=(self._px(12), self._px(8)),
                              pady=(self._px(2), self._px(4)))
@@ -1001,43 +999,62 @@ class ChuandengUploaderApp:
         self.size_label.grid(row=0, column=2, sticky="e",
                              pady=(self._px(2), self._px(4)))
 
+        list_frame = ttk.Frame(frame)
+        list_frame.grid(row=1, column=0, columnspan=3, sticky="ew",
+                        pady=(0, self._px(4)))
+        list_frame.columnconfigure(0, weight=1)
+        self.file_listbox = tk.Listbox(
+            list_frame, height=3, activestyle="none", exportselection=False,
+            font=(self.font_family, 9), borderwidth=1, relief="solid",
+            highlightthickness=0)
+        self.file_listbox.grid(row=0, column=0, sticky="ew")
+        list_scroll = ttk.Scrollbar(list_frame, orient="vertical",
+                                    command=self.file_listbox.yview)
+        self.file_listbox.configure(yscrollcommand=list_scroll.set)
+        list_scroll.grid(row=0, column=1, sticky="ns")
+
+        self.clear_button = ttk.Button(
+            frame, text="清空列表", width=9, command=self._clear_files,
+            state="disabled")
+        self.clear_button.grid(row=2, column=0, sticky="w",
+                               pady=(self._px(2), self._px(2)))
+        self.progress_text_label = ttk.Label(
+            frame, textvariable=self.progress_text_var, style="Hint.TLabel",
+            anchor="w")
+        self.progress_text_label.grid(row=2, column=1, sticky="w",
+                                      padx=(self._px(12), self._px(8)),
+                                      pady=(self._px(2), self._px(2)))
         self.upload_button = ttk.Button(frame, text="上传到 GitHub",
                                         style="Upload.TButton",
                                         command=self._start_upload,
                                         state="disabled")
-        self.upload_button.grid(row=1, column=2, sticky="e",
+        self.upload_button.grid(row=2, column=2, sticky="e",
                                 pady=(self._px(2), self._px(2)))
-        self.progress_text_label = ttk.Label(
-            frame, textvariable=self.progress_text_var, style="Hint.TLabel",
-            anchor="w")
-        self.progress_text_label.grid(row=1, column=0, columnspan=2, sticky="w",
-                                      padx=(0, self._px(8)),
-                                      pady=(self._px(2), self._px(2)))
 
         self.advanced_button = ttk.Button(
             frame, text="高级设置（一般不用改）", command=self._open_advanced)
-        self.advanced_button.grid(row=2, column=0, sticky="w",
+        self.advanced_button.grid(row=3, column=0, sticky="w",
                                   pady=(self._px(8), 0))
         self.submit_button = ttk.Button(frame, text="去传灯提交页", width=14,
                                         command=self._open_submit_page)
-        self.submit_button.grid(row=2, column=2, sticky="e",
+        self.submit_button.grid(row=3, column=2, sticky="e",
                                 pady=(self._px(8), 0))
 
         self.result_title_label = ttk.Label(
             frame, textvariable=self.result_title_var, style="Hint.TLabel")
-        self.result_title_label.grid(row=3, column=0, columnspan=3,
+        self.result_title_label.grid(row=4, column=0, columnspan=3,
                                      sticky="w", pady=(self._px(10), self._px(2)))
 
         self.result_entry = ttk.Entry(frame, textvariable=self.result_var,
                                       state="readonly",
                                       font=(self.font_family, 10))
-        self.result_entry.grid(row=4, column=0, columnspan=2, sticky="ew",
+        self.result_entry.grid(row=5, column=0, columnspan=2, sticky="ew",
                                pady=(0, self._px(2)))
         self.copy_button = ttk.Button(frame, text="复制下载链接",
                                       style="BigCopy.TButton", width=14,
                                       command=self._copy_result_url,
                                       state="disabled")
-        self.copy_button.grid(row=4, column=2, sticky="e",
+        self.copy_button.grid(row=5, column=2, sticky="e",
                               padx=(self._px(8), 0), pady=(0, self._px(2)))
 
     def _build_history_frame(self, parent) -> None:
@@ -1594,14 +1611,19 @@ class ChuandengUploaderApp:
 
     # ---- 文件 / SHA-256 ----------------------------------------------------
 
-    def _choose_file(self) -> None:
+    def _choose_files(self) -> None:
         if self._upload_running:
             messagebox.showinfo("上传中", "请等当前上传结束后再选择新文件。",
                                 parent=self.root)
             return
-        selected = filedialog.askopenfilename(
+        if self._prepare_running:
+            messagebox.showinfo("正在准备文件",
+                                "上一批文件还在准备，等几秒再选。",
+                                parent=self.root)
+            return
+        selected = filedialog.askopenfilenames(
             parent=self.root,
-            title="选择要上传的文件",
+            title="选择要上传的文件（可按住 Ctrl 多选）",
             filetypes=[
                 ("所有文件", "*.*"),
                 ("PDF", "*.pdf"),
@@ -1614,79 +1636,114 @@ class ChuandengUploaderApp:
         if not selected:
             return
 
-        path = Path(selected)
-        try:
-            stat = path.stat()
-        except OSError as exc:
-            messagebox.showerror("无法读取文件", f"{path}\n\n{exc}",
-                                 parent=self.root)
-            return
-        if not path.is_file():
-            messagebox.showerror("不是文件", f"请选择一个文件：\n{path}",
-                                 parent=self.root)
-            return
-        if stat.st_size > MAX_ASSET_BYTES:
-            messagebox.showerror(
-                "文件太大",
-                f"GitHub Release 单个文件不能超过 2 GiB。\n\n"
-                f"当前文件：{human_size(stat.st_size)}",
-                parent=self.root,
-            )
-            return
-        if stat.st_size == 0:
-            messagebox.showwarning(
-                "文件是空的",
-                "这个文件大小为 0 字节，GitHub 可能拒绝上传。请确认文件是否完整。",
-                parent=self.root,
-            )
+        existing = {str(item["path"]) for item in self.selected_files}
+        added = 0
+        skipped: list[str] = []
+        for raw in selected:
+            if len(self.selected_files) >= 50:
+                skipped.append("一次最多 50 个文件")
+                break
+            path = Path(raw)
+            key = str(path)
+            if key in existing:
+                continue
+            try:
+                stat = path.stat()
+            except OSError as exc:
+                skipped.append(f"{path.name}：无法读取（{exc}）")
+                continue
+            if not path.is_file():
+                skipped.append(f"{path.name}：不是文件")
+                continue
+            if stat.st_size > MAX_ASSET_BYTES:
+                skipped.append(f"{path.name}：超过 2 GiB")
+                continue
+            if stat.st_size == 0:
+                skipped.append(f"{path.name}：0 字节")
+                continue
+            self.selected_files.append({
+                "path": path,
+                "size": stat.st_size,
+                "mtime": stat.st_mtime_ns,
+                "sha": "",
+                "ready": False,
+            })
+            existing.add(key)
+            added += 1
 
+        if skipped:
+            messagebox.showwarning(
+                "部分文件没有加入",
+                "下面这些文件被跳过了：\n\n" + "\n".join(skipped[:8]) +
+                ("\n…" if len(skipped) > 8 else ""),
+                parent=self.root,
+            )
+        if added == 0:
+            return
+
+        self._reset_result_area()
+        self._set_progress(0, "准备中")
+        self._set_status(f"已加入 {added} 个文件，正在准备…")
+        if not self.tag_var.get().strip():
+            self._set_var(self.tag_var, "v1.0")
+        if not self.title_var.get().strip():
+            self._set_var(self.title_var, "传灯文件上传")
+        if len(self.selected_files) == 1:
+            self._set_var(self.asset_var, self.selected_files[0]["path"].name)
+        else:
+            self._set_var(self.asset_var, "")
+        self._asset_auto = True
+        self._refresh_file_list()
+        self._start_prepare()
+
+    def _start_prepare(self) -> None:
+        if self._prepare_running:
+            return
+        pending = [item for item in self.selected_files if not item.get("ready")]
+        if not pending:
+            self._refresh_file_list()
+            self._update_upload_button()
+            return
         if self._hash_cancel is not None:
             self._hash_cancel.set()
         self._hash_gen += 1
         generation = self._hash_gen
         cancel_event = threading.Event()
         self._hash_cancel = cancel_event
-
-        self.selected_path = path
-        self._file_size = stat.st_size
-        self._file_mtime_ns = stat.st_mtime_ns
-        self._file_sha = ""
-        self._hash_ready = False
-
-        self.file_var.set(shorten_middle(path.name, 58))
-        self.size_var.set(human_size(stat.st_size))
-        self.file_label.configure(style="FileName.TLabel")
-        self._reset_result_area()
-        self._set_progress(0, "准备中")
-        self._set_status("正在准备文件，大文件可能要等一会儿…")
-        self.file_label.configure(style="FileName.TLabel")
-
-        # 默认版本名与 GitHub 标题固定；文件名默认就是用户选的原文件名（保留中文/空格）
-        if not self.tag_var.get().strip():
-            self._set_var(self.tag_var, "v1.0")
-        if not self.title_var.get().strip():
-            self._set_var(self.title_var, "传灯文件上传")
-        self._set_var(self.asset_var, path.name)
-        self._asset_auto = True
+        self._prepare_running = True
+        self.select_button.configure(state="disabled")
+        self._refresh_file_list()
         self._update_upload_button()
 
-        def progress(read, total):
-            self._post(self._on_hash_progress, generation, read, total)
-
         def worker():
-            try:
-                result = compute_sha256(path, cancel_event, progress)
-                if result is None:
+            items = list(self.selected_files)
+            total_files = len(items)
+            for index, item in enumerate(items):
+                if generation != self._hash_gen or cancel_event.is_set():
                     return
-                read, digest = result
-                self._post(self._on_hash_done, generation, path, read, digest)
-            except OSError as exc:
-                self._post(self._on_hash_error, generation,
-                           f"读取文件失败：{exc}")
-            except Exception as exc:
-                log_error("准备文件异常：\n" + traceback.format_exc())
-                self._post(self._on_hash_error, generation,
-                           f"准备文件失败：{exc}")
+                if item not in self.selected_files or item.get("ready"):
+                    continue
+                name = item["path"].name
+                self._post(self._set_status,
+                           f"正在准备 {index + 1}/{total_files}：{name}")
+
+                def progress(read, total):
+                    self._post(self._on_hash_progress, generation, read, total)
+
+                try:
+                    result = compute_sha256(item["path"], cancel_event, progress)
+                    if result is None:
+                        return
+                    read, digest = result
+                    self._post(self._on_file_hashed, generation, item, read, digest)
+                except OSError as exc:
+                    self._post(self._on_file_hash_error, generation, item,
+                               f"读取文件失败：{exc}")
+                except Exception as exc:
+                    log_error("准备文件异常：\n" + traceback.format_exc())
+                    self._post(self._on_file_hash_error, generation, item,
+                               f"准备文件失败：{exc}")
+            self._post(self._on_prepare_finished, generation)
 
         threading.Thread(target=worker, daemon=True,
                          name="chuandeng-prepare").start()
@@ -1697,37 +1754,105 @@ class ChuandengUploaderApp:
         percent = (read / total * 100.0) if total else 100.0
         self._set_progress(percent, f"准备 {int(percent)}%")
 
-    def _on_hash_done(self, generation: int, path: Path, read: int,
-                      digest: str) -> None:
+    def _on_file_hashed(self, generation: int, item: dict, read: int,
+                        digest: str) -> None:
         if generation != self._hash_gen or self._closing:
             return
-        if self.selected_path != path:
+        if item not in self.selected_files:
             return
-        if read != self._file_size:
-            self._hash_ready = False
-            self._set_status("文件在准备过程中被修改了，请重新选择文件。")
-            self._set_progress(0, "—")
-            self._update_upload_button()
+        if read != item["size"]:
+            self.selected_files.remove(item)
+            self._refresh_file_list()
+            messagebox.showerror(
+                "文件被修改过",
+                f"{item['path'].name} 在准备过程中被修改，已从列表移除。\n"
+                "请重新选择这个文件。",
+                parent=self.root,
+            )
             return
-        self._file_sha = digest
-        self._hash_ready = True
-        self._set_progress(0, "就绪")
-        self._set_status("文件准备好了，可以点「上传到 GitHub」。")
-        self._update_upload_button()
+        item["sha"] = digest
+        item["ready"] = True
+        self._refresh_file_list()
 
-    def _on_hash_error(self, generation: int, message: str) -> None:
+    def _on_file_hash_error(self, generation: int, item: dict,
+                            message: str) -> None:
         if generation != self._hash_gen or self._closing:
             return
-        self._hash_ready = False
-        self._file_sha = ""
-        self._set_progress(0, "—")
-        self._set_status(message)
+        if item in self.selected_files:
+            self.selected_files.remove(item)
+            self._refresh_file_list()
+        messagebox.showerror("文件准备失败",
+                             f"{item['path'].name}\n\n{message}",
+                             parent=self.root)
+
+    def _on_prepare_finished(self, generation: int) -> None:
+        if generation != self._hash_gen or self._closing:
+            return
+        self._prepare_running = False
+        self.select_button.configure(state="normal")
+        self._refresh_file_list()
         self._update_upload_button()
-        messagebox.showerror("文件准备失败", message, parent=self.root)
+        if not self.selected_files:
+            self._set_progress(0, "—")
+            self._set_status("还没有选择文件。")
+            return
+        if all(item.get("ready") for item in self.selected_files):
+            self._set_progress(0, "就绪")
+            self._set_status(
+                f"{len(self.selected_files)} 个文件准备好了，可以点「上传到 GitHub」。")
+        else:
+            self._set_progress(0, "—")
+            self._set_status("还有文件没有准备好，请重新选择。")
+
+    def _clear_files(self) -> None:
+        if self._upload_running:
+            return
+        if self._hash_cancel is not None:
+            self._hash_cancel.set()
+        self._hash_gen += 1
+        self._prepare_running = False
+        self.selected_files = []
+        self._set_var(self.asset_var, "")
+        self._reset_result_area()
+        self._refresh_file_list()
+        self._update_upload_button()
+        self._set_progress(0, "—")
+        self._set_status("已清空文件列表。")
+
+    def _refresh_file_list(self) -> None:
+        if not hasattr(self, "file_listbox"):
+            return
+        self.file_listbox.delete(0, tk.END)
+        total = 0
+        for item in self.selected_files:
+            total += int(item.get("size") or 0)
+            if item.get("ready"):
+                state = "就绪"
+            elif self._prepare_running:
+                state = "准备中"
+            else:
+                state = "待准备"
+            self.file_listbox.insert(
+                tk.END,
+                f"{shorten_middle(item['path'].name, 64)}    "
+                f"{human_size(item['size'])}    {state}",
+            )
+        count = len(self.selected_files)
+        self.file_var.set(f"已选择 {count} 个文件" if count else "还没有选择文件")
+        self.size_var.set(human_size(total) if total else "")
+        if hasattr(self, "clear_button"):
+            self.clear_button.configure(
+                state="normal" if count and not self._upload_running else "disabled")
+        self._update_upload_button()
 
     def _update_upload_button(self) -> None:
-        enabled = (bool(self.selected_path) and self._hash_ready
-                   and not self._upload_running and not self._closing)
+        enabled = (
+            bool(self.selected_files)
+            and all(item.get("ready") for item in self.selected_files)
+            and not self._prepare_running
+            and not self._upload_running
+            and not self._closing
+        )
         self.upload_button.configure(state="normal" if enabled else "disabled")
 
     # ---- 上传 --------------------------------------------------------------
@@ -1759,72 +1884,82 @@ class ChuandengUploaderApp:
 
         title = self.title_var.get().strip() or tag
 
-        if not self.selected_path:
+        if not self.selected_files:
             messagebox.showwarning("还没有选择文件",
-                                   "请先点左边那个大按钮「选择文件…」。",
+                                   "请先点「选择文件…（可多选）」。",
                                    parent=self.root)
             return
-        path = self.selected_path
-        if not path.is_file():
-            messagebox.showerror("文件不存在",
-                                 f"请重新选择文件：\n{path}", parent=self.root)
-            self._hash_ready = False
-            self._update_upload_button()
-            return
-        if not self._hash_ready or not self._file_sha:
+        items = list(self.selected_files)
+        if not all(item.get("ready") for item in items):
             messagebox.showwarning(
                 "文件还没准备好",
-                "请等进度条走完、状态变成「文件准备好了」再上传。\n"
-                "如果准备失败，请重新选择文件。",
+                "请等所有文件状态变成「就绪」再上传。",
                 parent=self.root,
             )
             return
 
-        try:
-            stat = path.stat()
-        except OSError as exc:
-            messagebox.showerror("无法读取文件", f"{path}\n\n{exc}",
-                                 parent=self.root)
-            return
-        if stat.st_size != self._file_size or stat.st_mtime_ns != self._file_mtime_ns:
-            self._hash_ready = False
-            self._set_status("文件在准备之后被修改了，请重新选择文件。")
-            self._update_upload_button()
-            messagebox.showerror(
-                "文件被修改过了",
-                "这个文件在准备之后被改过，为了不传错，请重新点「选择文件…」。",
-                parent=self.root,
-            )
-            return
-        if stat.st_size > MAX_ASSET_BYTES:
-            messagebox.showerror("文件太大", "单个文件不能超过 2 GiB。",
-                                 parent=self.root)
-            return
-
-        asset_name = self.asset_var.get().strip()
-        error = validate_asset_name(asset_name)
-        if error:
-            messagebox.showerror(
-                "文件在 GitHub 上的名字有问题",
-                f"{error}\n\n打开「高级设置」可以自己改一个英文名。",
-                parent=self.root)
-            self._open_advanced()
-            return
-
-        sha256 = self._file_sha
-        file_size = self._file_size
-        file_name = path.name
         owner = login
         repo_full = f"{owner}/{repo}"
+        single = len(items) == 1
+        asset_names: dict[str, str] = {}
+        for item in items:
+            path = item["path"]
+            try:
+                stat = path.stat()
+            except OSError as exc:
+                messagebox.showerror("无法读取文件", f"{path}\n\n{exc}",
+                                     parent=self.root)
+                return
+            if not path.is_file():
+                messagebox.showerror("文件不存在",
+                                     f"请重新选择文件：\n{path}", parent=self.root)
+                return
+            if stat.st_size != item["size"] or stat.st_mtime_ns != item["mtime"]:
+                self.selected_files.remove(item)
+                self._refresh_file_list()
+                messagebox.showerror(
+                    "文件被修改过了",
+                    f"{path.name} 在准备之后被改过，已从列表移除。\n"
+                    "请重新选择这个文件。",
+                    parent=self.root,
+                )
+                return
+            if stat.st_size > MAX_ASSET_BYTES:
+                messagebox.showerror("文件太大", f"{path.name} 超过 2 GiB。",
+                                     parent=self.root)
+                return
+            name = self.asset_var.get().strip() if single else path.name
+            if not name:
+                name = path.name
+            asset_error = validate_asset_name(name)
+            if asset_error:
+                messagebox.showerror(
+                    "文件在 GitHub 上的名字有问题",
+                    f"{path.name}\n{asset_error}\n\n"
+                    "可以打开「高级设置」改成英文名。",
+                    parent=self.root)
+                if single:
+                    self._open_advanced()
+                return
+            asset_names[str(path)] = name
+
+        if len(set(asset_names.values())) != len(asset_names):
+            messagebox.showerror(
+                "有重名文件",
+                "批量上传时每个文件都用原文件名，当前列表里有同名文件。\n"
+                "请分开上传，或先把文件改名。",
+                parent=self.root,
+            )
+            return
 
         self._reset_result_area()
         self._upload_running = True
-        self._update_upload_button()
         self.select_button.configure(state="disabled")
+        self.clear_button.configure(state="disabled")
         self.advanced_button.configure(state="disabled")
-        self.upload_button.configure(text="正在上传…")
+        self.upload_button.configure(state="disabled", text="正在上传…")
         self._set_progress(0, "0%")
-        self._set_status("正在准备 GitHub 上的存放位置…")
+        self._set_status(f"正在准备上传 {len(items)} 个文件…")
 
         def work():
             path_api = (
@@ -1856,7 +1991,6 @@ class ChuandengUploaderApp:
                 except GitHubAPIError as exc:
                     if exc.status == 422 and is_empty_repository_error(exc):
                         # 空仓库没有 commit，GitHub 无法创建 tag。
-                        # 先自动创建 README 作为初始 commit，再重试。
                         self._post(self._set_status,
                                    "仓库里还没有任何文件，正在自动创建 README…")
                         create_initial_readme(token, owner, repo)
@@ -1872,123 +2006,227 @@ class ChuandengUploaderApp:
             if not isinstance(release, dict) or not release.get("id"):
                 raise NetworkError("创建 Release 后没有取得 Release id。")
 
-            self._post(self._set_status, "正在上传文件…")
-            asset = upload_release_asset(
-                token=token,
-                owner=owner,
-                repo=repo,
-                release_id=int(release["id"]),
-                asset_name=asset_name,
-                file_path=path,
-                file_size=file_size,
-                fallback_tag=tag,
-                progress_cb=lambda sent, total: self._post(
-                    self._on_upload_progress, sent, total),
-            )
-            url = str(asset.get("browser_download_url") or "")
-            if not url:
-                url = (
-                    f"https://github.com/{owner}/{repo}/releases/download/"
-                    f"{urllib.parse.quote(tag, safe='')}/"
-                    f"{urllib.parse.quote(str(asset.get('name') or asset_name), safe='')}"
+            results = []
+            failures = []
+            for index, item in enumerate(items):
+                path = item["path"]
+                asset_name = asset_names[str(path)]
+                file_name = path.name
+                file_size = int(item["size"])
+                sha256 = str(item.get("sha") or "")
+                self._post(
+                    self._set_status,
+                    f"正在上传 {index + 1}/{len(items)}：{file_name}",
                 )
+                try:
+                    asset = upload_release_asset(
+                        token=token,
+                        owner=owner,
+                        repo=repo,
+                        release_id=int(release["id"]),
+                        asset_name=asset_name,
+                        file_path=path,
+                        file_size=file_size,
+                        fallback_tag=tag,
+                        progress_cb=lambda sent, total, idx=index, name=file_name: self._post(
+                            self._on_batch_upload_progress, sent, total, idx,
+                            len(items), name),
+                    )
+                    url = str(asset.get("browser_download_url") or "")
+                    if not url:
+                        url = (
+                            f"https://github.com/{owner}/{repo}/releases/download/"
+                            f"{urllib.parse.quote(tag, safe='')}/"
+                            f"{urllib.parse.quote(str(asset.get('name') or asset_name), safe='')}"
+                        )
+                    results.append({
+                        "release": release,
+                        "asset": asset,
+                        "url": url,
+                        "owner": owner,
+                        "repo": repo,
+                        "repo_full": repo_full,
+                        "tag": tag,
+                        "title": title,
+                        "asset_name": str(asset.get("name") or asset_name),
+                        "requested_asset_name": asset_name,
+                        "file_name": file_name,
+                        "file_path": str(path),
+                        "size": file_size,
+                        "sha256": sha256,
+                    })
+                except Exception as exc:
+                    log_error(
+                        f"批量上传失败 {file_name}: {exc!r}\n"
+                        + traceback.format_exc())
+                    failures.append({
+                        "file_name": file_name,
+                        "message": self._describe_upload_error(exc),
+                    })
             return {
                 "release": release,
-                "asset": asset,
-                "url": url,
+                "results": results,
+                "failures": failures,
                 "owner": owner,
                 "repo": repo,
                 "repo_full": repo_full,
                 "tag": tag,
                 "title": title,
-                "asset_name": str(asset.get("name") or asset_name),
-                "requested_asset_name": asset_name,
-                "file_name": file_name,
-                "file_path": str(path),
-                "size": file_size,
-                "sha256": sha256,
             }
 
-        def on_success(result):
+        def on_success(payload):
             self._upload_running = False
             self.select_button.configure(state="normal")
             self.advanced_button.configure(state="normal")
             self.upload_button.configure(text="上传到 GitHub")
+            results = payload.get("results") or []
+            failures = payload.get("failures") or []
+
+            for result in reversed(results):
+                record = {
+                    "time": now_iso(),
+                    "file_name": result.get("file_name"),
+                    "file_path": result.get("file_path"),
+                    "tag": result.get("tag"),
+                    "title": result.get("title"),
+                    "asset_name": result.get("asset_name"),
+                    "url": result.get("url"),
+                    "sha256": result.get("sha256"),
+                    "size": result.get("size"),
+                    "repo": result.get("repo_full"),
+                    "release_url": str((result.get("release") or {}).get("html_url") or ""),
+                    "submitted_to_site": False,
+                }
+                self._add_history_record(record)
+
+            success_paths = {str(result.get("file_path")) for result in results}
+            self.selected_files = [
+                item for item in self.selected_files
+                if str(item["path"]) not in success_paths
+            ]
+            self._refresh_file_list()
             self._update_upload_button()
 
-            url = str(result.get("url") or "")
-            self._last_url = url
-            self.result_var.set(url)
-            self.result_title_var.set(
-                "上传成功！复制这个链接，再去传灯提交页粘贴")
-            self.result_title_label.configure(style="SuccessStrong.TLabel")
-            self.copy_button.configure(
-                state="normal" if url else "disabled", text="复制下载链接")
-            self._set_progress(100, "100%")
-            self._set_status("上传成功！点右边的大按钮复制下载链接。")
+            if results:
+                first = results[0]
+                if not self._repo_full_checked:
+                    self._repo_full_checked = (
+                        f"{first.get('owner') or owner}/"
+                        f"{first.get('repo') or repo}")
+                    self._repo_url = f"https://github.com/{self._repo_full_checked}"
+                    display_url = shorten_middle(
+                        self._repo_url.replace("https://", ""), 58)
+                    self._set_repo_badge(
+                        f"● 仓库已就绪 {display_url}", "ok")
+                self._set_var(self.repo_var, first.get("repo") or repo)
+                if self._active_login:
+                    self.config["repo_name"] = self.repo_var.get().strip()
+                try:
+                    save_json_file(CONFIG_PATH, self.config)
+                except OSError as exc:
+                    log_error(f"保存仓库名失败 {CONFIG_PATH}: {exc}")
 
-            if not self._repo_full_checked:
-                self._repo_full_checked = (
-                    f"{result.get('owner') or owner}/"
-                    f"{result.get('repo') or repo}")
-                self._repo_url = (
-                    f"https://github.com/{self._repo_full_checked}")
-                display_url = shorten_middle(
-                    self._repo_url.replace("https://", ""), 58)
-                self._set_repo_badge(
-                    f"● 仓库已就绪 {display_url}", "ok")
-
-            record = {
-                "time": now_iso(),
-                "file_name": result.get("file_name") or file_name,
-                "file_path": result.get("file_path") or str(path),
-                "tag": result.get("tag") or tag,
-                "title": result.get("title") or title,
-                "asset_name": result.get("asset_name") or asset_name,
-                "url": url,
-                "sha256": result.get("sha256") or sha256,
-                "size": result.get("size") or file_size,
-                "repo": result.get("repo_full") or repo_full,
-                "release_url": str((result.get("release") or {}).get("html_url") or ""),
-                "submitted_to_site": False,
-            }
-            self._add_history_record(record)
-            self._set_var(self.repo_var, result.get("repo") or repo)
-            if self._active_login:
-                self.config["repo_name"] = self.repo_var.get().strip()
-            try:
-                save_json_file(CONFIG_PATH, self.config)
-            except OSError as exc:
-                log_error(f"保存仓库名失败 {CONFIG_PATH}: {exc}")
-
-            messagebox.showinfo(
-                "上传成功！",
-                "文件已经传到你的 GitHub。\n\n"
-                "现在点右边的大按钮「复制下载链接」，"
-                "再去传灯提交页粘贴就好。",
-                parent=self.root,
-            )
+            if results and not failures:
+                self._last_url = str(results[0].get("url") or "")
+                self.copy_button.configure(
+                    state="normal" if len(results) == 1 else "disabled",
+                    text="复制下载链接")
+                if len(results) == 1:
+                    self.result_var.set(self._last_url)
+                    self.result_title_var.set(
+                        "上传成功！复制这个链接，再去传灯提交页粘贴")
+                    self.result_title_label.configure(style="SuccessStrong.TLabel")
+                else:
+                    self.result_var.set("")
+                    self.result_title_var.set(
+                        f"{len(results)} 个文件上传成功；下载链接已写入下方上传记录")
+                    self.result_title_label.configure(style="SuccessStrong.TLabel")
+                self._set_progress(100, "完成")
+                self._set_status(
+                    f"{len(results)} 个文件上传成功；可在上传记录里逐条复制链接。")
+                if len(results) == 1:
+                    messagebox.showinfo(
+                        "上传成功！",
+                        "文件已经传到你的 GitHub。\n\n"
+                        "现在点右边的大按钮「复制下载链接」，"
+                        "再去传灯提交页粘贴就好。",
+                        parent=self.root,
+                    )
+                else:
+                    messagebox.showinfo(
+                        "批量上传成功！",
+                        f"{len(results)} 个文件都已经上传。\n\n"
+                        "下载链接已写入下方「上传记录」，"
+                        "选中一条点「复制链接」即可。",
+                        parent=self.root,
+                    )
+            elif results and failures:
+                self.result_var.set("")
+                self.copy_button.configure(state="disabled")
+                self.result_title_var.set(
+                    f"成功 {len(results)} 个，失败 {len(failures)} 个；成功链接已写入上传记录")
+                self.result_title_label.configure(style="Hint.TLabel")
+                self._set_progress(0, "部分完成")
+                self._set_status(
+                    f"成功 {len(results)} 个，失败 {len(failures)} 个；失败的可以再试。")
+                detail = "\n".join(
+                    f"· {f['file_name']}：{f['message']}" for f in failures[:6])
+                messagebox.showwarning(
+                    "部分文件没传成功",
+                    f"成功 {len(results)} 个，失败 {len(failures)} 个。\n\n"
+                    f"{detail}"
+                    + ("\n…" if len(failures) > 6 else "")
+                    + "\n\n失败的文件还留在列表里，网络恢复后可以再点上传。",
+                    parent=self.root,
+                )
+            else:
+                self.result_var.set("")
+                self.copy_button.configure(state="disabled")
+                self.result_title_var.set("这次没有文件传成功，可以再试一次")
+                self.result_title_label.configure(style="Hint.TLabel")
+                self._set_progress(0, "没传完")
+                self._set_status("这次没有文件传成功，检查网络后再试。")
+                detail = "\n".join(
+                    f"· {f['file_name']}：{f['message']}" for f in failures[:6])
+                messagebox.showerror(
+                    "上传失败",
+                    f"所有文件都没有传成功。\n\n{detail}",
+                    parent=self.root,
+                )
+            self._refresh_file_list()
+            self._update_upload_button()
 
         def on_error():
             self._upload_running = False
             self.select_button.configure(state="normal")
+            self.clear_button.configure(
+                state="normal" if self.selected_files else "disabled")
             self.advanced_button.configure(state="normal")
             self.upload_button.configure(text="上传到 GitHub")
             self.progress_text_var.set("没传完")
             self.result_title_var.set("这次没传成功，可以再试一次")
             self.result_title_label.configure(style="Hint.TLabel")
+            self._refresh_file_list()
             self._update_upload_button()
             self._set_status("上传没有完成。检查网络后，再点一次「上传到 GitHub」。")
 
         self._spawn(work, on_success, "upload", on_error)
 
-    def _on_upload_progress(self, sent: int, total: int) -> None:
+    def _describe_upload_error(self, exc: Exception) -> str:
+        if isinstance(exc, GitHubAPIError):
+            return friendly_api_error(exc, "asset")
+        if isinstance(exc, NetworkError):
+            return friendly_network_error(exc)
+        return str(exc)
+
+    def _on_batch_upload_progress(self, sent: int, total: int, index: int,
+                                  count: int, name: str) -> None:
         if self._closing:
             return
         percent = (sent / total * 100.0) if total else 0.0
-        self._set_progress(percent, f"{int(percent)}%")
+        self._set_progress(percent, f"{index + 1}/{count} · {int(percent)}%")
         self._set_status(
-            f"正在上传… {int(percent)}% "
+            f"正在上传 {index + 1}/{count}：{name} · {int(percent)}% "
             f"({human_size(sent)} / {human_size(total)})"
         )
 
@@ -2248,10 +2486,10 @@ class ChuandengUploaderApp:
             messagebox.showinfo("正在上传", "等这次上传结束再改名字吧。",
                                 parent=self.root)
             return
-        if not self.selected_path:
+        if not self.selected_files:
             messagebox.showinfo(
                 "先选文件",
-                "先点「选择文件…」选好文件，再改高级设置。\n"
+                "先点「选择文件…（可多选）」选好文件，再改高级设置。\n"
                 "不打开高级设置也没关系，软件会自动起名。",
                 parent=self.root)
             return
@@ -2281,9 +2519,11 @@ class ChuandengUploaderApp:
         ).grid(row=0, column=0, columnspan=2, sticky="w",
                pady=(0, self._px(10)))
 
+        multi = len(self.selected_files) > 1
         tag_var = tk.StringVar(value=self.tag_var.get())
         title_var = tk.StringVar(value=self.title_var.get())
-        asset_var = tk.StringVar(value=self.asset_var.get())
+        first_name = self.selected_files[0]["path"].name if self.selected_files else ""
+        asset_var = tk.StringVar(value=self.asset_var.get() or first_name)
 
         ttk.Label(body, text="版本名").grid(
             row=1, column=0, sticky="w", padx=(0, self._px(10)),
@@ -2297,11 +2537,21 @@ class ChuandengUploaderApp:
         ttk.Entry(body, textvariable=title_var, width=38).grid(
             row=2, column=1, sticky="ew", pady=self._px(3))
 
-        ttk.Label(body, text="文件名").grid(
-            row=3, column=0, sticky="w", padx=(0, self._px(10)),
-            pady=self._px(3))
-        ttk.Entry(body, textvariable=asset_var, width=38).grid(
-            row=3, column=1, sticky="ew", pady=self._px(3))
+        if multi:
+            ttk.Label(
+                body,
+                text=f"文件名：批量上传时使用每个文件的原文件名（共 {len(self.selected_files)} 个）",
+                style="Hint.TLabel",
+                wraplength=self._px(430),
+                justify="left",
+            ).grid(row=3, column=0, columnspan=2, sticky="w",
+                   pady=self._px(3))
+        else:
+            ttk.Label(body, text="文件名").grid(
+                row=3, column=0, sticky="w", padx=(0, self._px(10)),
+                pady=self._px(3))
+            ttk.Entry(body, textvariable=asset_var, width=38).grid(
+                row=3, column=1, sticky="ew", pady=self._px(3))
 
         ttk.Label(
             body,
@@ -2331,16 +2581,19 @@ class ChuandengUploaderApp:
 
         def save() -> None:
             tag = tag_var.get().strip()
-            asset = asset_var.get().strip()
             title = title_var.get().strip() or tag
             error = validate_tag(tag)
             if error:
                 messagebox.showerror("版本名有问题", error, parent=window)
                 return
-            error = validate_asset_name(asset)
-            if error:
-                messagebox.showerror("文件名有问题", error, parent=window)
-                return
+            if multi:
+                asset = ""
+            else:
+                asset = asset_var.get().strip() or first_name
+                error = validate_asset_name(asset)
+                if error:
+                    messagebox.showerror("文件名有问题", error, parent=window)
+                    return
             self._set_var(self.tag_var, tag)
             self._tag_auto = False
             self._set_var(self.title_var, title)
