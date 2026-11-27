@@ -7,6 +7,7 @@ import { countReviews, findMyReview, insertReview, listReviews } from '../db/rev
 import { writeAudit } from '../db/audit';
 import { parseJsonArray, parseJsonObject } from '../db/map';
 import { REASON_CODES, MATERIAL_TYPE_VALUES, type ReasonCode } from '../../shared/types';
+import { materialTypeFromDb } from '../db/map';
 
 const REASON_VALUES = REASON_CODES.map((r) => r.value) as string[];
 
@@ -23,7 +24,7 @@ export async function queue(c: ApiContext): Promise<Response> {
       course_name: row.course_name,
       teacher: row.teacher,
       term: row.term,
-      material_type: row.material_type,
+      material_type: materialTypeFromDb(row.material_type),
       asset_size: row.asset_size,
       content_kind: row.content_kind,
       source_type: row.source_type,
@@ -64,7 +65,7 @@ export async function detail(c: ApiContext): Promise<Response> {
       course_name: row.course_name,
       teacher: row.teacher,
       term: row.term,
-      material_type: row.material_type,
+      material_type: materialTypeFromDb(row.material_type),
       tags: parseJsonArray(row.tags),
       quoted_sources: parseJsonObject(row.quoted_sources),
       source_type: row.source_type,

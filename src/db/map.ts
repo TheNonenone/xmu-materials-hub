@@ -38,6 +38,17 @@ export function parseJsonObject(raw: string | null): Record<string, unknown> | n
   }
 }
 
+export const DB_COLLECTION_TYPE = 'textbook_notes';
+
+/** DB 里沿用已停用的 textbook_notes 作为“集合”的内部值，避免重建 submissions 的 CHECK */
+export function materialTypeFromDb(raw: string): MaterialType {
+  return raw === DB_COLLECTION_TYPE ? 'collection' : (raw as MaterialType);
+}
+
+export function materialTypeToDb(raw: string): string {
+  return raw === 'collection' ? DB_COLLECTION_TYPE : raw;
+}
+
 export function toListItem(row: SubmissionListRow): MaterialListItem {
   return {
     id: row.id,
@@ -46,7 +57,7 @@ export function toListItem(row: SubmissionListRow): MaterialListItem {
     course_name: row.course_name,
     teacher: row.teacher,
     term: row.term,
-    material_type: row.material_type as MaterialType,
+    material_type: materialTypeFromDb(row.material_type),
     asset_size: row.asset_size,
     published_at: row.published_at,
     tags: parseJsonArray(row.tags),

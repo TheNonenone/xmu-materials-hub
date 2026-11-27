@@ -148,6 +148,7 @@ function route(url: URL): Response {
   if (p === '/api/me/quota')
     return json({
       quota: {
+        enabled: true,
         daily_limit: 16,
         daily_used: 0,
         daily_remaining: 16,

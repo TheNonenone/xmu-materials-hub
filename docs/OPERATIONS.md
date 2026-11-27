@@ -40,7 +40,7 @@ pnpm dev              # = build + wrangler dev，http://127.0.0.1:8787
 ```bash
 pnpm typecheck   # worker + web 两套 TS
 pnpm test        # 56 个单元/组件测试（命名、校验、判卷、哈希、页面渲染）
-pnpm e2e         # 231 项端到端检查（需先 pnpm dev 起着）
+pnpm e2e         # 236 项端到端检查（需先 pnpm dev 起着）
 ```
 
 `pnpm e2e` 每次用全新的 `+<runid>` 邮箱登录，不依赖种子账号，也不会撞验证码限流。
@@ -235,7 +235,7 @@ src/
   quiz.ts           判卷纯函数（全部答对才通过）
 shared/             前后端共享：类型、分类定义、命名规范
 web/                React + Vite 前端（产物由 Workers Static Assets 托管）
-migrations/         D1 SQL（0001 初始化、0002 临时身份/owner/题库、0003 资料/链接/榜单、0004 类型/信息/失效、0006 下载额度、0007 定向消息、0008 测试账号/建议、0009 测试账号哈希、0010 首页公告）
+migrations/         D1 SQL（0001 初始化、0002 临时身份/owner/题库、0003 资料/链接/榜单、0004 类型/信息/失效、0006 下载额度、0007 定向消息、0008 测试账号/建议、0009 测试账号哈希、0010 首页公告、0011 集合类型）
 scripts/            seed / grant-role / e2e / dev（本地启动器）
 tests/              单元测试 + 页面冒烟测试
 ```
@@ -310,13 +310,15 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
 
 ### 3.12 下载额度
 
-- 基础：每人每日 16 次、每月 150 次（北京时间 0 点 / 每月 1 日重置）。
+- **默认停用**：不限制下载次数；站点所有者在「后台 → 下载额度」一键启用。停用期间不写 `download_events`。
+- 启用后基础：每人每日 16 次、每月 150 次（北京时间 0 点 / 每月 1 日重置）。
 - 上传奖励：每有一份 **已发布** 资料，每日 +2（最多 +20），每月 +5（最多 +50）。
 - 管理员可在「用户与角色」里给单个用户设置手动额度；留空恢复自动值。
-- 每次成功下载都写 `download_events` 并消耗一次额度（同一资料重复下载也消耗，但 `download_count` 只计一次）；额度不足返回 429 `DOWNLOAD_LIMIT`。
+- 启用后每次成功下载都写 `download_events` 并消耗一次额度（同一资料重复下载也消耗，但 `download_count` 只计一次）；额度不足返回 429 `DOWNLOAD_LIMIT`。
 - 快捷接口：`GET /api/me/quota`；下载 JSON 模式 `GET /api/materials/:id/download?format=json`；后台设置 `POST /api/admin/users/:id/quota`。
 - 迁移：`0006_download_quota.sql`（`users.quota_daily_limit/quota_monthly_limit`、`download_events`）。
-- 前端详情页显示今日/本月剩余；后台用户列表显示每个用户的使用量与自动/手动额度。
+- 启用时前端详情页显示今日/本月剩余；后台用户列表显示每个用户的使用量与自动/手动额度。
+- 开关接口：`GET /api/download-quota`、`POST /api/owner/download-quota`（`{enabled:true|false}`）。
 
 ### 3.13 审核 / 后台修改条目信息
 
@@ -362,3 +364,9 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
 - 公开 `GET /api/link-limit`；登录用户 `GET /api/me/link-quota` 返回 limit/used/remaining。
 - 提交时按 `submissions.content_kind='link'` + 北京时间当天计数；额度不足返回 429 `LINK_LIMIT`。
 - 旧的“每天 5 批链接”KV 限制已移除，改由每日条数限制控制。
+
+### 3.19 集合类型
+
+- `MATERIAL_TYPES` 新增 `collection`（集合），用于同一课程/专题的多份资料打包。
+- `0011_collection_type.sql` 重建 `submissions` 表以扩展 CHECK，保留索引、数据与审核 trigger。
+- 上传、搜索、榜单、课程页、审核、后台编辑等使用 `MATERIAL_TYPES` 的页面自动出现「集合」。

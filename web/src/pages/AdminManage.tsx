@@ -749,7 +749,7 @@ export function UsersPage() {
       <div className="page-head">
         <div>
           <h1>用户与角色</h1>
-          <p className="sub">审核员由管理员手动授予，没有自助申请入口。</p>
+          <p className="sub">审核员由管理员手动授予，没有自助申请入口。下载额度是否生效由「下载额度」开关控制。</p>
         </div>
       </div>
 

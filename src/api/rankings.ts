@@ -1,6 +1,7 @@
 import type { ApiContext } from '../env';
 import { json } from '../lib/http';
 import { MATERIAL_TYPE_VALUES, type MaterialType, type RankItem, type RankingResponse } from '../../shared/types';
+import { materialTypeFromDb, materialTypeToDb } from '../db/map';
 
 /**
  * 排行榜：下载榜 / 点赞榜，总榜 / 院榜，并按 笔记 / 试卷 / 课件 分类。
@@ -18,7 +19,7 @@ export async function rankings(c: ApiContext): Promise<Response> {
   const orderCol = metric === 'likes' ? 's.like_count' : 's.download_count';
 
   const where: string[] = ["s.status = 'published'", 's.material_type = ?'];
-  const binds: unknown[] = [type];
+  const binds: unknown[] = [materialTypeToDb(type)];
   if (scope === 'college' && college) {
     where.push('s.college = ?');
     binds.push(college);
@@ -68,7 +69,7 @@ export async function rankings(c: ApiContext): Promise<Response> {
     course_name: r.course_name,
     teacher: r.teacher,
     term: r.term,
-    material_type: r.material_type as MaterialType,
+    material_type: materialTypeFromDb(r.material_type),
     college: r.college,
     preview_url: r.preview_url,
     download_count: r.download_count,

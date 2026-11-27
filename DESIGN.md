@@ -1396,3 +1396,11 @@ TURNSTILE_SECRET
 - 默认 100 条/天，按北京时间 0 点重置；单批上限 100。
 - 额度存 `site_settings.daily_link_limit`，owner-only「提交额度」页面可改（1–1000）或恢复默认。
 - 提交时统计当天 `content_kind='link'` 的 submissions；不足返回 `LINK_LIMIT`。旧 KV 的 5 批/天限制删除。
+
+---
+
+## 35. 2026-11-27 下载额度停用与集合类型
+
+- 下载额度默认关闭；owner-only「下载额度」页面一键启停。关闭时不限流、不写 `download_events`；接口和按用户覆盖保留。
+- 新增 `collection`（集合）类型；上传、检索、榜单、课程页、审核与后台通过 `MATERIAL_TYPES` 自动增加该类型。
+- `0011_collection_type.sql` 在保留数据/索引/trigger 的前提下重建 submissions 表，扩展 material_type CHECK。

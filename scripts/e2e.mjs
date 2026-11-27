@@ -750,8 +750,19 @@ async function main() {
   eq(afterOwn.data?.item?.download_count, 2, '提交者本人下载也计数一次');
   eq(afterOwn.data?.item?.downloaded_by_me, true, '详情标记本人已下载');
 
-  // v6：下载额度（基础 16/150；上传通过审核有奖励；管理员可覆盖）
+  // v6：下载额度（默认停用；启用后基础 16/150）
+  const dqOff = await call('/api/download-quota');
+  eq(dqOff.data?.enabled, false, '下载额度默认停用');
+  const qOff = await call('/api/me/quota', { session: qa });
+  eq(qOff.data?.quota?.enabled, false, '停用时额度接口标记 enabled=false');
+  const dqOn = await call('/api/owner/download-quota', {
+    method: 'POST',
+    session: admin,
+    body: { enabled: true },
+  });
+  eq(dqOn.data?.enabled, true, '所有者可以一键启用下载额度');
   const qaQuota = await call('/api/me/quota', { session: qa });
+  eq(qaQuota.data?.quota?.enabled, true, '启用后额度接口标记 enabled=true');
   const qaPublished = qaQuota.data?.quota?.published_count ?? 0;
   eq(
     qaQuota.data?.quota?.daily_limit,
@@ -807,6 +818,12 @@ async function main() {
   });
   const quotaRestored = await call('/api/me/quota', { session: quotaUser });
   eq(quotaRestored.data?.quota?.daily_limit, 16, '清空覆盖后恢复自动额度');
+  const dqBackOff = await call('/api/owner/download-quota', {
+    method: 'POST',
+    session: admin,
+    body: { enabled: false },
+  });
+  eq(dqBackOff.data?.enabled, false, '所有者可以一键停用下载额度');
 
   const likeOn = await call(`/api/materials/${linkId}/like`, { method: 'POST', session: student });
   eq(likeOn.data?.liked, true, '可以点赞');

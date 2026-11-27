@@ -21,7 +21,7 @@ import {
 } from '../db/whitelist';
 import { listUsers, setUserRole, setUserStatus, findUserById } from '../db/users';
 import { maskEmail, normalizeCourseCode } from '../../shared/naming';
-import { parseJsonArray, parseJsonObject } from '../db/map';
+import { materialTypeFromDb, parseJsonArray, parseJsonObject } from '../db/map';
 import { STATUSES } from '../../shared/types';
 import { getQuota, getQuotasForUsers } from '../quota';
 
@@ -75,7 +75,7 @@ export async function arbitrations(c: ApiContext): Promise<Response> {
       title: r.title,
       course_code: r.course_code,
       term: r.term,
-      material_type: r.material_type,
+      material_type: materialTypeFromDb(r.material_type),
       submitter_github: r.submitter_github,
       created_at: r.created_at,
       asset_size: r.asset_size,
@@ -109,7 +109,7 @@ export async function arbitrationDetail(c: ApiContext): Promise<Response> {
       course_name: row.course_name,
       teacher: row.teacher,
       term: row.term,
-      material_type: row.material_type,
+      material_type: materialTypeFromDb(row.material_type),
       tags: parseJsonArray(row.tags),
       quoted_sources: parseJsonObject(row.quoted_sources),
       source_type: row.source_type,
@@ -203,7 +203,7 @@ export async function submissions(c: ApiContext): Promise<Response> {
       title: r.title,
       course_code: r.course_code,
       term: r.term,
-      material_type: r.material_type,
+      material_type: materialTypeFromDb(r.material_type),
       status: r.status,
       submitter_github: r.submitter_github,
       created_at: r.created_at,

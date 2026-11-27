@@ -99,7 +99,8 @@ export default function Detail() {
   const likeCount = likeState?.count ?? item.like_count;
   const downloaded = downloadState?.downloaded ?? item.downloaded_by_me;
   const downloadCount = downloadState?.count ?? item.download_count;
-  const quotaExhausted = !!quota && (quota.daily_remaining <= 0 || quota.monthly_remaining <= 0);
+  const quotaExhausted =
+    !!quota && quota.enabled && (quota.daily_remaining <= 0 || quota.monthly_remaining <= 0);
 
   async function handleDownload() {
     if (!item || downloading) return;
@@ -291,7 +292,7 @@ export default function Detail() {
           ) : (
             <button className="btn btn-block" disabled>当前不可下载</button>
           )}
-          {quota ? (
+          {quota?.enabled ? (
             <p style={{ marginTop: 8 }}>
               今日剩余 {quota.daily_remaining}/{quota.daily_limit} 次 · 本月剩余{' '}
               {quota.monthly_remaining}/{quota.monthly_limit} 次

@@ -1,5 +1,5 @@
 import type { MaterialType } from '../../shared/types';
-import { SUBMISSION_SELECT, type SubmissionListRow } from './map';
+import { materialTypeToDb, SUBMISSION_SELECT, type SubmissionListRow } from './map';
 import type { SubmissionJoinedRow, SubmissionRow } from './types';
 
 export interface MaterialFilters {
@@ -54,7 +54,7 @@ function buildPublicFilters(f: MaterialFilters): {
   }
   if (f.type) {
     where.push('s.material_type = ?');
-    binds.push(f.type);
+    binds.push(materialTypeToDb(f.type));
   }
   if (f.tag) {
     where.push('s.tags LIKE ?');
@@ -203,7 +203,7 @@ export async function insertSubmission(db: D1Database, s: NewSubmission): Promis
       s.course_name,
       s.teacher,
       s.term,
-      s.material_type,
+      materialTypeToDb(s.material_type),
       s.quoted_sources,
       s.tags,
       s.source_type,
@@ -276,7 +276,7 @@ export async function updateSubmissionMeta(
       fields.course_name,
       fields.teacher,
       fields.term,
-      fields.material_type,
+      materialTypeToDb(fields.material_type),
       fields.quoted_sources,
       fields.tags,
       fields.source_type,
@@ -318,7 +318,7 @@ export async function updateSubmissionEditableMeta(
       fields.description,
       fields.course_code,
       fields.course_name,
-      fields.material_type,
+      materialTypeToDb(fields.material_type),
       fields.tags,
       fields.college,
       fields.department,

@@ -27,6 +27,7 @@ import * as suggestions from './api/suggestions';
 import * as announcement from './api/announcement';
 import * as uploader from './api/uploader';
 import * as linkLimits from './api/link-limits';
+import * as downloadQuota from './api/download-quota';
 
 const routes: Route[] = [
   // 健康检查 / 配置 / 统计
@@ -44,6 +45,7 @@ const routes: Route[] = [
   { method: 'GET', path: '/api/announcement', handler: announcement.getAnnouncement },
   { method: 'GET', path: '/api/uploader', handler: uploader.getUploader },
   { method: 'GET', path: '/api/link-limit', handler: linkLimits.getLinkLimit },
+  { method: 'GET', path: '/api/download-quota', handler: downloadQuota.getDownloadQuotaSetting },
   { method: 'GET', path: '/api/me/link-quota', handler: linkLimits.myLinkQuota },
   { method: 'POST', path: '/api/auth/logout', handler: auth.logout },
   { method: 'GET', path: '/api/me', handler: auth.me },
@@ -130,6 +132,7 @@ const routes: Route[] = [
   { method: 'DELETE', path: '/api/owner/uploader', handler: uploader.resetUploader },
   { method: 'POST', path: '/api/owner/link-limit', handler: linkLimits.setLinkLimit },
   { method: 'DELETE', path: '/api/owner/link-limit', handler: linkLimits.resetLinkLimit },
+  { method: 'POST', path: '/api/owner/download-quota', handler: downloadQuota.toggleDownloadQuota },
   { method: 'GET', path: '/api/owner/messages', handler: messages.ownerMessages },
 
   // 仅本地开发：E2E 用全新邮箱跑，需要临时授予角色（生产环境一律 404）

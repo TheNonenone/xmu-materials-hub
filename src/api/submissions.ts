@@ -25,6 +25,7 @@ import {
 } from '../../shared/naming';
 import { MATERIAL_TYPE_VALUES } from '../../shared/types';
 import { parseCommitments, parseSubmissionMeta, type SubmissionMeta } from './metadata';
+import { materialTypeFromDb } from '../db/map';
 import { verifyRelease, type VerifyInput, type VerifyResult } from '../github/validate';
 import { releasePageUrl } from '../github/client';
 import {
@@ -395,7 +396,7 @@ export async function mine(c: ApiContext): Promise<Response> {
       course_name: row.course_name,
       teacher: row.teacher,
       term: row.term,
-      material_type: row.material_type,
+      material_type: materialTypeFromDb(row.material_type),
       status: row.status,
       asset_name: row.asset_name,
       asset_size: row.asset_size,

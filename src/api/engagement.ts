@@ -26,15 +26,17 @@ export async function download(c: ApiContext): Promise<Response> {
 
   const now = nowSec();
   const quota = await getQuota(c.env.DB, user.id, now);
-  const quotaMessage = (() => {
-    if (quota.daily_remaining <= 0) {
-      return `今日下载额度已用完（${quota.daily_used}/${quota.daily_limit}），北京时间每天 0 点重置。`;
-    }
-    if (quota.monthly_remaining <= 0) {
-      return `本月下载额度已用完（${quota.monthly_used}/${quota.monthly_limit}），每月 1 日重置。`;
-    }
-    return null;
-  })();
+  const quotaMessage = quota.enabled
+    ? (() => {
+        if (quota.daily_remaining <= 0) {
+          return `今日下载额度已用完（${quota.daily_used}/${quota.daily_limit}），北京时间每天 0 点重置。`;
+        }
+        if (quota.monthly_remaining <= 0) {
+          return `本月下载额度已用完（${quota.monthly_used}/${quota.monthly_limit}），每月 1 日重置。`;
+        }
+        return null;
+      })()
+    : null;
   const wantsJson =
     c.url.searchParams.get('format') === 'json' || c.url.searchParams.get('json') === '1';
   if (quotaMessage) {
@@ -47,11 +49,13 @@ export async function download(c: ApiContext): Promise<Response> {
     );
   }
 
-  await c.env.DB.prepare(
-    'INSERT INTO download_events (user_id, submission_id, created_at) VALUES (?, ?, ?)',
-  )
-    .bind(user.id, row.id, now)
-    .run();
+  if (quota.enabled) {
+    await c.env.DB.prepare(
+      'INSERT INTO download_events (user_id, submission_id, created_at) VALUES (?, ?, ?)',
+    )
+      .bind(user.id, row.id, now)
+      .run();
+  }
   const inserted = await c.env.DB.prepare(
     'INSERT OR IGNORE INTO material_downloads (submission_id, user_id, created_at) VALUES (?, ?, ?)',
   )
@@ -63,13 +67,15 @@ export async function download(c: ApiContext): Promise<Response> {
       .run();
   }
 
-  const nextQuota = {
-    ...quota,
-    daily_used: quota.daily_used + 1,
-    daily_remaining: Math.max(0, quota.daily_remaining - 1),
-    monthly_used: quota.monthly_used + 1,
-    monthly_remaining: Math.max(0, quota.monthly_remaining - 1),
-  };
+  const nextQuota = quota.enabled
+    ? {
+        ...quota,
+        daily_used: quota.daily_used + 1,
+        daily_remaining: Math.max(0, quota.daily_remaining - 1),
+        monthly_used: quota.monthly_used + 1,
+        monthly_remaining: Math.max(0, quota.monthly_remaining - 1),
+      }
+    : quota;
   if (wantsJson) {
     return json({ ok: true, url: target, quota: nextQuota });
   }

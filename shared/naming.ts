@@ -27,6 +27,7 @@ const TYPE_SHORT: Record<string, string> = {
   textbook_notes: 'tbnotes',
   exam_notes: 'examnotes',
   teacher_slides: 'slides',
+  collection: 'collection',
 };
 
 export function typeShortCode(materialType: string): string {

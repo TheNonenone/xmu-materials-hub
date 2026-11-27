@@ -2,6 +2,7 @@ import type { ApiContext } from '../env';
 import { json } from '../lib/http';
 import { nowSec } from '../lib/time';
 import type { PublicSummary } from '../../shared/types';
+import { materialTypeFromDb } from '../db/map';
 
 /**
  * 游客可见的聚合摘要（用户拍板的方案 B）：
@@ -29,7 +30,7 @@ export async function summary(c: ApiContext): Promise<Response> {
     total: total?.n ?? 0,
     courses: (courses.results ?? []).map((r) => ({ code: r.code, name: r.name, count: r.count })),
     types: (types.results ?? []).map((r) => ({
-      material_type: r.material_type as PublicSummary['types'][number]['material_type'],
+      material_type: materialTypeFromDb(r.material_type),
       count: r.count,
     })),
     generated_at: nowSec(),

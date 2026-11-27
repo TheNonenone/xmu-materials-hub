@@ -8,6 +8,31 @@ export const MONTHLY_BONUS_PER_UPLOAD = 5;
 export const DAILY_BONUS_MAX = 20;
 export const MONTHLY_BONUS_MAX = 50;
 const CN_OFFSET = 8 * 60 * 60;
+const ENABLED_KEY = 'download_quota_enabled';
+
+export async function isDownloadQuotaEnabled(db: D1Database): Promise<boolean> {
+  const row = await db
+    .prepare('SELECT value FROM site_settings WHERE key = ?')
+    .bind(ENABLED_KEY)
+    .first<{ value: string }>();
+  return row?.value === '1';
+}
+
+export async function setDownloadQuotaEnabled(
+  db: D1Database,
+  enabled: boolean,
+  updatedBy: string | null,
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO site_settings (key, value, updated_at, updated_by)
+       VALUES (?, ?, unixepoch(), ?)
+       ON CONFLICT(key) DO UPDATE SET
+         value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+    )
+    .bind(ENABLED_KEY, enabled ? '1' : '0', updatedBy)
+    .run();
+}
 
 /** 每天 0 点按北京时间重置 */
 export function shanghaiDayStart(now: number): number {
@@ -25,6 +50,7 @@ function makeQuota(
   publishedCount: number,
   dailyUsed: number,
   monthlyUsed: number,
+  enabled: boolean,
 ): QuotaInfo {
   const dailyBonus = Math.min(publishedCount * DAILY_BONUS_PER_UPLOAD, DAILY_BONUS_MAX);
   const monthlyBonus = Math.min(publishedCount * MONTHLY_BONUS_PER_UPLOAD, MONTHLY_BONUS_MAX);
@@ -33,6 +59,7 @@ function makeQuota(
   const dailyLimit = overrideDaily ?? BASE_DAILY_LIMIT + dailyBonus;
   const monthlyLimit = overrideMonthly ?? BASE_MONTHLY_LIMIT + monthlyBonus;
   return {
+    enabled,
     daily_limit: dailyLimit,
     daily_used: dailyUsed,
     daily_remaining: Math.max(0, dailyLimit - dailyUsed),
@@ -50,7 +77,7 @@ function makeQuota(
 export async function getQuota(db: D1Database, userId: string, now: number): Promise<QuotaInfo> {
   const dayStart = shanghaiDayStart(now);
   const monthStart = shanghaiMonthStart(now);
-  const [user, published, daily, monthly] = await Promise.all([
+  const [user, published, daily, monthly, enabled] = await Promise.all([
     db
       .prepare('SELECT quota_daily_limit, quota_monthly_limit FROM users WHERE id = ?')
       .bind(userId)
@@ -67,6 +94,7 @@ export async function getQuota(db: D1Database, userId: string, now: number): Pro
       .prepare('SELECT COUNT(*) AS n FROM download_events WHERE user_id = ? AND created_at >= ?')
       .bind(userId, monthStart)
       .first<{ n: number }>(),
+    isDownloadQuotaEnabled(db),
   ]);
   return makeQuota(
     {
@@ -76,6 +104,7 @@ export async function getQuota(db: D1Database, userId: string, now: number): Pro
     published?.n ?? 0,
     daily?.n ?? 0,
     monthly?.n ?? 0,
+    enabled,
   );
 }
 
@@ -92,7 +121,7 @@ export async function getQuotasForUsers(
   const dayStart = shanghaiDayStart(now);
   const monthStart = shanghaiMonthStart(now);
 
-  const [publishedRows, eventRows] = await Promise.all([
+  const [publishedRows, eventRows, enabled] = await Promise.all([
     db
       .prepare(
         `SELECT submitter_id AS id, COUNT(*) AS n FROM submissions
@@ -112,6 +141,7 @@ export async function getQuotasForUsers(
       )
       .bind(dayStart, monthStart, ...ids)
       .all<{ id: string; daily: number; monthly: number }>(),
+    isDownloadQuotaEnabled(db),
   ]);
 
   const publishedMap = new Map((publishedRows.results ?? []).map((r) => [r.id, r.n]));
@@ -120,7 +150,7 @@ export async function getQuotasForUsers(
     const ev = eventMap.get(user.id);
     result.set(
       user.id,
-      makeQuota(user, publishedMap.get(user.id) ?? 0, ev?.daily ?? 0, ev?.monthly ?? 0),
+      makeQuota(user, publishedMap.get(user.id) ?? 0, ev?.daily ?? 0, ev?.monthly ?? 0, enabled),
     );
   }
   return result;

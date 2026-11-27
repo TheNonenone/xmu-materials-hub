@@ -26,6 +26,14 @@ export const MATERIAL_TYPES = [
     forbid: null,
     extraFields: [] as const,
   },
+  {
+    value: 'collection',
+    label: '集合',
+    short: '同一课程或专题的多份资料',
+    definition: '把同一课程或专题的多份笔记、试卷、课件打包成一份资料',
+    forbid: '不要收录与学习无关的杂项',
+    extraFields: [] as const,
+  },
 ] as const;
 
 export type MaterialType = (typeof MATERIAL_TYPES)[number]['value'];
@@ -160,7 +168,7 @@ export function reasonLabel(code: string): string {
 export const REVIEW_CHECKLIST = [
   '文件能打开，内容可用',
   '内容与所选课程 / 类型匹配',
-  '类型选择正确：笔记 / 试卷 / 课件',
+  '类型选择正确：笔记 / 试卷 / 课件 / 集合',
   '没有版权问题：非售卖、非爬取、无他人隐私',
 ] as const;
 
@@ -264,6 +272,7 @@ export interface RankingResponse {
 }
 
 export interface QuotaInfo {
+  enabled: boolean;
   daily_limit: number;
   daily_used: number;
   daily_remaining: number;
