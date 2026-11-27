@@ -268,10 +268,6 @@ export default function ReviewDetail() {
                 </li>
               ))}
             </ul>
-            <div className="notice mt-2">
-              统一测试：<strong>把引用别人的部分遮住，剩下的还够不够称得上一份自己整理的内容？</strong>
-              够 → 过；不够 → 驳回，选「引用比例过高」。
-            </div>
           </Card>
         </div>
 

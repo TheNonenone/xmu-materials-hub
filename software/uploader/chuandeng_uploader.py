@@ -268,17 +268,17 @@ ASSET_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")
 
 def validate_asset_name(name: str):
     if not name:
-        return "资产名不能为空。"
-    if not name.isascii():
-        return "资产名只能包含 ASCII 字符，不能有中文或全角符号。"
+        return "文件名不能为空。"
     if len(name) > 200:
-        return "资产名过长（最多 200 个字符）。"
-    if not ASSET_NAME_RE.match(name):
-        return "资产名只能包含字母、数字、点、下划线和连字符，且必须以字母或数字开头。"
+        return "文件名过长（最多 200 个字符）。"
+    if any(ch in name for ch in ("/", "\\")):
+        return "文件名不能包含斜杠。"
+    if any(ord(ch) < 32 for ch in name):
+        return "文件名不能包含控制字符。"
     if ".." in name:
-        return "资产名不能包含连续的“..”。"
-    if name.endswith("."):
-        return "资产名不能以点结尾。"
+        return "文件名不能包含连续的“..”。"
+    if name.endswith(".") or name.endswith(" "):
+        return "文件名不能以点或空格结尾。"
     return None
 
 
@@ -856,8 +856,8 @@ class ChuandengUploaderApp:
         self.token_var = tk.StringVar(value="")
         self.show_token_var = tk.BooleanVar(value=False)
         self.repo_var = tk.StringVar(value=DEFAULT_REPO)
-        self.tag_var = tk.StringVar(value="")
-        self.title_var = tk.StringVar(value="")
+        self.tag_var = tk.StringVar(value="v1.0")
+        self.title_var = tk.StringVar(value="传灯文件上传")
         self.file_var = tk.StringVar(value="还没有选择文件")
         self.size_var = tk.StringVar(value="")
         self.asset_var = tk.StringVar(value="")
@@ -1006,32 +1006,27 @@ class ChuandengUploaderApp:
                                         command=self._start_upload,
                                         state="disabled")
         self.upload_button.grid(row=1, column=0, sticky="w",
-                                pady=(0, self._px(2)))
-        self.progress_bar = ttk.Progressbar(frame, orient="horizontal",
-                                            mode="determinate", maximum=100.0,
-                                            variable=self.progress_var)
-        self.progress_bar.grid(row=1, column=1, sticky="ew",
-                               pady=(0, self._px(2)),
-                               padx=(self._px(10), self._px(8)))
-        self.progress_label = ttk.Label(frame,
-                                        textvariable=self.progress_text_var,
-                                        width=8, anchor="e")
-        self.progress_label.grid(row=1, column=2, sticky="e",
-                                 pady=(0, self._px(2)))
+                                pady=(self._px(2), self._px(2)))
+        self.progress_text_label = ttk.Label(
+            frame, textvariable=self.progress_text_var, style="Hint.TLabel",
+            anchor="w")
+        self.progress_text_label.grid(row=1, column=1, sticky="w",
+                                      padx=(self._px(12), self._px(8)),
+                                      pady=(self._px(2), self._px(2)))
 
         self.advanced_button = ttk.Button(
             frame, text="高级设置（一般不用改）", command=self._open_advanced)
-        self.advanced_button.grid(row=2, column=0, columnspan=2, sticky="w",
-                                  pady=(self._px(4), 0))
+        self.advanced_button.grid(row=2, column=0, sticky="w",
+                                  pady=(self._px(8), 0))
         self.submit_button = ttk.Button(frame, text="去传灯提交页", width=14,
                                         command=self._open_submit_page)
         self.submit_button.grid(row=2, column=2, sticky="e",
-                                pady=(self._px(4), 0))
+                                pady=(self._px(8), 0))
 
         self.result_title_label = ttk.Label(
             frame, textvariable=self.result_title_var, style="Hint.TLabel")
         self.result_title_label.grid(row=3, column=0, columnspan=3,
-                                     sticky="w", pady=(self._px(8), self._px(2)))
+                                     sticky="w", pady=(self._px(10), self._px(2)))
 
         self.result_entry = ttk.Entry(frame, textvariable=self.result_var,
                                       state="readonly",
@@ -1649,21 +1644,13 @@ class ChuandengUploaderApp:
         self._set_status("正在准备文件，大文件可能要等一会儿…")
         self.file_label.configure(style="FileName.TLabel")
 
-        repo_full = ""
-        if self._active_login and self.repo_var.get().strip():
-            repo_full = f"{self._active_login}/{self.repo_var.get().strip()}"
-
-        if self._tag_auto or not self.tag_var.get().strip():
-            self._set_var(self.tag_var, generate_tag(path.name, self.history,
-                                                     repo_full))
-            self._tag_auto = True
-            if self._title_auto or not self.title_var.get().strip():
-                self._set_var(self.title_var, self.tag_var.get())
-                self._title_auto = True
-
-        if self._asset_auto or not self.asset_var.get().strip():
-            self._set_var(self.asset_var, normalize_asset_name(path.name))
-            self._asset_auto = True
+        # 默认版本名与 GitHub 标题固定；文件名默认就是用户选的原文件名（保留中文/空格）
+        if not self.tag_var.get().strip():
+            self._set_var(self.tag_var, "v1.0")
+        if not self.title_var.get().strip():
+            self._set_var(self.title_var, "传灯文件上传")
+        self._set_var(self.asset_var, path.name)
+        self._asset_auto = True
         self._update_upload_button()
 
         def progress(read, total):
@@ -2225,8 +2212,8 @@ class ChuandengUploaderApp:
 
         ttk.Label(
             body,
-            text=("文件名只能用小写英文、数字、点、横线、下划线，"
-                  "不能有中文或空格。"),
+            text=("文件名默认就是原文件名，可以保留中文和空格；"
+                  "如果 GitHub 报错，再改成英文或去掉特殊符号。"),
             style="Hint.TLabel",
             wraplength=self._px(430),
             justify="left",

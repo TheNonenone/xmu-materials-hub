@@ -194,7 +194,8 @@ describe('前端页面冒烟测试', () => {
     renderAt('/');
     await waitFor(() => expect(screen.getAllByText('传灯').length).toBeGreaterThan(0));
     expect(screen.getByText(/一灯燃百千灯/)).toBeTruthy();
-    await waitFor(() => expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy());
+    expect(screen.getByText(/维摩诘经/)).toBeTruthy();
+    expect(screen.getByText('公告')).toBeTruthy();
   });
 
   it('搜索页渲染结果', async () => {
@@ -232,7 +233,8 @@ describe('前端页面冒烟测试', () => {
   it('审核详情渲染四项检查', async () => {
     renderAt('/review/m1');
     await waitFor(() => expect(screen.getByText('四项检查')).toBeTruthy());
-    expect(screen.getByText(/把引用别人的部分遮住/)).toBeTruthy();
+    expect(screen.getByText(/文件能打开/)).toBeTruthy();
+    expect(screen.getByText(/类型选择正确/)).toBeTruthy();
     expect(screen.getByText('给出你的结论')).toBeTruthy();
     expect(screen.getByText('站点所有者一票权')).toBeTruthy();
   });
@@ -287,9 +289,9 @@ describe('前端页面冒烟测试', () => {
     }
   });
 
-  it('游客首页展示聚合摘要', async () => {
+  it('游客访问找资料页展示聚合摘要', async () => {
     sessionUser = null;
-    renderAt('/');
+    renderAt('/search');
     await waitFor(() => expect(screen.getByText(/站内已收录 6 份资料/)).toBeTruthy());
   });
 

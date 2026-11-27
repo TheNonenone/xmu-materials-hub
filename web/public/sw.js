@@ -1,5 +1,5 @@
-/* 传灯 PWA service worker：只缓存壳与静态资源，API 永远走网络 */
-const CACHE = 'chuandeng-v3';
+﻿/* 传灯 PWA service worker：只缓存壳与静态资源，API 永远走网络 */
+const CACHE = 'chuandeng-v4';
 const PRECACHE = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -55,3 +55,4 @@ self.addEventListener('fetch', (event) => {
     );
   }
 });
+
