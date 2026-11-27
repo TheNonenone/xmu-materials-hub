@@ -129,6 +129,7 @@ export const ERROR_CODES = {
   LINK_PRIVATE: '不允许填写本机或内网地址。',
   UPLOAD_TOO_LARGE: '图片太大了，请压缩到限制以内。',
   BULK_LIMIT: '一次提交的链接太多了，请分批提交。',
+  LINK_LIMIT: '今天的链接提交额度已用完，或本次提交超过剩余额度。',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

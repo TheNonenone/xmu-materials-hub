@@ -3,7 +3,6 @@ import { clientIp, fail, json, optionalStr, readJson, str } from '../lib/http';
 import { devAuthBypass } from '../lib/dev';
 import { assertTurnstile } from '../auth/turnstile';
 import { nowSec } from '../lib/time';
-import { consume } from '../lib/rate-limit';
 import { requireUser } from '../auth/guard';
 import { sha256Hex } from '../lib/crypto';
 import { deriveCourseCode, slugify } from '../../shared/naming';
@@ -13,8 +12,9 @@ import { scanText } from '../db/blocklist';
 import { ensureCourse } from '../db/courses';
 import { findSubmissionBySourceUrl, findSubmissionBySha, insertSubmission } from '../db/submissions';
 import { writeAudit } from '../db/audit';
+import { usedLinksToday } from './link-limits';
 
-const MAX_LINKS = 20;
+const MAX_LINKS = 100;
 
 interface LinkRow {
   url: string;
@@ -140,9 +140,6 @@ export async function createLinks(c: ApiContext): Promise<Response> {
   const user = await requireUser(c.env, c.request);
   await assertCanSubmit(c.env, user.id);
 
-  const window = await consume(c.env, `links:batch:${user.id}`, 5, 24 * 60 * 60);
-  if (!window.allowed) fail(429, 'RATE_LIMITED', '每天最多提交 5 批链接');
-
   const body = await readJson<Record<string, unknown>>(c.request);
   await assertTurnstile(
     c.env,
@@ -177,6 +174,22 @@ export async function createLinks(c: ApiContext): Promise<Response> {
   }
   if (normalized.length === 0) {
     return json({ ok: false, created: [], skipped }, 400);
+  }
+
+  const quota = await usedLinksToday(c.env.DB, user.id, nowSec());
+  if (quota.remaining <= 0) {
+    fail(
+      429,
+      'LINK_LIMIT',
+      `今天最多提交 ${quota.limit} 个链接，你已经提交了 ${quota.used} 个。`,
+    );
+  }
+  if (normalized.length > quota.remaining) {
+    fail(
+      429,
+      'LINK_LIMIT',
+      `今天最多提交 ${quota.limit} 个链接，已提交 ${quota.used} 个，还剩 ${quota.remaining} 个；本次填了 ${normalized.length} 个。`,
+    );
   }
 
   const hit = await scanText(

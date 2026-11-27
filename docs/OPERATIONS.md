@@ -40,7 +40,7 @@ pnpm dev              # = build + wrangler dev，http://127.0.0.1:8787
 ```bash
 pnpm typecheck   # worker + web 两套 TS
 pnpm test        # 56 个单元/组件测试（命名、校验、判卷、哈希、页面渲染）
-pnpm e2e         # 225 项端到端检查（需先 pnpm dev 起着）
+pnpm e2e         # 231 项端到端检查（需先 pnpm dev 起着）
 ```
 
 `pnpm e2e` 每次用全新的 `+<runid>` 邮箱登录，不依赖种子账号，也不会撞验证码限流。
@@ -353,3 +353,12 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
 - 后台用户列表、答疑记录、意见建议、审计 payload 中的邮箱也统一脱敏。
 - 建议表单的联系方式 placeholder 不再显示用户邮箱。
 - 学号仍只存在服务端 `users.student_id` 与邮箱字段，不进入任何公开字段。
+
+### 3.18 每日链接提交额度
+
+- 默认每用户每天最多提交 **100 条链接**；全局设置存在 `site_settings.daily_link_limit`。
+- 单批链接上限从 20 提到 **100**；每日总量仍由额度控制。
+- 后台「提交额度」可改每日上限（1–1000），或恢复默认 100；写审计。
+- 公开 `GET /api/link-limit`；登录用户 `GET /api/me/link-quota` 返回 limit/used/remaining。
+- 提交时按 `submissions.content_kind='link'` + 北京时间当天计数；额度不足返回 429 `LINK_LIMIT`。
+- 旧的“每天 5 批链接”KV 限制已移除，改由每日条数限制控制。

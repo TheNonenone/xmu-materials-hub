@@ -11,6 +11,7 @@ import { AuditPage, RightsPage, SubmissionsPage, SuggestionsPage, UsersPage } fr
 import AdminQuiz from './AdminQuiz';
 import AdminAnnouncement from './AdminAnnouncement';
 import AdminUploader from './AdminUploader';
+import AdminLinkLimit from './AdminLinkLimit';
 import AdminMessages from './AdminMessages';
 
 interface Overview {
@@ -131,6 +132,7 @@ export default function Admin() {
           <Route path="quiz" element={<AdminQuiz />} />
           <Route path="announcement" element={<AdminAnnouncement />} />
           <Route path="uploader" element={<AdminUploader />} />
+          <Route path="link-limit" element={<AdminLinkLimit />} />
           <Route path="messages" element={<AdminMessages />} />
           <Route path="audit" element={<AuditPage />} />
           <Route path="*" element={<Empty title="页面不存在" hint="后台没有这个页面。" />} />

@@ -1388,3 +1388,11 @@ TURNSTILE_SECRET
 - 学号位于邮箱 local-part；所有界面统一用 `maskEmail` 显示为 `***@域名`。
 - 覆盖 publicUser、后台用户列表、答题记录、意见建议、审计 payload；默认昵称回退为「同学」。
 - 建议表单联系方式不再显示或预填用户邮箱；学号仍仅服务端保存。
+
+---
+
+## 34. 2026-11-27 每日链接提交额度
+
+- 默认 100 条/天，按北京时间 0 点重置；单批上限 100。
+- 额度存 `site_settings.daily_link_limit`，owner-only「提交额度」页面可改（1–1000）或恢复默认。
+- 提交时统计当天 `content_kind='link'` 的 submissions；不足返回 `LINK_LIMIT`。旧 KV 的 5 批/天限制删除。

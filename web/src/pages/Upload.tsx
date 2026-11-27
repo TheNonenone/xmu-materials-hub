@@ -54,6 +54,13 @@ export default function Upload() {
     [],
   );
   const uploaderUrl = uploader.data?.url || defaultUploaderUrl;
+  const linkQuota = useAsync<{ limit: number; used: number; remaining: number } | null>(
+    () =>
+      api
+        .get<{ limit: number; used: number; remaining: number }>('/api/me/link-quota')
+        .catch(() => null),
+    [],
+  );
   const [links, setLinks] = useState<string[]>(['']);
   const [form, setForm] = useState({
     title: '',
@@ -75,6 +82,9 @@ export default function Upload() {
   const [result, setResult] = useState<Created | null>(null);
 
   const filled = useMemo(() => links.map((x) => x.trim()).filter(Boolean), [links]);
+  const quota = linkQuota.data;
+  const quotaBlocked =
+    !!quota && (quota.remaining <= 0 || filled.length > quota.remaining);
   const turnstileRequired = !config?.dev_mode && Boolean(config?.turnstile_site_key);
   const typeMeta = MATERIAL_TYPES.find((t) => t.value === form.material_type);
 
@@ -87,7 +97,7 @@ export default function Upload() {
   }
 
   function addLink() {
-    setLinks((arr) => (arr.length >= 20 ? arr : [...arr, '']));
+    setLinks((arr) => (arr.length >= 100 ? arr : [...arr, '']));
   }
 
   function removeLink(i: number) {
@@ -131,6 +141,7 @@ export default function Upload() {
       });
       setResult(res);
       setLinks(['']);
+      linkQuota.reload();
     } catch (err) {
       setError(err);
     } finally {
@@ -227,10 +238,20 @@ export default function Upload() {
               </div>
             ))}
           </div>
-          <button type="button" className="btn btn-ghost btn-sm mt-2" onClick={addLink} disabled={links.length >= 20}>
+          <button type="button" className="btn btn-ghost btn-sm mt-2" onClick={addLink} disabled={links.length >= 100}>
             + 增加一个链接
           </button>
-          <p className="tiny muted mt-1">已填 {filled.length} 个；一行一个，最多 20 个。</p>
+          <p className="tiny muted mt-1">已填 {filled.length} 个；一行一个，每批最多 100 个。</p>
+          {quota ? (
+            <p className={`tiny mt-1 ${quotaBlocked ? 'text-danger' : 'muted'}`}>
+              今日已提交 {quota.used} / {quota.limit} 个链接，还剩 {quota.remaining} 个。
+              {quota.remaining <= 0
+                ? ' 今天的额度已用完。'
+                : filled.length > quota.remaining
+                  ? ` 本次填了 ${filled.length} 个，超过剩余额度。`
+                  : ''}
+            </p>
+          ) : null}
           <p className="tiny muted mt-1">
             建议使用 GitHub Release 链接；如果你不知道如何获取链接，可以使用传灯 · GitHub 上传助手。
             {' '}
@@ -356,6 +377,7 @@ export default function Upload() {
               type="submit"
               disabled={
                 busy ||
+                quotaBlocked ||
                 filled.length === 0 ||
                 !form.title.trim() ||
                 !commitments.every(Boolean) ||

@@ -24,6 +24,8 @@ export const ACTION_LABELS: Record<string, string> = {
   edit_metadata: '修改条目信息',
   uploader_link_updated: '修改上传助手链接',
   uploader_link_reset: '恢复上传助手默认链接',
+  link_limit_updated: '修改每日链接额度',
+  link_limit_reset: '恢复每日链接额度',
   grant_teacher_auth: '新增教师授权',
   revoke_teacher_auth: '撤销教师授权',
   user_created: '新用户登录',
@@ -61,6 +63,7 @@ export const adminNav: AdminNavItem[] = [
   { to: '/admin/quiz', label: '题库与答题', ownerOnly: true },
   { to: '/admin/announcement', label: '首页公告', ownerOnly: true },
   { to: '/admin/uploader', label: '上传助手', ownerOnly: true },
+  { to: '/admin/link-limit', label: '提交额度', ownerOnly: true },
   { to: '/admin/messages', label: '站内信息', ownerOnly: true },
   { to: '/admin/audit', label: '审计日志' },
 ];

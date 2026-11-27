@@ -941,6 +941,37 @@ async function main() {
   const upReset = await call('/api/owner/uploader', { method: 'DELETE', session: admin });
   eq(upReset.data?.url, '/downloads/chuandeng-uploader.zip', '可以恢复默认上传助手链接');
 
+  // v5：每日链接提交额度默认 100，可在后台修改
+  const limitDefault = await call('/api/link-limit');
+  eq(limitDefault.data?.limit, 100, '每日链接额度默认 100');
+  const quota0 = await call('/api/me/link-quota', { session: student });
+  eq(quota0.data?.limit, 100, '用户额度接口返回 100');
+  const limitSet = await call('/api/owner/link-limit', {
+    method: 'POST',
+    session: admin,
+    body: { limit: 2 },
+  });
+  eq(limitSet.data?.limit, 2, '所有者可以把每日额度改为 2');
+  const tooManyLinks = await call('/api/submissions/links', {
+    method: 'POST',
+    session: student,
+    body: {
+      title: `额度拦截测试 ${RUN}`,
+      material_type: 'lecture_notes',
+      links: [
+        { url: `https://example.com/limit-${RUN}-1.pdf` },
+        { url: `https://example.com/limit-${RUN}-2.pdf` },
+        { url: `https://example.com/limit-${RUN}-3.pdf` },
+      ],
+      commitments: [true, true, true],
+    },
+  });
+  eq(tooManyLinks.status, 429, '超过每日链接额度被拦截');
+  eq(tooManyLinks.data?.error?.code, 'LINK_LIMIT', '返回 LINK_LIMIT');
+  const limitReset = await call('/api/owner/link-limit', { method: 'DELETE', session: admin });
+  eq(limitReset.data?.limit, 100, '可以恢复默认每日链接额度');
+
+
   console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
   if (fail > 0) {
     console.log('失败项：');
