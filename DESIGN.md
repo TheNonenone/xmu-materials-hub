@@ -1183,7 +1183,7 @@ TURNSTILE_SECRET
 - 老的四步 GitHub Release API 保留（向后兼容），但前端不再主推。
 - 资料新增可选字段：学院 `college`、系别 `department`、预览图 `preview_url`。
 - 用户资料：`display_name`、`avatar`（头像与预览图存 KV 小图，D1 只存 URL）。
-- 下载与点赞按「用户 + 资料」去重；提交者自己的下载不计数。
+- 下载与点赞按「用户 + 资料」去重；提交者自己的下载也按同一规则计数一次。
 - 榜单公开可读：下载榜 / 点赞榜 × 总榜（全部已发布）/ 院榜（按 `college` 过滤）。
 - 页面提供 纸白 / 护眼 / 夜间 三套主题，存 localStorage，`/theme-init.js` 防首屏闪烁。
 - 独立桌面上传助手（`software/uploader/`，Python + tkinter，仅标准库）不在本站运行，Token 只存用户本机。
@@ -1309,3 +1309,11 @@ TURNSTILE_SECRET
 - 使用说明改为最终用户版，不再包含 Python、cmd、PAT 创建步骤；PAT 由另一份文档负责。
 - exe 未签名，首次运行会被 SmartScreen 提示，说明中已写明处理方式。
 - 构建产物放在 `software/release/`，不提交；源码与 cmd 启动器仍保留用于开发。
+
+---
+
+## 25. 2026-11-27 页脚、主页与下载计数
+
+- 页脚：`#root` 使用 `min-height:100vh` 的纵向 flex，`.main` 可增长，`.footer` 用 `margin-top:auto` 贴底；短页面不再出现页脚下方空白。
+- 主页：只保留搜索与公告，不请求 `/api/materials?size=6`，不渲染最新上传列表。
+- 下载计数：所有登录用户（含提交者本人）按 `(submission_id, user_id)` 去重计一次；详情返回 `downloaded_by_me`，点击下载先乐观 +1，1.6 秒后回读。

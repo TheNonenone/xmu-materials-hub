@@ -233,6 +233,7 @@ export interface MaterialDetail extends MaterialListItem {
   updated_at: number;
   is_mine: boolean;
   liked_by_me: boolean;
+  downloaded_by_me: boolean;
   submitter_badge?: { key: string; name: string } | null;
 }
 

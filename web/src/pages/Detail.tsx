@@ -17,6 +17,7 @@ export default function Detail() {
   const [liking, setLiking] = useState(false);
   const [likeError, setLikeError] = useState<unknown>(null);
   const [likeState, setLikeState] = useState<{ liked: boolean; count: number } | null>(null);
+  const [downloadState, setDownloadState] = useState<{ downloaded: boolean; count: number } | null>(null);
   const [reporting, setReporting] = useState(false);
   const [reportMsg, setReportMsg] = useState<string | null>(null);
   const item = data?.item ?? null;
@@ -24,6 +25,7 @@ export default function Detail() {
 
   useEffect(() => {
     setLikeState(null);
+    setDownloadState(null);
   }, [id]);
 
   if (!user) return <LoginGate next={`/m/${id ?? ''}`} />;
@@ -71,6 +73,16 @@ export default function Detail() {
 
   const liked = likeState?.liked ?? item.liked_by_me;
   const likeCount = likeState?.count ?? item.like_count;
+  const downloaded = downloadState?.downloaded ?? item.downloaded_by_me;
+  const downloadCount = downloadState?.count ?? item.download_count;
+
+  function handleDownload() {
+    if (!downloaded) {
+      setDownloadState({ downloaded: true, count: downloadCount + 1 });
+    }
+    // 302 跳转在另一个标签页里完成，稍后回读服务端计数
+    window.setTimeout(reload, 1600);
+  }
 
   async function reportBroken() {
     if (!item) return;
@@ -118,7 +130,7 @@ export default function Detail() {
           >
             ♥ {likeCount}
           </button>
-          <span className="counts">↓ {item.download_count} 次下载</span>
+          <span className="counts">↓ {downloadCount} 次下载</span>
           {item.content_kind === 'link' && host ? <span className="badge">来自 {host}</span> : null}
         </div>
         {likeError ? <p className="field-msg">{String((likeError as Error).message)}</p> : null}
@@ -200,12 +212,17 @@ export default function Detail() {
               href={`/api/materials/${item.id}/download`}
               target="_blank"
               rel="noreferrer noopener"
-              onClick={() => setTimeout(reload, 1200)}
+              onClick={handleDownload}
             >
               下载
             </a>
           ) : (
             <button className="btn btn-block" disabled>当前不可下载</button>
+          )}
+          {downloaded ? (
+            <p style={{ marginTop: 8 }}>你已下载过；这个账号重复下载不再计数，文件仍可再次打开。</p>
+          ) : (
+            <p style={{ marginTop: 8 }}>同一账号每份资料只计一次下载。</p>
           )}
           <p style={{ marginTop: 10 }}>{host ? `来源：${host}` : ''}</p>
         </div>

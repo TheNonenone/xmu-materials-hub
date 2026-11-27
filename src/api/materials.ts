@@ -43,8 +43,15 @@ export async function materialDetail(c: ApiContext): Promise<Response> {
   )
     .bind(row.id, user.id)
     .first<{ x: number }>();
+  const downloaded = await c.env.DB.prepare(
+    'SELECT 1 AS x FROM material_downloads WHERE submission_id = ? AND user_id = ?',
+  )
+    .bind(row.id, user.id)
+    .first<{ x: number }>();
   const { badge } = await submitterStats(c.env.DB, row.submitter_id);
-  return json({ item: { ...toDetail(row, user.id, !!liked), submitter_badge: badge } });
+  return json({
+    item: { ...toDetail(row, user.id, !!liked, !!downloaded), submitter_badge: badge },
+  });
 }
 
 /** 课程页 / 期末包：同一门课的全部已发布资料 */

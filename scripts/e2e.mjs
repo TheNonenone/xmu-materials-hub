@@ -679,6 +679,13 @@ async function main() {
   const after2 = await call(`/api/materials/${linkId}`, { session: student });
   eq(after2.data?.item?.download_count, 1, '同一用户重复下载不重复计数');
 
+  // 提交者本人下载也应计入一次（此前被错误排除）
+  const ownDl = await call(`/api/materials/${linkId}/download`, { session: qa });
+  eq(ownDl.status, 302, '提交者本人也可以下载');
+  const afterOwn = await call(`/api/materials/${linkId}`, { session: qa });
+  eq(afterOwn.data?.item?.download_count, 2, '提交者本人下载也计数一次');
+  eq(afterOwn.data?.item?.downloaded_by_me, true, '详情标记本人已下载');
+
   const likeOn = await call(`/api/materials/${linkId}/like`, { method: 'POST', session: student });
   eq(likeOn.data?.liked, true, '可以点赞');
   eq(likeOn.data?.like_count, 1, '点赞计数 +1');

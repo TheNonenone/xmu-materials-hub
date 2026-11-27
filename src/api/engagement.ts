@@ -15,7 +15,7 @@ function targetUrl(kind: string, sourceUrl: string | null, downloadUrl: string):
   }
 }
 
-/** 下载计数 + 302 跳转到分享者的链接；同一用户重复下载不再计数 */
+/** 下载计数 + 302 跳转到分享者的链接；同一用户对同一资料只计一次（包括提交者本人） */
 export async function download(c: ApiContext): Promise<Response> {
   const user = await requireUser(c.env, c.request);
   const row = await findSubmissionById(c.env.DB, c.params.id ?? '');
@@ -23,17 +23,15 @@ export async function download(c: ApiContext): Promise<Response> {
   const target = targetUrl(row.content_kind, row.source_url, row.download_url);
   if (!target) fail(404, 'NOT_FOUND');
 
-  if (row.submitter_id !== user.id) {
-    const inserted = await c.env.DB.prepare(
-      'INSERT OR IGNORE INTO material_downloads (submission_id, user_id, created_at) VALUES (?, ?, ?)',
-    )
-      .bind(row.id, user.id, nowSec())
+  const inserted = await c.env.DB.prepare(
+    'INSERT OR IGNORE INTO material_downloads (submission_id, user_id, created_at) VALUES (?, ?, ?)',
+  )
+    .bind(row.id, user.id, nowSec())
+    .run();
+  if ((inserted.meta.changes ?? 0) > 0) {
+    await c.env.DB.prepare('UPDATE submissions SET download_count = download_count + 1 WHERE id = ?')
+      .bind(row.id)
       .run();
-    if ((inserted.meta.changes ?? 0) > 0) {
-      await c.env.DB.prepare('UPDATE submissions SET download_count = download_count + 1 WHERE id = ?')
-        .bind(row.id)
-        .run();
-    }
   }
   return Response.redirect(target, 302);
 }

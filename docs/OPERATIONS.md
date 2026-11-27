@@ -40,7 +40,7 @@ pnpm dev              # = build + wrangler dev，http://127.0.0.1:8787
 ```bash
 pnpm typecheck   # worker + web 两套 TS
 pnpm test        # 56 个单元/组件测试（命名、校验、判卷、哈希、页面渲染）
-pnpm e2e         # 162 项端到端检查（需先 pnpm dev 起着）
+pnpm e2e         # 165 项端到端检查（需先 pnpm dev 起着）
 ```
 
 `pnpm e2e` 每次用全新的 `+<runid>` 邮箱登录，不依赖种子账号，也不会撞验证码限流。
@@ -200,7 +200,7 @@ pnpm exec wrangler d1 export chuandeng --remote --output backup-$(date +%F).sql
 ### 3.8 新版功能（2026-11-27 改版）
 
 - **链接批量上传**：`/submit` 只收链接，每行一条，最多 20 条；同一链接自动去重。审核员打开链接下载核对，审核页不再显示哈希/大小。
-- **下载与点赞**：登录用户点「下载」会走 `/api/materials/:id/download`（302 跳到源链接），同一用户同一资料只计一次；提交者自己下载不计。点赞每人一次，可取消。
+- **下载与点赞**：登录用户点「下载」会走 `/api/materials/:id/download`（302 跳到源链接），同一用户同一资料只计一次；提交者本人下载也计数一次。点赞每人一次，可取消。
 - **榜单**：`/rank` 公开可读，下载榜 / 点赞榜 × 总榜 / 院榜；院榜按资料的 `college` 过滤。
 - **个人资料**：`/me` 改昵称、换头像（≤200KB，存 KV）；预览图同理 ≤600KB。
 - **主题**：右上角切换 纸白 / 护眼 / 夜间，存 localStorage。

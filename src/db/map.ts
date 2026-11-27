@@ -65,7 +65,12 @@ export function toListItem(row: SubmissionListRow): MaterialListItem {
   };
 }
 
-export function toDetail(row: SubmissionListRow, viewerId: string | null, likedByMe = false): MaterialDetail {
+export function toDetail(
+  row: SubmissionListRow,
+  viewerId: string | null,
+  likedByMe = false,
+  downloadedByMe = false,
+): MaterialDetail {
   return {
     ...toListItem(row),
     description: row.description,
@@ -82,5 +87,6 @@ export function toDetail(row: SubmissionListRow, viewerId: string | null, likedB
     updated_at: row.updated_at,
     is_mine: viewerId === row.submitter_id,
     liked_by_me: likedByMe,
+    downloaded_by_me: downloadedByMe,
   };
 }
