@@ -304,7 +304,7 @@ export default function ReviewDetail() {
             <Card>
               <h2 style={{ fontSize: 16 }}>这是你自己提交的条目</h2>
               <p className="small muted mt-1">
-                为了保持双人盲审的独立性，普通审核员不能审自己的条目；站点所有者可以用上方的一票权直接处理。
+                为了保持双人盲审的独立性，普通审核员不能审自己的条目；
               </p>
               <button className="btn btn-ghost mt-2 btn-block" onClick={() => navigate('/review')}>
                 回队列

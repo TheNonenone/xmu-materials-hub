@@ -153,7 +153,9 @@ function OverviewPage({ data, loading, error }: { data: Overview | null; loading
       <div className="page-head">
         <div>
           <h1>总览</h1>
-          <p className="sub">待办、库存与最近的操作记录</p>
+          <p className="sub">
+            待办、库存与最近的操作记录。已发布和已挂起是互斥状态：挂起条目暂不公开，不计入已发布。
+          </p>
         </div>
       </div>
       {user?.is_owner ? (
@@ -175,14 +177,14 @@ function OverviewPage({ data, loading, error }: { data: Overview | null; loading
           <b>{s.pending}</b>
           <span>待审条目</span>
         </Link>
-        <div className="stat-card">
+        <Link className="stat-card" to="/admin/submissions?status=published" style={{ color: 'inherit' }}>
           <b>{s.published}</b>
           <span>已发布</span>
-        </div>
-        <div className="stat-card">
+        </Link>
+        <Link className="stat-card" to="/admin/submissions?status=suspended" style={{ color: 'inherit' }}>
           <b>{s.suspended}</b>
-          <span>已挂起</span>
-        </div>
+          <span>已挂起（暂不公开）</span>
+        </Link>
         <div className="stat-card">
           <b>{s.probation}</b>
           <span>临时身份（待转正）</span>

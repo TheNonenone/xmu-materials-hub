@@ -42,13 +42,13 @@ async function storeImage(c: ApiContext, dataUrl: unknown, opts: StoreOptions): 
   return `/api/images/${key}`;
 }
 
-/** 更新昵称；空字符串表示恢复默认（GitHub 用户名 / 邮箱前缀） */
+/** 更新用户名：2–20 个字；不允许清空（否则会再次触发注册取名弹层）。 */
 export async function updateProfile(c: ApiContext): Promise<Response> {
   const user = await requireUser(c.env, c.request);
   const body = await readJson<{ display_name?: unknown }>(c.request);
   const raw = optionalStr(body.display_name, 'display_name', 20);
-  if (raw && raw.length < 1) fail(400, 'BAD_REQUEST', '昵称不能为空');
-  const name = raw ? raw.replace(/[<>\r\n\t]/g, '').trim() : null;
+  const name = (raw ?? '').replace(/[<>\r\n\t]/g, '').trim();
+  if (name.length < 2 || name.length > 20) fail(400, 'BAD_REQUEST', '用户名需为 2–20 个字');
   await c.env.DB.prepare('UPDATE users SET display_name = ? WHERE id = ?').bind(name, user.id).run();
   await writeAudit(c.env.DB, {
     actorId: user.id,

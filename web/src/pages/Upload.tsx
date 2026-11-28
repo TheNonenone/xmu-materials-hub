@@ -1,19 +1,18 @@
-import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { useDocumentTitle, useAsync } from '../lib/hooks';
 import { readImageAsDataUrl } from '../lib/files';
-import { COLLEGES } from '../lib/colleges';
+import CollegePicker from '../CollegePicker';
+import { detectLinkForm } from '../../../shared/link-form';
 import { MAX_LINKS_PER_BATCH, parseLinkInput } from '../lib/link-input';
 import { Turnstile } from '../Turnstile';
 import { Card, ErrorBox, Field, Modal, Spinner } from '../ui';
 import { MATERIAL_TYPES, type MaterialType } from '../../../shared/types';
 
 const COMMITMENTS = [
-  '不含正在售卖的内容、他人隐私或违法信息。',
-  '没有从他人网站、店铺或小程序爬取、转存。',
-  '因我提交引发的纠纷由我承担全部责任。',
+  '不含正在售卖的内容、他人隐私或违法信息。也没有从他人网站、店铺或小程序爬取、转存。',
 ];
 
 interface Created {
@@ -29,12 +28,106 @@ interface LinkRow {
   title: string;
 }
 
+interface UploadForm {
+  course_name: string;
+  material_type: MaterialType;
+  college: string;
+  department: string;
+  description: string;
+  tags: string;
+}
+
+interface UploadDraft {
+  rows: { url: string; title: string }[];
+  form: UploadForm;
+  preview: string | null;
+  saved_at: number;
+}
+
+const DRAFT_PREFIX = 'cd.upload.draft.v1:';
+const DRAFT_TTL_MS = 7 * 24 * 3600 * 1000;
+
+const EMPTY_FORM: UploadForm = {
+  course_name: '',
+  material_type: 'lecture_notes',
+  college: '',
+  department: '',
+  description: '',
+  tags: '',
+};
+
+function rowId(): string {
+  return `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
 function newLinkRow(): LinkRow {
   return {
-    id: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+    id: rowId(),
     url: '',
     title: '',
   };
+}
+
+function draftKey(userId: string): string {
+  return `${DRAFT_PREFIX}${userId}`;
+}
+
+function draftStr(v: unknown, max: number): string {
+  return typeof v === 'string' ? v.slice(0, max) : '';
+}
+
+/** 读取本机草稿；过期或损坏一律当作没有。 */
+function readDraft(userId: string | undefined): UploadDraft | null {
+  if (!userId) return null;
+  try {
+    const raw = localStorage.getItem(draftKey(userId));
+    if (!raw) return null;
+    const d = JSON.parse(raw) as Partial<UploadDraft> | null;
+    if (!d || !Array.isArray(d.rows) || typeof d.saved_at !== 'number') return null;
+    if (Date.now() - d.saved_at > DRAFT_TTL_MS) {
+      localStorage.removeItem(draftKey(userId));
+      return null;
+    }
+    const rows = d.rows
+      .slice(0, MAX_LINKS_PER_BATCH)
+      .map((r) => ({ url: draftStr(r?.url, 2000), title: draftStr(r?.title, 120) }))
+      .filter((r) => r.url || r.title);
+    const f = (d.form ?? {}) as Partial<UploadForm>;
+    const material_type = MATERIAL_TYPES.some((t) => t.value === f.material_type)
+      ? (f.material_type as MaterialType)
+      : 'lecture_notes';
+    return {
+      rows,
+      form: {
+        course_name: draftStr(f.course_name, 120),
+        material_type,
+        college: draftStr(f.college, 60),
+        department: draftStr(f.department, 60),
+        description: draftStr(f.description, 2000),
+        tags: draftStr(f.tags, 200),
+      },
+      preview: typeof d.preview === 'string' && d.preview ? d.preview.slice(0, 500) : null,
+      saved_at: d.saved_at,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(userId: string, draft: UploadDraft): void {
+  try {
+    localStorage.setItem(draftKey(userId), JSON.stringify(draft));
+  } catch {
+    // 隐私模式或空间不足时静默放弃，不影响正常上传
+  }
+}
+
+function removeDraft(userId: string): void {
+  try {
+    localStorage.removeItem(draftKey(userId));
+  } catch {
+    // ignore
+  }
 }
 
 export default function Upload() {
@@ -53,26 +146,47 @@ export default function Upload() {
         .catch(() => null),
     [],
   );
-  const [rows, setRows] = useState<LinkRow[]>(() => [newLinkRow()]);
+  const draft = useMemo(() => readDraft(user?.id), [user?.id]);
+  const [rows, setRows] = useState<LinkRow[]>(() =>
+    draft && draft.rows.length > 0
+      ? draft.rows.map((r) => ({ id: rowId(), url: r.url, title: r.title }))
+      : [newLinkRow()],
+  );
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchText, setBatchText] = useState('');
-  const [form, setForm] = useState({
-    course_name: '',
-    material_type: 'lecture_notes' as MaterialType,
-    college: '',
-    department: '',
-    description: '',
-    tags: '',
-  });
-  const [preview, setPreview] = useState<string | null>(null);
+  const [form, setForm] = useState<UploadForm>(() => draft?.form ?? EMPTY_FORM);
+  const [preview, setPreview] = useState<string | null>(() => draft?.preview ?? null);
+  const [restored, setRestored] = useState(() => Boolean(draft));
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [commitments, setCommitments] = useState([false, false, false]);
+  const [commitments, setCommitments] = useState(() => COMMITMENTS.map(() => false));
   const [token, setToken] = useState<string | null>(null);
   const [tsKey, setTsKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<Created | null>(null);
+
+  // 本地草稿：刷新/误关页面后还能接着填；提交成功后清空
+  useEffect(() => {
+    if (!user?.id) return;
+    const hasContent =
+      rows.some((r) => r.url.trim() || r.title.trim()) ||
+      Boolean(form.course_name || form.college || form.department || form.description || form.tags || preview) ||
+      form.material_type !== 'lecture_notes';
+    const timer = window.setTimeout(() => {
+      if (!hasContent) {
+        removeDraft(user.id);
+        return;
+      }
+      writeDraft(user.id, {
+        rows: rows.map(({ url, title }) => ({ url, title })),
+        form,
+        preview,
+        saved_at: Date.now(),
+      });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [rows, form, preview, user?.id]);
 
   const rowResults = useMemo(
     () =>
@@ -98,6 +212,7 @@ export default function Upload() {
     .map((row, index) => ({ row, url: rowResults[index]!.url }))
     .filter((x): x is { row: LinkRow; url: string } => Boolean(x.url));
   const filledCount = rowResults.filter((r) => r.filled).length;
+  const repoCount = rowResults.filter((r) => r.url && detectLinkForm(r.url) === 'repo').length;
   const linkInputError = rowResults.some((r) => r.error);
   const missingTitles = validRows.filter((x) => x.row.title.trim().length < 2).length;
   const existingForBatch = rows.filter((row) => row.url.trim() || row.title.trim()).length;
@@ -187,6 +302,9 @@ export default function Upload() {
       });
       setResult(res);
       setRows([newLinkRow()]);
+      setPreview(null);
+      setRestored(false);
+      if (user?.id) removeDraft(user.id);
       linkQuota.reload();
     } catch (err) {
       setError(err);
@@ -196,6 +314,15 @@ export default function Upload() {
       setToken(null);
       setTsKey((k) => k + 1);
     }
+  }
+
+  function discardDraft() {
+    if (user?.id) removeDraft(user.id);
+    setRows([newLinkRow()]);
+    setForm({ ...EMPTY_FORM });
+    setPreview(null);
+    setRestored(false);
+    setCommitments(COMMITMENTS.map(() => false));
   }
 
   if (!user) return null;
@@ -256,10 +383,23 @@ export default function Upload() {
           <h1>上传</h1>
           <p className="sub">一个链接一个方框，每个链接单独填标题；需要批量时点「批量上传」。</p>
         </div>
+        {/*先注释，之后有需要再加回来
         <Link className="btn btn-ghost btn-sm" to="/help">
           怎么拿链接
-        </Link>
+        </Link> 
+        */}
+        
+        
       </div>
+
+      {restored ? (
+        <div className="notice notice-success" style={{ marginBottom: 14 }}>
+          已恢复上次未提交的草稿。
+          <button type="button" className="link-btn small" style={{ marginLeft: 8 }} onClick={discardDraft}>
+            清空草稿
+          </button>
+        </div>
+      ) : null}
 
       {error ? <div style={{ marginBottom: 14 }}><ErrorBox error={error} /></div> : null}
 
@@ -269,7 +409,7 @@ export default function Upload() {
             <span className="step-badge">1</span>
             <div>
               <h2>粘贴链接</h2>
-              <p>一个链接一个方框；每个链接单独填标题。需要一次加多个时，点「批量上传」。</p>
+              <p>一方框一链接；每个链接单独填标题。可以「批量上传」。</p>
             </div>
           </div>
 
@@ -280,7 +420,7 @@ export default function Upload() {
               onClick={addRow}
               disabled={rows.length >= MAX_LINKS_PER_BATCH}
             >
-              + 增加一个链接
+              + 一个链接
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={openBatch}>
               批量上传…
@@ -297,33 +437,47 @@ export default function Upload() {
                 <div className="link-row" key={row.id}>
                   <div className="link-row-top">
                     <span className="link-row-no">#{index + 1}</span>
+                    {rowResult.url && detectLinkForm(rowResult.url) === 'repo' ? (
+                      <span className="badge badge-blue">仓库首页</span>
+                    ) : null}
                     <button type="button" className="link-btn small" onClick={() => removeRow(row.id)}>
                       删除
                     </button>
                   </div>
-                  <Field label="下载链接" required hint="一个方框只放一个链接">
+                  <Field label="链接" required hint="一方框一链接">
                     <input
                       className="input"
                       value={row.url}
                       onChange={(e) => updateRow(row.id, { url: e.target.value })}
-                      placeholder="https://github.com/you/xmu-materials/releases/download/…/笔记.pdf"
+                      placeholder="任意链接，下载链接->点击后下载，网站链接->点击后跳转"
+                      aria-label="链接"
                       spellCheck={false}
                     />
                   </Field>
                   {rowResult.error ? <p className="field-msg">{rowResult.error}</p> : null}
-                  <Field label="标题" required hint="这个链接对应的资料标题">
+                  <Field label="标题" required hint="链接对应的资料标题">
                     <input
                       className="input"
                       value={row.title}
                       maxLength={120}
                       onChange={(e) => updateRow(row.id, { title: e.target.value })}
                       placeholder="例如：高数期末复习提纲"
+                      aria-label="标题"
                     />
                   </Field>
                 </div>
               );
             })}
           </div>
+
+          {repoCount > 0 ? (
+            <div className="notice notice-warn mt-2">
+              <strong>检测到 {repoCount} 个 GitHub 仓库首页</strong>
+              <p className="tiny">
+                会标记为「仓库」链接；用户点开需要能访问 GitHub。建议优先贴具体的 Release 直链，或在简介里补充备用镜像。
+              </p>
+            </div>
+          ) : null}
 
           {linkInputError ? (
             <div className="notice notice-danger mt-2">
@@ -340,12 +494,12 @@ export default function Upload() {
           ) : null}
 
           <p className={`tiny mt-1 ${linkInputError || missingTitles > 0 ? 'text-danger' : 'muted'}`}>
-            已填 {filledCount} 个链接；每个链接都要填标题。每批最多 {MAX_LINKS_PER_BATCH} 个。
+            已填 {filledCount} 个链接；每个链接都要填标题。
           </p>
 
           {quota ? (
             <p className={`tiny mt-1 ${quotaBlocked ? 'text-danger' : 'muted'}`}>
-              今日已提交 {quota.used} / {quota.limit} 个链接，还剩 {quota.remaining} 个。
+              今日已提交 {quota.used} / {quota.limit} 个链接。
               {quota.remaining <= 0
                 ? ' 今天的额度已用完。'
                 : filledCount > quota.remaining
@@ -354,10 +508,10 @@ export default function Upload() {
             </p>
           ) : null}
           <p className="tiny muted mt-1">
-            建议使用 GitHub Release 链接；如果你不知道如何获取链接，可以使用传灯 · GitHub 上传助手。
+            如果你手上有资料却不知道如何获取链接，可以使用传灯 · GitHub 上传助手。
             {' '}
             <a href={uploaderUrl} download>
-              下载上传助手（Windows）
+              点击下载上传助手（Windows）
             </a>
           </p>
         </Card>
@@ -367,7 +521,7 @@ export default function Upload() {
             <span className="step-badge">2</span>
             <div>
               <h2>资料信息</h2>
-              <p>这些信息对这一批链接都生效；每个链接的标题在上一步单独填写。</p>
+              <p>对这一批链接都生效；标题请在上一步分别填写。</p>
             </div>
           </div>
 
@@ -385,46 +539,40 @@ export default function Upload() {
                 ))}
               </select>
             </Field>
-            <Field label="课程" hint="建议填写">
+            <Field label="课程">
               <input
                 className="input"
                 value={form.course_name}
                 onChange={(e) => update('course_name', e.target.value)}
-                placeholder="高等数学 A"
+                placeholder=""
               />
             </Field>
-            <Field label="学院" hint="建议填写">
-              <input
-                className="input"
-                list="colleges"
+            <Field label="学院">
+              <CollegePicker
                 value={form.college}
-                onChange={(e) => update('college', e.target.value)}
-                placeholder="信息学院"
+                onChange={(value) => update('college', value)}
+                placeholder="不填默认为「其他」"
+                ariaLabel="学院"
               />
-              <datalist id="colleges">
-                {COLLEGES.map((c) => (
-                  <option key={c} value={c} />
-                ))}
-              </datalist>
             </Field>
-            <Field label="系别" hint="建议填写">
+            <Field label="系别">
               <input
                 className="input"
                 value={form.department}
                 onChange={(e) => update('department', e.target.value)}
-                placeholder="计算机系"
+                placeholder=""
               />
             </Field>
-            <Field label="标签" hint="建议填写，需空格分隔">
+            <Field label="标签" hint="需空格分隔">
               <input
                 className="input"
                 value={form.tags}
                 onChange={(e) => update('tags', e.target.value)}
-                placeholder="期末 复习"
+                placeholder=""
               />
             </Field>
             <div className="span-2">
-              <Field label="简介" hint="建议填写">
+              <Field label="简介" hint="">
                 <textarea
                   className="input"
                   value={form.description}
@@ -458,7 +606,7 @@ export default function Upload() {
             <span className="step-badge">3</span>
             <div>
               <h2>确认并提交</h2>
-              <p>勾选下面的承诺后提交；审核通过才会公开。</p>
+              <p>提交后需等待审核</p>
             </div>
           </div>
 

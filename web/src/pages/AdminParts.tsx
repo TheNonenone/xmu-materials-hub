@@ -4,6 +4,7 @@ import { ErrorBox, Field, Modal } from '../ui';
 
 export const ACTION_LABELS: Record<string, string> = {
   submit: '提交',
+  submit_links: '提交链接',
   resubmit: '修改重提',
   review_approve: '审核通过',
   review_reject: '审核驳回',
@@ -37,14 +38,20 @@ export const ACTION_LABELS: Record<string, string> = {
   suggestion_created: '提交建议',
   suggestion_handled: '处理建议',
   update_github_login: '更新 GitHub 用户名',
+  update_profile: '修改用户名',
   blocklist_hit: '命中来源黑名单',
   quiz_passed: '答题转正',
+  quiz_auto_promoted: '题库为空自动转正',
   quiz_question_created: '新增题目',
   quiz_question_updated: '修改题目',
   quiz_question_deleted: '删除题目',
   owner_veto_publish: '所有者一票通过',
   owner_veto_reject: '所有者一票否决',
   owner_set_probation: '所有者调整临时身份',
+  announcement_updated: '更新首页公告',
+  announcement_cleared: '清空首页公告',
+  auto_suspend_broken: '失效报告自动挂起',
+  message_created: '发送站内信息',
   dev_set_role: '本地开发改角色',
   seed_import: '种子导入',
 };

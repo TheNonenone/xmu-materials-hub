@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, qs } from '../api';
 import { useDocumentTitle, useAsync } from '../lib/hooks';
@@ -37,22 +38,38 @@ export default function Rank() {
     setParams(merged);
   }
 
+  // 没指定分类且默认的「笔记」为空时，自动落到第一个有数据的分类
+  useEffect(() => {
+    if (!data?.type_counts || params.get('type')) return;
+    if ((data.type_counts[type] ?? 0) > 0) return;
+    const first = MATERIAL_TYPES.find((t) => (data.type_counts[t.value] ?? 0) > 0);
+    if (first) set({ type: first.value });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, params]);
+
   return (
     <>
       <div className="page-head">
         <div>
           <h1>榜单</h1>
-          <p className="sub">按下载与点赞排名，只统计已发布的资料。</p>
         </div>
       </div>
 
       <div className="rank-head">
         <div className="seg">
-          {MATERIAL_TYPES.map((t) => (
-            <button key={t.value} className={type === t.value ? 'active' : ''} onClick={() => set({ type: t.value })}>
-              {t.label}
-            </button>
-          ))}
+          {MATERIAL_TYPES.map((t) => {
+            const count = data?.type_counts?.[t.value] ?? 0;
+            return (
+              <button
+                key={t.value}
+                className={type === t.value ? 'active' : ''}
+                onClick={() => set({ type: t.value })}
+              >
+                {t.label}
+                {count > 0 ? <span className="rank-tab-count">{count}</span> : null}
+              </button>
+            );
+          })}
         </div>
         <div className="seg">
           <button className={metric === 'downloads' ? 'active' : ''} onClick={() => set({ metric: 'downloads' })}>

@@ -35,11 +35,27 @@ export function text(body: string, status = 200, contentType = 'text/plain; char
   return new Response(body, { status, headers: { 'content-type': contentType, ...NO_STORE } });
 }
 
-export function errorResponse(err: unknown): Response {
+export interface ErrorLogContext {
+  path?: string;
+  method?: string;
+  ray?: string | null;
+}
+
+export function errorResponse(err: unknown, ctx?: ErrorLogContext): Response {
   if (err instanceof HttpError) {
     return json({ error: { code: err.code, message: err.message, detail: err.detail } }, err.status);
   }
-  console.error('unhandled error', err);
+  // 结构化日志：Cloudflare Workers Logs / Observability 里可直接按 ray、path 检索
+  console.error(
+    JSON.stringify({
+      level: 'error',
+      path: ctx?.path,
+      method: ctx?.method,
+      ray: ctx?.ray,
+      message: err instanceof Error ? err.message : String(err),
+      stack: err instanceof Error ? err.stack?.split('\n').slice(0, 4).join(' | ') : undefined,
+    }),
+  );
   return json({ error: { code: 'INTERNAL', message: ERROR_CODES.INTERNAL } }, 500);
 }
 

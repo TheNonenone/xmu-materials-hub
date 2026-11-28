@@ -370,8 +370,8 @@ export async function users(c: ApiContext): Promise<Response> {
   return json({
     items: data.items.map((u) => ({
       id: u.id,
-      edu_email: maskEmail(u.edu_email),
-      github_login: u.github_login,
+      edu_email: u.edu_email,
+      display_name: u.display_name,
       role: u.role,
       status: u.status,
       is_owner: u.is_owner === 1,
@@ -469,6 +469,7 @@ export async function auditLog(c: ApiContext): Promise<Response> {
     targetId: q.get('target_id'),
     actorId: q.get('actor_id'),
     action: q.get('action'),
+    q: q.get('q'),
     limit,
     offset,
   });
@@ -476,9 +477,11 @@ export async function auditLog(c: ApiContext): Promise<Response> {
     items: data.items.map((a) => ({
       id: a.id,
       actor_id: a.actor_id,
+      actor_label: a.actor_label,
       action: a.action,
       target_type: a.target_type,
       target_id: a.target_id,
+      target_label: a.target_label,
       payload: redactPayload(parseJsonObject(a.payload)),
       created_at: a.created_at,
     })),

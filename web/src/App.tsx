@@ -1,5 +1,5 @@
 import { Route, Routes, useLocation } from 'react-router-dom';
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import Layout from './Layout';
 import { useAuth } from './auth';
 import { Loading, LoginGate } from './ui';
@@ -10,16 +10,18 @@ import Login from './pages/Login';
 import Upload from './pages/Upload';
 import Me from './pages/Me';
 import EditSubmission from './pages/EditSubmission';
-import ReviewQueue from './pages/ReviewQueue';
-import ReviewDetail from './pages/ReviewDetail';
 import Rights from './pages/Rights';
-import Quiz from './pages/Quiz';
 import Rank from './pages/Rank';
 import Help from './pages/Help';
 import Course from './pages/Course';
 import Messages from './pages/Messages';
-import Admin from './pages/Admin';
 import { Disclaimer, Guide, NotFound } from './pages/Static';
+
+// 低频/重页面按路由拆包，减小首屏体积
+const ReviewQueue = lazy(() => import('./pages/ReviewQueue'));
+const ReviewDetail = lazy(() => import('./pages/ReviewDetail'));
+const Quiz = lazy(() => import('./pages/Quiz'));
+const Admin = lazy(() => import('./pages/Admin'));
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -31,7 +33,8 @@ function RequireAuth({ children }: { children: ReactNode }) {
 
 export default function App() {
   return (
-    <Routes>
+    <Suspense fallback={<Loading />}>
+      <Routes>
       <Route element={<Layout />}>
         <Route index element={<Home />} />
         <Route path="search" element={<Search />} />
@@ -110,6 +113,7 @@ export default function App() {
         <Route path="404" element={<NotFound />} />
         <Route path="*" element={<NotFound />} />
       </Route>
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 }

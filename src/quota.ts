@@ -108,7 +108,7 @@ export async function getQuota(db: D1Database, userId: string, now: number): Pro
   );
 }
 
-/** 后台用户列表批量算额度，避免 N+1 */
+/** 后台用户列表批量算额度，避免 N+1；D1 的 SQL 变量上限是 100，按 50 一批查询。 */
 export async function getQuotasForUsers(
   db: D1Database,
   users: UserRow[],
@@ -117,35 +117,41 @@ export async function getQuotasForUsers(
   const result = new Map<string, QuotaInfo>();
   if (users.length === 0) return result;
   const ids = users.map((u) => u.id);
-  const placeholders = ids.map(() => '?').join(',');
   const dayStart = shanghaiDayStart(now);
   const monthStart = shanghaiMonthStart(now);
+  const enabled = await isDownloadQuotaEnabled(db);
 
-  const [publishedRows, eventRows, enabled] = await Promise.all([
-    db
-      .prepare(
-        `SELECT submitter_id AS id, COUNT(*) AS n FROM submissions
-         WHERE status = 'published' AND submitter_id IN (${placeholders})
-         GROUP BY submitter_id`,
-      )
-      .bind(...ids)
-      .all<{ id: string; n: number }>(),
-    db
-      .prepare(
-        `SELECT user_id AS id,
-           SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS daily,
-           COUNT(*) AS monthly
-         FROM download_events
-         WHERE created_at >= ? AND user_id IN (${placeholders})
-         GROUP BY user_id`,
-      )
-      .bind(dayStart, monthStart, ...ids)
-      .all<{ id: string; daily: number; monthly: number }>(),
-    isDownloadQuotaEnabled(db),
-  ]);
+  const publishedMap = new Map<string, number>();
+  const eventMap = new Map<string, { daily: number; monthly: number }>();
+  const CHUNK = 50;
+  for (let start = 0; start < ids.length; start += CHUNK) {
+    const chunk = ids.slice(start, start + CHUNK);
+    const placeholders = chunk.map(() => '?').join(',');
+    const [publishedRows, eventRows] = await Promise.all([
+      db
+        .prepare(
+          `SELECT submitter_id AS id, COUNT(*) AS n FROM submissions
+           WHERE status = 'published' AND submitter_id IN (${placeholders})
+           GROUP BY submitter_id`,
+        )
+        .bind(...chunk)
+        .all<{ id: string; n: number }>(),
+      db
+        .prepare(
+          `SELECT user_id AS id,
+             SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS daily,
+             COUNT(*) AS monthly
+           FROM download_events
+           WHERE created_at >= ? AND user_id IN (${placeholders})
+           GROUP BY user_id`,
+        )
+        .bind(dayStart, monthStart, ...chunk)
+        .all<{ id: string; daily: number; monthly: number }>(),
+    ]);
+    for (const row of publishedRows.results ?? []) publishedMap.set(row.id, row.n);
+    for (const row of eventRows.results ?? []) eventMap.set(row.id, row);
+  }
 
-  const publishedMap = new Map((publishedRows.results ?? []).map((r) => [r.id, r.n]));
-  const eventMap = new Map((eventRows.results ?? []).map((r) => [r.id, r]));
   for (const user of users) {
     const ev = eventMap.get(user.id);
     result.set(

@@ -62,6 +62,7 @@ export default function AdminQuiz() {
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<QuestionRow | null>(null);
+  const activeCount = questions.data?.items.filter((q) => q.active).length ?? 0;
 
   function reset() {
     setForm({ ...EMPTY, position: nextPosition() });
@@ -169,6 +170,12 @@ export default function AdminQuiz() {
       </div>
 
       {notice ? <div className="notice notice-success" style={{ marginBottom: 14 }}>{notice}</div> : null}
+
+      {questions.data && activeCount === 0 ? (
+        <div className="notice notice-warn" style={{ marginBottom: 14 }}>
+          当前没有启用题目：临时用户打开答题页会自动转正，并写入审计日志。
+        </div>
+      ) : null}
 
       <Card>
         <h2 style={{ fontSize: 17, marginBottom: 10 }}>{editing ? '编辑题目' : '新增题目'}</h2>

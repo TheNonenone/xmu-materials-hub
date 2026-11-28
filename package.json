@@ -20,6 +20,7 @@
     "db:seed": "node scripts/seed.mjs --local --file fixtures/dev-seed.json",
     "grant:role": "node scripts/grant-role.mjs",
     "e2e": "node scripts/e2e.mjs",
+    "monitor:health": "node scripts/uptime-check.mjs",
     "deploy": "vite build --config web/vite.config.ts && wrangler deploy"
   },
   "dependencies": {

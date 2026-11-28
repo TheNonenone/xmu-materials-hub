@@ -228,7 +228,14 @@ export default {
         const res = await api({ env, request, url, ctx, params: {} });
         return withHeaders(res, url);
       } catch (err) {
-        return withHeaders(errorResponse(err), url);
+        return withHeaders(
+          errorResponse(err, {
+            path: url.pathname,
+            method: request.method,
+            ray: request.headers.get('cf-ray'),
+          }),
+          url,
+        );
       }
     }
 

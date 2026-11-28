@@ -30,6 +30,36 @@ export async function writeAudit(db: D1Database, e: AuditEntry): Promise<void> {
   await auditStatement(db, e).run();
 }
 
+export interface AuditListRow extends AuditRow {
+  actor_label: string | null;
+  target_label: string | null;
+}
+
+const AUDIT_FROM = `
+  FROM audit_log a
+  LEFT JOIN users au ON au.id = a.actor_id
+  LEFT JOIN submissions ts ON a.target_type = 'submission' AND ts.id = a.target_id
+  LEFT JOIN users tu ON a.target_type = 'user' AND tu.id = a.target_id
+  LEFT JOIN quiz_questions qq ON a.target_type = 'quiz_question' AND qq.id = a.target_id
+  LEFT JOIN teacher_whitelist tw ON a.target_type = 'teacher_whitelist' AND tw.id = a.target_id
+`;
+
+const AUDIT_SELECT = `
+  a.*,
+  COALESCE(au.display_name, au.github_login, au.edu_email) AS actor_label,
+  CASE
+    WHEN a.target_type = 'submission' THEN COALESCE(
+      ts.title,
+      (SELECT s2.title FROM submissions s2 WHERE s2.batch_id = a.target_id LIMIT 1)
+    )
+    WHEN a.target_type = 'user' THEN COALESCE(tu.display_name, tu.github_login, tu.edu_email)
+    WHEN a.target_type = 'quiz_question' THEN qq.question
+    WHEN a.target_type = 'teacher_whitelist'
+      THEN COALESCE(tw.course_code, '') || ' · ' || COALESCE(tw.teacher_name, '')
+    ELSE NULL
+  END AS target_label
+`;
+
 export async function listAudit(
   db: D1Database,
   args: {
@@ -37,37 +67,47 @@ export async function listAudit(
     targetId?: string | null;
     actorId?: string | null;
     action?: string | null;
+    q?: string | null;
     limit: number;
     offset: number;
   },
-): Promise<{ items: AuditRow[]; total: number }> {
+): Promise<{ items: AuditListRow[]; total: number }> {
   const where: string[] = [];
   const binds: unknown[] = [];
   if (args.targetType) {
-    where.push('target_type = ?');
+    where.push('a.target_type = ?');
     binds.push(args.targetType);
   }
   if (args.targetId) {
-    where.push('target_id = ?');
+    where.push('a.target_id = ?');
     binds.push(args.targetId);
   }
   if (args.actorId) {
-    where.push('actor_id = ?');
+    where.push('a.actor_id = ?');
     binds.push(args.actorId);
   }
   if (args.action) {
-    where.push('action = ?');
+    where.push('a.action = ?');
     binds.push(args.action);
+  }
+  if (args.q) {
+    const like = `%${args.q}%`;
+    where.push(`(
+      a.action LIKE ? OR a.target_id LIKE ? OR a.actor_id LIKE ? OR a.payload LIKE ? OR
+      au.display_name LIKE ? OR au.github_login LIKE ? OR au.edu_email LIKE ? OR
+      ts.title LIKE ? OR tu.display_name LIKE ? OR tu.github_login LIKE ? OR tu.edu_email LIKE ?
+    )`);
+    binds.push(like, like, like, like, like, like, like, like, like, like, like);
   }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const total = await db
-    .prepare(`SELECT COUNT(*) AS n FROM audit_log ${whereSql}`)
+    .prepare(`SELECT COUNT(*) AS n ${AUDIT_FROM} ${whereSql}`)
     .bind(...binds)
     .first<{ n: number }>();
   const rows = await db
-    .prepare(`SELECT * FROM audit_log ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`)
+    .prepare(`SELECT ${AUDIT_SELECT} ${AUDIT_FROM} ${whereSql} ORDER BY a.id DESC LIMIT ? OFFSET ?`)
     .bind(...binds, args.limit, args.offset)
-    .all<AuditRow>();
+    .all<AuditListRow>();
   return { items: rows.results ?? [], total: total?.n ?? 0 };
 }
 

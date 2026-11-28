@@ -6,7 +6,8 @@ import { nowSec } from '../lib/time';
 import { requireUser } from '../auth/guard';
 import { sha256Hex } from '../lib/crypto';
 import { deriveCourseCode, slugify } from '../../shared/naming';
-import { MATERIAL_TYPE_VALUES, type MaterialType } from '../../shared/types';
+import { detectLinkForm } from '../../shared/link-form';
+import { DEFAULT_COLLEGE, MATERIAL_TYPE_VALUES, type MaterialType } from '../../shared/types';
 import { parseCommitments } from './metadata';
 import { scanText } from '../db/blocklist';
 import { ensureCourse } from '../db/courses';
@@ -113,7 +114,7 @@ function parseLinkMeta(body: Record<string, unknown>): LinkMeta {
     title,
     courseName: optionalStr(body.course_name, 'course_name', 80),
     materialType: materialType as MaterialType,
-    college: optionalStr(body.college, 'college', 60),
+    college: optionalStr(body.college, 'college', 60) ?? DEFAULT_COLLEGE,
     department: optionalStr(body.department, 'department', 60),
     description: optionalStr(body.description, 'description', 2000),
     tags,
@@ -279,6 +280,7 @@ export async function createLinks(c: ApiContext): Promise<Response> {
         verify_mocked: 0,
         verified_at: now,
         content_kind: 'link',
+        link_form: detectLinkForm(link.url),
         source_url: link.url,
         college: meta.college,
         department: meta.department,

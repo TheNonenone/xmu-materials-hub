@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
+import { renderRichText } from '../../../shared/rich-text';
 import { Card, LampMark, formatDate } from '../ui';
 
 interface HomeAnnouncement {
@@ -19,10 +20,6 @@ export default function Home() {
     () => api.get<{ announcement: HomeAnnouncement | null }>('/api/announcement'),
     [],
   );
-  const summary = useAsync<{
-    total: number;
-    courses: { code: string; name: string; count: number }[];
-  }>(() => api.get('/api/public/summary'), []);
   const notice = notices.data?.announcement ?? null;
 
   function submit(e: FormEvent) {
@@ -34,10 +31,6 @@ export default function Home() {
     <div className="home-page">
       <section className="home-hero">
         <span className="home-hero-watermark" aria-hidden>灯</span>
-        <p className="home-kicker">
-          <span className="home-kicker-dot" aria-hidden />
-          厦门大学 · 学习资料索引
-        </p>
         <h1 className="home-title">
           <span>传</span><span className="home-title-lamp">灯</span>
         </h1>
@@ -55,7 +48,7 @@ export default function Home() {
           </span>
           <input
             className="home-search-input"
-            placeholder="搜课程名、标题、教师"
+            placeholder="资料名/学院名"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             aria-label="搜索资料"
@@ -65,27 +58,10 @@ export default function Home() {
           </button>
         </form>
 
-        <div className="home-shortcuts">
-          <Link to="/search">浏览全部</Link>
-          <span aria-hidden>·</span>
-          <Link to="/submit">上传资料</Link>
-          <span aria-hidden>·</span>
-          <Link to="/rank">看看榜单</Link>
-        </div>
-
-        {summary.data ? (
-          <p className="home-stats">
-            {summary.data.total > 0 ? (
-              <>
-                <span><b>{summary.data.total}</b> 份资料</span>
-                <span><b>{summary.data.courses.length}</b> 门课程</span>
-                <span>由厦大同学共同整理</span>
-              </>
-            ) : (
-              <span>正在收集第一批资料</span>
-            )}
-          </p>
-        ) : null}
+        <p className="home-kicker">
+          <span className="home-kicker-dot" aria-hidden />
+          厦门大学 · 学习资料索引
+        </p>
       </section>
 
       <section className="home-notice-section" aria-labelledby="home-notice-title">
@@ -106,7 +82,7 @@ export default function Home() {
                   </time>
                 ) : null}
               </div>
-              <p className="home-notice-body">{notice.body}</p>
+              <div className="home-notice-body" dangerouslySetInnerHTML={{ __html: renderRichText(notice.body) }} />
             </div>
           ) : (
             <div className="home-notice-empty">

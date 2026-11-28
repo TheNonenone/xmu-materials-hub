@@ -1,6 +1,8 @@
 // 传灯 · 共享类型与常量
 // 这份文件同时被 Worker 与前端引用，只放纯数据与纯函数，不 import 任何运行时依赖。
 
+import type { LinkForm } from './link-form';
+
 export const MATERIAL_TYPES = [
   {
     value: 'lecture_notes',
@@ -28,7 +30,7 @@ export const MATERIAL_TYPES = [
   },
   {
     value: 'collection',
-    label: '集合',
+    label: '合集',
     short: '同一课程或专题的多份资料',
     definition: '把同一课程或专题的多份笔记、试卷、课件打包成一份资料',
     forbid: '不要收录与学习无关的杂项',
@@ -75,6 +77,9 @@ export const SOURCE_TYPES = [
 
 export type SourceType = (typeof SOURCE_TYPES)[number]['value'];
 export const SOURCE_TYPE_VALUES: SourceType[] = SOURCE_TYPES.map((s) => s.value);
+
+/** 上传时未填写学院的默认分类 */
+export const DEFAULT_COLLEGE = '其他';
 
 export function sourceTypeMeta(v: string) {
   return SOURCE_TYPES.find((s) => s.value === v) ?? null;
@@ -153,9 +158,6 @@ export const REASON_CODES = [
   { value: 'UNRELATED', label: '与学习资料无关' },
   { value: 'SOURCE_UNKNOWN', label: '无法说明来源' },
   { value: 'SOLD_CONTENT', label: '涉嫌收录正在售卖的资料' },
-  { value: 'QUOTE_EXCESSIVE', label: '引用比例过高，主体应为原创内容' },
-  { value: 'NOT_A_NOTE', label: '实为原始资料（教材 / 试卷 / 教辅）而非笔记' },
-  { value: 'NO_TEACHER_AUTH', label: '课件未获授课教师授权' },
 ] as const;
 
 export type ReasonCode = (typeof REASON_CODES)[number]['value'];
@@ -168,7 +170,7 @@ export function reasonLabel(code: string): string {
 export const REVIEW_CHECKLIST = [
   '文件能打开，内容可用',
   '内容与所选课程 / 类型匹配',
-  '类型选择正确：笔记 / 试卷 / 课件 / 集合',
+  '类型选择正确：笔记 / 试卷 / 课件 / 合集',
   '没有版权问题：非售卖、非爬取、无他人隐私',
 ] as const;
 
@@ -220,6 +222,7 @@ export interface MaterialListItem {
   teacher_authorized: boolean;
   source_type: SourceType;
   content_kind: 'github' | 'link';
+  link_form: LinkForm;
   college: string | null;
   department: string | null;
   preview_url: string | null;
@@ -267,6 +270,8 @@ export interface RankingResponse {
   college: string | null;
   items: RankItem[];
   colleges: { college: string; total: number; count: number }[];
+  /** 各分类的已发布数量（受 scope/college 影响），用于页签角标与空分类自动切换 */
+  type_counts: Record<MaterialType, number>;
 }
 
 export interface QuotaInfo {

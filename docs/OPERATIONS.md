@@ -212,7 +212,7 @@ pnpm exec wrangler d1 export chuandeng --remote --output backup-$(date +%F).sql
 
 ### 3.9 v2 功能（2026-11-27）
 
-- 上传：链接粘在一个方框里、一行一个（最多 100 个），同一行多个链接会提示「链接格式有误」；类型只有 笔记/试卷/课件/集合。
+- 上传：链接粘在一个方框里、一行一个（最多 100 个），同一行多个链接会提示「链接格式有误」；类型只有 笔记/试卷/课件/合集。
 - 榜：类型 × 下载/点赞 × 总榜/院榜。
 - 课程页 `/c/:code`：聚合与「复制全部下载链接」。
 - 站内信息：管理员后台「站内信息」发广播；用户导航「信息」看未读。仅所有者可发。
@@ -235,7 +235,7 @@ src/
   quiz.ts           判卷纯函数（全部答对才通过）
 shared/             前后端共享：类型、分类定义、命名规范
 web/                React + Vite 前端（产物由 Workers Static Assets 托管）
-migrations/         D1 SQL（0001 初始化、0002 临时身份/owner/题库、0003 资料/链接/榜单、0004 类型/信息/失效、0006 下载额度、0007 定向消息、0008 测试账号/建议、0009 测试账号哈希、0010 首页公告、0011 集合类型）
+migrations/         D1 SQL（0001 初始化、0002 临时身份/owner/题库、0003 资料/链接/榜单、0004 类型/信息/失效、0006 下载额度、0007 定向消息、0008 测试账号/建议、0009 测试账号哈希、0010 首页公告、0011 合集类型）
 scripts/            seed / grant-role / e2e / dev（本地启动器）
 tests/              单元测试 + 页面冒烟测试
 ```
@@ -366,11 +366,11 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
 - 提交时按 `submissions.content_kind='link'` + 北京时间当天计数；额度不足返回 429 `LINK_LIMIT`。
 - 旧的“每天 5 批链接”KV 限制已移除，改由每日条数限制控制。
 
-### 3.19 集合类型
+### 3.19 合集类型
 
-- `MATERIAL_TYPES` 新增 `collection`（集合），用于同一课程/专题的多份资料打包。
+- `MATERIAL_TYPES` 新增 `collection`（合集），用于同一课程/专题的多份资料打包。
 - `0011_collection_type.sql` 重建 `submissions` 表以扩展 CHECK，保留索引、数据与审核 trigger。
-- 上传、搜索、榜单、课程页、审核、后台编辑等使用 `MATERIAL_TYPES` 的页面自动出现「集合」。
+- 上传、搜索、榜单、课程页、审核、后台编辑等使用 `MATERIAL_TYPES` 的页面自动出现「合集」。
 
 ### 3.20 密码登录与设置密码
 
@@ -433,7 +433,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
 
 ### 3.27 榜单院榜与搜索排序（2026-11-28）
 
-- 修复院榜学院为空：`/api/rankings` 的 `colleges` 聚合与条目查询统一使用 `materialTypeToDb(type)`，集合类型（DB `textbook_notes`）也能列出学院。
+- 修复院榜学院为空：`/api/rankings` 的 `colleges` 聚合与条目查询统一使用 `materialTypeToDb(type)`，合集类型（DB `textbook_notes`）也能列出学院。
 - 院榜学院下拉补「全部学院」。
 - 找资料搜索框改为「资料名/学院」，`q` 新增 `college LIKE`。
 - 排序新增 `downloads` / `likes`，分别按下载量、点赞量倒序。

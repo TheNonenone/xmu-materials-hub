@@ -5,6 +5,7 @@ import { useAuth } from './auth';
 import { useAsync } from './lib/hooks';
 import { ThemeToggle } from './theme';
 import SuggestionBox from './SuggestionBox';
+import UsernamePrompt from './UsernamePrompt';
 
 function FlameMark() {
   return (
@@ -23,6 +24,7 @@ export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [tick, setTick] = useState(0);
+  const [suggestionOpen, setSuggestionOpen] = useState(false);
   useEffect(() => {
     const refresh = () => setTick((t) => t + 1);
     window.addEventListener('cd-unread', refresh);
@@ -123,21 +125,25 @@ export default function Layout() {
           <div className="disclaimer">
             <p>本站不存储任何资料文件，只做索引；资料由分享者托管在自己的仓库。</p>
             <p style={{ marginTop: 6 }}>
-              有异议请走 <Link to="/rights">权利人通道</Link>，无需注册，收到即下架。
+              有异议请走 <Link to="/rights">权利人通道</Link>，无需注册。
             </p>
           </div>
           <div>
             <p>
               <Link to="/help">使用帮助</Link> · <Link to="/guide">提交须知</Link> ·{' '}
-              <Link to="/disclaimer">免责声明</Link> · <Link to="/rights">权利异议</Link>
+              <Link to="/disclaimer">免责声明</Link> · <Link to="/rights">权利异议</Link> ·{' '}
+              <button type="button" className="link-btn" onClick={() => setSuggestionOpen(true)}>
+                提建议
+              </button>
             </p>
             <p className="tiny" style={{ marginTop: 8 }}>
-              传灯 · 厦门大学学习资料索引 · 非官方，不收费，不投广告
+              传灯 · 厦大学习资料索引 · 非官方，纯公益，无广告
             </p>
           </div>
         </div>
       </footer>
-      <SuggestionBox />
+      <SuggestionBox open={suggestionOpen} onOpenChange={setSuggestionOpen} />
+      <UsernamePrompt />
     </>
   );
 }

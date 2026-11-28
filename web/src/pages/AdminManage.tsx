@@ -644,7 +644,7 @@ export function WhitelistPage() {
 interface AdminUser {
   id: string;
   edu_email: string;
-  github_login: string | null;
+  display_name: string | null;
   role: 'student' | 'reviewer' | 'admin';
   status: string;
   is_owner: boolean;
@@ -747,14 +747,14 @@ export function UsersPage() {
       <div className="page-head">
         <div>
           <h1>用户与角色</h1>
-          <p className="sub">审核员由管理员手动授予，没有自助申请入口。下载额度是否生效由「下载额度」开关控制。</p>
+          <p className="sub">审核员由管理员手动授予，没有自助申请入口</p>
         </div>
       </div>
 
       <div className="filter-bar">
         <input
           className="input"
-          placeholder="邮箱 / GitHub 用户名"
+          placeholder="邮箱 / 用户名"
           value={qInput}
           onChange={(e) => setQInput(e.target.value)}
           onKeyDown={(e) => {
@@ -776,87 +776,91 @@ export function UsersPage() {
         <Empty title="没有用户" />
       ) : (
         <div className="table-wrap">
-          <table className="data">
+          <table className="data admin-users-table">
             <thead>
               <tr>
-                <th>邮箱</th>
-                <th>GitHub</th>
-                <th>角色</th>
-                <th>身份</th>
-                <th>状态</th>
+                <th>用户</th>
+                <th>角色 / 身份</th>
                 <th>下载额度</th>
-                <th>最近登录</th>
-                <th />
+                <th className="right">操作</th>
               </tr>
             </thead>
             <tbody>
               {data.items.map((u) => (
                 <tr key={u.id}>
-                  <td className="mono tiny">{u.edu_email}</td>
-                  <td className="tiny">{u.github_login ?? '—'}</td>
                   <td>
-                    <span className="badge badge-lamp">{u.role}</span>
+                    <div className="user-name">
+                      {u.display_name || <span className="muted">未取名</span>}
+                    </div>
+                    <div className="mono tiny user-email">{u.edu_email}</div>
+                    <div className="row" style={{ gap: 6, marginTop: 4 }}>
+                      <span className={`badge ${u.status === 'active' ? 'badge-green' : 'badge-red'}`}>
+                        {u.status === 'active' ? '正常' : '已封禁'}
+                      </span>
+                      <span className="tiny muted">最近登录 {formatDate(u.last_login_at, true)}</span>
+                    </div>
                   </td>
                   <td>
-                    {u.is_owner ? (
-                      <span className="badge badge-lamp">站点所有者</span>
-                    ) : u.probation ? (
-                      <span className="badge badge-blue">临时（待答题）</span>
-                    ) : (
-                      <span className="badge badge-green">正式</span>
-                    )}
+                    <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                      <span className={`badge ${u.role === 'admin' ? 'badge-lamp' : u.role === 'reviewer' ? 'badge-blue' : ''}`}>
+                        {u.role === 'admin' ? '管理员' : u.role === 'reviewer' ? '审核员' : '学生'}
+                      </span>
+                      {u.is_owner ? (
+                        <span className="badge badge-lamp">所有者</span>
+                      ) : u.probation ? (
+                        <span className="badge badge-blue">临时（待答题）</span>
+                      ) : (
+                        <span className="badge badge-green">正式</span>
+                      )}
+                    </div>
                   </td>
-                  <td>
-                    <span className={`badge ${u.status === 'active' ? 'badge-green' : 'badge-red'}`}>
-                      {u.status === 'active' ? '正常' : '已封禁'}
-                    </span>
-                  </td>
-                  <td className="tiny nowrap">
+                  <td className="tiny">
                     {u.quota ? (
                       <>
                         <div>
                           日 {u.quota.daily_used}/{u.quota.daily_limit}
-                          {u.quota.daily_bonus > 0 ? `（+${u.quota.daily_bonus}）` : ''}
-                        </div>
-                        <div>
-                          月 {u.quota.monthly_used}/{u.quota.monthly_limit}
+                          {u.quota.daily_bonus > 0 ? `（+${u.quota.daily_bonus}）` : ''} · 月{' '}
+                          {u.quota.monthly_used}/{u.quota.monthly_limit}
                           {u.quota.monthly_bonus > 0 ? `（+${u.quota.monthly_bonus}）` : ''}
                         </div>
-                        {u.quota.override_daily != null || u.quota.override_monthly != null ? (
-                          <span className="badge badge-blue">手动额度</span>
-                        ) : null}{' '}
-                        <button className="link-btn small" onClick={() => openQuota(u)}>
-                          调整
-                        </button>
+                        <div className="row" style={{ gap: 6, marginTop: 2 }}>
+                          {u.quota.override_daily != null || u.quota.override_monthly != null ? (
+                            <span className="badge badge-blue">手动额度</span>
+                          ) : null}
+                          <button className="link-btn small" onClick={() => openQuota(u)}>
+                            调整
+                          </button>
+                        </div>
                       </>
                     ) : (
                       '—'
                     )}
                   </td>
-                  <td className="tiny nowrap">{formatDate(u.last_login_at, true)}</td>
-                  <td className="right nowrap">
-                    <button
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => {
-                        setTarget(u);
-                        setRole(u.role === 'admin' ? 'admin' : 'reviewer');
-                        setActionError(null);
-                      }}
-                    >
-                      改角色
-                    </button>{' '}
-                    {me?.is_owner && u.probation ? (
+                  <td className="right">
+                    <div className="row" style={{ justifyContent: 'flex-end', flexWrap: 'wrap', gap: 6 }}>
                       <button
                         className="btn btn-ghost btn-sm"
-                        onClick={() => clearProbation(u)}
-                        disabled={busy === u.id}
+                        onClick={() => {
+                          setTarget(u);
+                          setRole(u.role === 'admin' ? 'admin' : 'reviewer');
+                          setActionError(null);
+                        }}
                       >
-                        免答放行
+                        改角色
                       </button>
-                    ) : null}{' '}
-                    <button className="btn btn-danger btn-sm" onClick={() => toggleBan(u)} disabled={busy === u.id}>
-                      {u.status === 'active' ? '封禁' : '解封'}
-                    </button>
+                      {me?.is_owner && u.probation ? (
+                        <button
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => clearProbation(u)}
+                          disabled={busy === u.id}
+                        >
+                          免答放行
+                        </button>
+                      ) : null}
+                      <button className="btn btn-danger btn-sm" onClick={() => toggleBan(u)} disabled={busy === u.id}>
+                        {u.status === 'active' ? '封禁' : '解封'}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -1034,22 +1038,58 @@ export function SuggestionsPage() {
 interface AuditRow {
   id: number;
   actor_id: string | null;
+  actor_label: string | null;
   action: string;
   target_type: string | null;
   target_id: string | null;
+  target_label: string | null;
   payload: Record<string, unknown> | null;
   created_at: number;
 }
 
+const AUDIT_TARGET_LABELS: Record<string, string> = {
+  submission: '条目',
+  user: '用户',
+  setting: '站点设置',
+  quiz_question: '题目',
+  teacher_whitelist: '教师授权',
+  rights_claim: '投诉工单',
+  suggestion: '建议',
+  message: '站内信息',
+};
+
+const AUDIT_TARGET_TYPES = Object.entries(AUDIT_TARGET_LABELS);
+
+const AUDIT_SETTING_LABELS: Record<string, string> = {
+  home_announcement: '首页公告',
+  daily_link_limit: '每日链接额度',
+  uploader_download_url: '上传助手下载链接',
+  download_quota_enabled: '下载额度开关',
+};
+
+const EMPTY_AUDIT_FILTERS = { q: '', action: '', target_type: '' };
+
 export function AuditPage() {
   useDocumentTitle('审计日志');
-  const [filters, setFilters] = useState({ target_type: '', target_id: '', actor_id: '', action: '' });
-  const [applied, setApplied] = useState(filters);
+  const [filters, setFilters] = useState(EMPTY_AUDIT_FILTERS);
+  const [applied, setApplied] = useState(EMPTY_AUDIT_FILTERS);
   const [page, setPage] = useState(1);
+  const active = Boolean(applied.q || applied.action || applied.target_type);
   const { data, error, loading, reload } = useAsync<{ items: AuditRow[]; total: number }>(
     () => api.get<{ items: AuditRow[]; total: number }>(`/api/admin/audit${qs({ ...applied, page, limit: 50 })}`),
     [applied, page],
   );
+
+  function applyFilters() {
+    setApplied({ q: filters.q.trim(), action: filters.action, target_type: filters.target_type });
+    setPage(1);
+  }
+
+  function resetFilters() {
+    setFilters(EMPTY_AUDIT_FILTERS);
+    setApplied(EMPTY_AUDIT_FILTERS);
+    setPage(1);
+  }
 
   return (
     <>
@@ -1060,40 +1100,60 @@ export function AuditPage() {
         </div>
       </div>
 
-      <div className="filter-bar">
+      <div className="filter-bar audit-filter">
         <input
           className="input"
-          placeholder="target_type（submission / user / …）"
-          value={filters.target_type}
-          onChange={(e) => setFilters({ ...filters, target_type: e.target.value })}
-        />
-        <input
-          className="input"
-          placeholder="target_id"
-          value={filters.target_id}
-          onChange={(e) => setFilters({ ...filters, target_id: e.target.value })}
-        />
-        <input
-          className="input"
-          placeholder="actor_id"
-          value={filters.actor_id}
-          onChange={(e) => setFilters({ ...filters, actor_id: e.target.value })}
-        />
-        <input
-          className="input"
-          placeholder="action"
-          value={filters.action}
-          onChange={(e) => setFilters({ ...filters, action: e.target.value })}
-        />
-        <button
-          className="btn btn-ghost"
-          onClick={() => {
-            setApplied(filters);
-            setPage(1);
+          placeholder="搜索标题 / 邮箱 / 理由 / ID"
+          value={filters.q}
+          aria-label="审计关键词"
+          onChange={(e) => setFilters({ ...filters, q: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') applyFilters();
           }}
+        />
+        <select
+          className="input"
+          value={filters.action}
+          aria-label="动作"
+          onChange={(e) => setFilters({ ...filters, action: e.target.value })}
         >
+          <option value="">全部动作</option>
+          {Object.entries(ACTION_LABELS)
+            .sort((a, b) => a[1].localeCompare(b[1], 'zh'))
+            .map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+        </select>
+        <select
+          className="input"
+          value={filters.target_type}
+          aria-label="目标类型"
+          onChange={(e) => setFilters({ ...filters, target_type: e.target.value })}
+        >
+          <option value="">全部目标</option>
+          {AUDIT_TARGET_TYPES.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <button className="btn btn-primary" onClick={applyFilters}>
           筛选
         </button>
+        <button className="btn btn-ghost" onClick={resetFilters} disabled={!active && !filters.q && !filters.action && !filters.target_type}>
+          重置
+        </button>
+      </div>
+
+      <div className="row-between" style={{ margin: '12px 0 6px' }}>
+        <p className="tiny muted">共 {data?.total ?? 0} 条{active ? ' · 已筛选' : ''}</p>
+        {active ? (
+          <button type="button" className="link-btn small" onClick={resetFilters}>
+            清空筛选
+          </button>
+        ) : null}
       </div>
 
       {loading ? (
@@ -1101,7 +1161,7 @@ export function AuditPage() {
       ) : error ? (
         <ErrorBox error={error} onRetry={reload} />
       ) : !data || data.items.length === 0 ? (
-        <Empty title="没有记录" />
+        <Empty title="没有记录" hint={active ? '换个关键词或清空筛选试试。' : undefined} />
       ) : (
         <>
           <div className="table-wrap">
@@ -1122,9 +1182,26 @@ export function AuditPage() {
                     <td>
                       <span className="badge badge-lamp">{ACTION_LABELS[a.action] ?? a.action}</span>
                     </td>
-                    <td className="mono tiny">{a.actor_id ? a.actor_id.slice(0, 8) : 'system'}</td>
-                    <td className="mono tiny">
-                      {a.target_type}/{a.target_id?.slice(0, 8)}
+                    <td className="tiny">
+                      <div>{a.actor_label ?? (a.actor_id ? '已删除用户' : '系统')}</div>
+                      {a.actor_id ? (
+                        <div className="mono muted" style={{ fontSize: 11 }} title={a.actor_id}>
+                          {a.actor_id.slice(0, 8)}
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className="tiny">
+                      <div>
+                        {a.target_label ??
+                          (a.target_type === 'setting'
+                            ? (AUDIT_SETTING_LABELS[a.target_id ?? ''] ?? a.target_id)
+                            : a.target_id
+                              ? a.target_id.slice(0, 8)
+                              : '—')}
+                      </div>
+                      <div className="mono muted" style={{ fontSize: 11 }}>
+                        {a.target_type ? (AUDIT_TARGET_LABELS[a.target_type] ?? a.target_type) : '—'}
+                      </div>
                     </td>
                     <td className="tiny" style={{ maxWidth: 360 }}>
                       <details>

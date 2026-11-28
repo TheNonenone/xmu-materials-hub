@@ -1,5 +1,5 @@
 import type { MaterialType, SourceType } from '../../shared/types';
-import { MATERIAL_TYPE_VALUES, SOURCE_TYPE_VALUES, SOURCE_TYPES } from '../../shared/types';
+import { MATERIAL_TYPE_VALUES, SOURCE_TYPE_VALUES, SOURCE_TYPES, DEFAULT_COLLEGE } from '../../shared/types';
 import { normalizeCourseCode, normalizeTerm } from '../../shared/naming';
 import { fail, optionalStr, str } from '../lib/http';
 
@@ -104,18 +104,22 @@ export function parseSubmissionMeta(body: Record<string, unknown>): SubmissionMe
     tags: parseTags(body.tags),
     source_type,
     evidence_url,
-    college: optionalStr(body.college, 'college', 60),
+    college: optionalStr(body.college, 'college', 60) ?? DEFAULT_COLLEGE,
     department: optionalStr(body.department, 'department', 60),
   };
 }
 
+/**
+ * 提交承诺：新前端合并为 1 条；旧版本/自动化脚本仍可能发 3 条，两种都接受。
+ * 承诺必须逐条为 true，布尔值会原样写入审计日志。
+ */
 export function parseCommitments(v: unknown): boolean[] {
-  if (!Array.isArray(v) || v.length !== 3) {
-    fail(400, 'BAD_REQUEST', '请逐条确认提交承诺（共 3 条）');
+  if (!Array.isArray(v) || (v.length !== 1 && v.length !== 3)) {
+    fail(400, 'BAD_REQUEST', '请确认提交承诺');
   }
   const out = v.map((x) => x === true);
   if (!out.every(Boolean)) {
-    fail(400, 'BAD_REQUEST', '三条承诺必须全部勾选');
+    fail(400, 'BAD_REQUEST', '提交承诺必须全部勾选');
   }
   return out;
 }

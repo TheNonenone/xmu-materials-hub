@@ -704,7 +704,80 @@ async function main() {
   eq(linkDetail.data?.item?.course_name, '链接测试课', '详情带课程名');
   eq(linkDetail.data?.item?.material_type, 'lecture_notes', '详情带新类型');
   ok(Boolean(linkDetail.data?.item?.preview_url), '详情带预览图');
+  eq(linkDetail.data?.item?.link_form, 'direct', '普通外链标记为其他直链');
   const linkCourseCode = linkDetail.data?.item?.course_code;
+
+  // 仓库首页 / Release 资产分别识别为 repo / release
+  const repoSubmit = await call('/api/submissions/links', {
+    method: 'POST',
+    session: qa,
+    body: {
+      title: `E2E 仓库形式 ${RUN}`,
+      material_type: 'collection',
+      links: [{ url: `https://github.com/octocat/demo-${RUN}`, title: `E2E 仓库形式 ${RUN}` }],
+      commitments: [true],
+    },
+  });
+  const repoId = repoSubmit.data?.created?.[0]?.id;
+  await call(`/api/owner/verdict/${repoId}`, {
+    method: 'POST',
+    session: admin,
+    body: { decision: 'publish', notes: '仓库链接测试' },
+  });
+  const repoDetail = await call(`/api/materials/${repoId}`, { session: student });
+  eq(repoDetail.data?.item?.link_form, 'repo', 'GitHub 仓库首页标记为 repo');
+
+  const releaseSubmit = await call('/api/submissions/links', {
+    method: 'POST',
+    session: qa,
+    body: {
+      title: `E2E Release 形式 ${RUN}`,
+      material_type: 'collection',
+      links: [
+        {
+          url: `https://github.com/octocat/Hello-World/releases/download/v1/${RUN}.zip`,
+          title: `E2E Release 形式 ${RUN}`,
+        },
+      ],
+      commitments: [true],
+    },
+  });
+  const releaseId = releaseSubmit.data?.created?.[0]?.id;
+  await call(`/api/owner/verdict/${releaseId}`, {
+    method: 'POST',
+    session: admin,
+    body: { decision: 'publish', notes: 'Release 链接测试' },
+  });
+  const releaseDetail = await call(`/api/materials/${releaseId}`, { session: student });
+  eq(releaseDetail.data?.item?.link_form, 'release', 'Release 链接标记为 release');
+
+  const repoFiltered = await call('/api/materials?size=50&form=repo', { session: student });
+  ok(
+    (repoFiltered.data?.items ?? []).length > 0 &&
+      (repoFiltered.data?.items ?? []).every((x) => x.link_form === 'repo'),
+    '链接形式筛选：仓库',
+  );
+
+  // 未填写学院：后端默认归到「其他」；顺便覆盖单条承诺（新前端格式）
+  const noCollege = await call('/api/submissions/links', {
+    method: 'POST',
+    session: qa,
+    body: {
+      title: `E2E 默认学院 ${RUN}`,
+      material_type: 'lecture_notes',
+      links: [{ url: `https://example.com/${RUN}/no-college.pdf`, title: `E2E 默认学院 ${RUN}` }],
+      commitments: [true],
+    },
+  });
+  eq(noCollege.status, 201, '单条承诺的链接可以提交');
+  const noCollegeId = noCollege.data?.created?.[0]?.id;
+  await call(`/api/owner/verdict/${noCollegeId}`, {
+    method: 'POST',
+    session: admin,
+    body: { decision: 'publish', notes: '默认学院测试' },
+  });
+  const noCollegeDetail = await call(`/api/materials/${noCollegeId}`, { session: student });
+  eq(noCollegeDetail.data?.item?.college, '其他', '未填学院默认为「其他」');
 
   const collegeFiltered = await call(
     `/api/materials?size=50&college=${encodeURIComponent('信息学院')}`,
@@ -714,6 +787,16 @@ async function main() {
     (collegeFiltered.data?.items ?? []).length > 0 &&
       (collegeFiltered.data?.items ?? []).every((x) => x.college === '信息学院'),
     '学院筛选只返回该学院',
+  );
+
+  const collegePartial = await call(
+    `/api/materials?size=50&college=${encodeURIComponent('信息')}`,
+    { session: student },
+  );
+  ok(
+    (collegePartial.data?.items ?? []).length > 0 &&
+      (collegePartial.data?.items ?? []).every((x) => (x.college ?? '').includes('信息')),
+    '学院支持部分匹配（输入「信息」）',
   );
 
   const searchByCollege = await call(
@@ -749,7 +832,7 @@ async function main() {
     method: 'POST',
     session: qa,
     body: {
-      title: `E2E 集合院榜 ${RUN}`,
+      title: `E2E 合集院榜 ${RUN}`,
       material_type: 'collection',
       college: '信息学院',
       links: [{ url: `https://example.com/${RUN}/collection-ranking.pdf` }],
@@ -757,7 +840,7 @@ async function main() {
     },
   });
   const collectionId = collectionSub.data?.created?.[0]?.id;
-  ok(Boolean(collectionId), '创建集合条目用于院榜测试');
+  ok(Boolean(collectionId), '创建合集条目用于院榜测试');
   await call(`/api/owner/verdict/${collectionId}`, {
     method: 'POST',
     session: admin,
@@ -768,7 +851,7 @@ async function main() {
   );
   ok(
     (collectionRank.data?.colleges ?? []).some((c) => c.college === '信息学院'),
-    '集合院榜能列出学院',
+    '合集院榜能列出学院',
   );
 
   const coursePage = await call(`/api/courses/${encodeURIComponent(linkCourseCode)}`);
@@ -1029,7 +1112,15 @@ async function main() {
 
   const stats = await call('/api/me/stats', { session: qa });
   eq(stats.status, 200, '可以读贡献统计');
-  ok(stats.data?.badge?.name === '新灯', '贡献徽章按上传/获赞计算');
+  const expectedBadge =
+    (stats.data?.uploads ?? 0) >= 50 || (stats.data?.likes ?? 0) >= 300
+      ? '无尽灯'
+      : (stats.data?.uploads ?? 0) >= 20 || (stats.data?.likes ?? 0) >= 100
+        ? '掌灯'
+        : (stats.data?.uploads ?? 0) >= 5 || (stats.data?.likes ?? 0) >= 20
+          ? '传灯人'
+          : '新灯';
+  eq(stats.data?.badge?.name, expectedBadge, '贡献徽章按上传/获赞计算');
 
   const broken1 = await call(`/api/materials/${linkId}/broken`, { method: 'POST', session: student });
   const broken2 = await call(`/api/materials/${linkId}/broken`, { method: 'POST', session: admin });
@@ -1055,8 +1146,22 @@ async function main() {
   ok((auditArb.data?.total ?? 0) >= 1, '审计日志记录了仲裁');
   const auditForce = await call('/api/admin/audit?action=force_status', { session: admin });
   ok((auditForce.data?.total ?? 0) >= 1, '审计日志记录了强制改状态');
-  const users = await call('/api/admin/users?q=e2e', { session: admin });
+  const users = await call('/api/admin/users?q=dev', { session: admin });
   ok((users.data?.items ?? []).length >= 1, '用户列表可按关键字搜索');
+  ok(
+    (users.data?.items ?? []).every((u) => !('github_login' in u)),
+    '用户列表不再返回 GitHub 字段',
+  );
+  ok(
+    (users.data?.items ?? []).some((u) => typeof u.edu_email === 'string' && u.edu_email.includes('@')),
+    '用户列表返回完整邮箱',
+  );
+  ok(
+    (users.data?.items ?? []).every((u) => 'display_name' in u),
+    '用户列表返回用户名',
+  );
+  const manyUsers = await call('/api/admin/users?limit=100', { session: admin });
+  eq(manyUsers.status, 200, '后台用户列表一次取 100 条不报错');
   const overview = await call('/api/admin/overview', { session: admin });
   ok(typeof overview.data?.stats?.pending === 'number', '后台总览返回计数');
   const detailPage = await call(`/m/${subId}`, { session: observer });
@@ -1124,6 +1229,41 @@ async function main() {
   const limitReset = await call('/api/owner/link-limit', { method: 'DELETE', session: admin });
   eq(limitReset.data?.limit, 100, '可以恢复默认每日链接额度');
 
+  section('题库为空时自动转正（免答）');
+  const allQuestions = await call('/api/owner/quiz/questions', { session: admin });
+  for (const q of allQuestions.data?.items ?? []) {
+    if (!q.active) continue;
+    await call(`/api/owner/quiz/questions/${q.id}`, {
+      method: 'PATCH',
+      session: admin,
+      body: {
+        question: q.question,
+        options: q.options,
+        correct_index: q.correct_index,
+        explanation: q.explanation,
+        position: q.position,
+        active: false,
+      },
+    });
+  }
+  const autoEmail = `dev.quiz.auto+${RUN}@stu.xmu.edu.cn`;
+  const autoUser = await login(autoEmail);
+  const autoSheet = await call('/api/quiz', { session: autoUser });
+  eq(autoSheet.data?.auto_promoted, true, '题库为空时打开答题页自动转正');
+  eq(autoSheet.data?.required, false, '自动转正后不再要求答题');
+  const autoMe = await call('/api/me', { session: autoUser });
+  eq(autoMe.data?.user?.probation, false, '自动转正后身份为正式');
+  const autoAudit = await call('/api/admin/audit?action=quiz_auto_promoted', { session: admin });
+  ok((autoAudit.data?.total ?? 0) >= 1, '自动转正写入审计日志（INV-9）');
+  const auditSearch = await call('/api/admin/audit?q=quiz_auto_promoted', { session: admin });
+  ok(
+    (auditSearch.data?.items ?? []).some((a) => a.action === 'quiz_auto_promoted'),
+    '审计日志支持关键词搜索',
+  );
+  ok(
+    (auditSearch.data?.items ?? []).every((a) => 'actor_label' in a && 'target_label' in a),
+    '审计日志返回操作人与目标名称',
+  );
 
   console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
   if (fail > 0) {

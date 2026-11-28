@@ -1399,10 +1399,10 @@ TURNSTILE_SECRET
 
 ---
 
-## 35. 2026-11-27 下载额度停用与集合类型
+## 35. 2026-11-27 下载额度停用与合集类型
 
 - 下载额度默认关闭；owner-only「下载额度」页面一键启停。关闭时不限流、不写 `download_events`；接口和按用户覆盖保留。
-- 新增 `collection`（集合）类型；上传、检索、榜单、课程页、审核与后台通过 `MATERIAL_TYPES` 自动增加该类型。
+- 新增 `collection`（合集）类型；上传、检索、榜单、课程页、审核与后台通过 `MATERIAL_TYPES` 自动增加该类型。
 - `0011_collection_type.sql` 在保留数据/索引/trigger 的前提下重建 submissions 表，扩展 material_type CHECK。
 
 ---

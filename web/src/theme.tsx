@@ -7,14 +7,24 @@ const LABEL: Record<Theme, string> = { paper: '纸白', eye: '护眼', dark: '�
 const ICON: Record<Theme, string> = { paper: '◐', eye: '◑', dark: '◒' };
 
 function current(): Theme {
-  if (typeof document === 'undefined') return 'paper';
+  if (typeof document === 'undefined') return 'dark';
   const attr = document.documentElement.getAttribute('data-theme');
-  return attr === 'eye' || attr === 'dark' ? attr : 'paper';
+  if (attr === 'eye' || attr === 'dark') return attr;
+  try {
+    const stored = localStorage.getItem('cd-theme');
+    if (stored === 'paper' || stored === 'eye' || stored === 'dark') return stored;
+  } catch {
+    /* ignore */
+  }
+  return 'dark';
 }
+
+const THEME_COLOR: Record<Theme, string> = { paper: '#f7f4ee', eye: '#edf2e5', dark: '#121512' };
 
 export function applyTheme(theme: Theme): void {
   if (theme === 'paper') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', theme);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLOR[theme]);
   try {
     localStorage.setItem('cd-theme', theme);
   } catch {

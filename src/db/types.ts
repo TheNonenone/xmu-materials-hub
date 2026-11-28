@@ -1,4 +1,5 @@
 import type { MaterialType, SourceType, SubmissionStatus } from '../../shared/types';
+import type { LinkForm } from '../../shared/link-form';
 
 export interface UserRow {
   id: string;
@@ -109,6 +110,7 @@ export interface SubmissionRow {
   verify_mocked: number;
   verified_at: number | null;
   content_kind: 'github' | 'link';
+  link_form: LinkForm | null;
   source_url: string | null;
   college: string | null;
   department: string | null;

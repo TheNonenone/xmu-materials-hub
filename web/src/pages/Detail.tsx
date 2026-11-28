@@ -5,6 +5,7 @@ import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { Card, Empty, ErrorBox, Loading, LoginGate, StatusPill, formatBytes, formatDate } from '../ui';
 import { MATERIAL_TYPES, STATUS_LABELS, type MaterialDetail, type QuotaInfo } from '../../../shared/types';
+import { linkFormLabel } from '../../../shared/link-form';
 import { courseLabel } from '../../../shared/naming';
 
 function displaySource(item: MaterialDetail): string {
@@ -67,6 +68,7 @@ export default function Detail() {
 
   const typeMeta = MATERIAL_TYPES.find((t) => t.value === item.material_type);
   const unavailable = item.status !== 'published';
+  const isRepo = item.content_kind === 'link' && item.link_form === 'repo';
   const sourceHref = displaySource(item);
   const host = (() => {
     try {
@@ -186,6 +188,9 @@ export default function Detail() {
           ) : null}
           {item.college ? <span className="badge">{item.college}{item.department ? ` · ${item.department}` : ''}</span> : null}
           {item.teacher_authorized ? <span className="badge badge-green">已获教师授权</span> : null}
+          {item.content_kind === 'link' ? (
+            <span className={`badge ${isRepo ? 'badge-blue' : ''}`}>{linkFormLabel(item.link_form)}</span>
+          ) : null}
           {unavailable ? <StatusPill status={item.status} /> : null}
         </div>
         <h1>{item.title}</h1>
@@ -275,8 +280,17 @@ export default function Detail() {
 
       <div>
         <div className="download-box">
-          <h3>{item.content_kind === 'link' ? '打开源文件' : '去 GitHub 下载'}</h3>
-          <p>文件由分享者托管，本站只做跳转。</p>
+          <h3>{isRepo ? '打开 GitHub 仓库' : item.content_kind === 'link' ? '打开源文件' : '去 GitHub 下载'}</h3>
+          <p>
+            {isRepo
+              ? '这是仓库首页，不是单个文件；页面需要能访问 GitHub。'
+              : '文件托管在github上，本站只做跳转。'}
+          </p>
+          {isRepo ? (
+            <p className="small muted" style={{ marginTop: 8 }}>
+              如果打不开，建议让上传者补充 Release 直链或备用镜像。
+            </p>
+          ) : null}
           {item.status === 'published' ? (
             <button
               className="btn btn-primary btn-block"
@@ -289,7 +303,9 @@ export default function Detail() {
                   ? quota.daily_remaining <= 0
                     ? '今日额度已用完'
                     : '本月额度已用完'
-                  : '下载'}
+                  : isRepo
+                    ? '打开仓库'
+                    : '下载/跳转'}
             </button>
           ) : (
             <button className="btn btn-block" disabled>当前不可下载</button>
@@ -303,11 +319,20 @@ export default function Detail() {
           ) : null}
           {downloadError ? <p style={{ marginTop: 8, color: '#ffd0c8' }}>{downloadError}</p> : null}
           {downloaded ? (
-            <p style={{ marginTop: 8 }}>你已下载过；再次下载仍会占用额度，但下载量不会重复增加。</p>
+            <p style={{ marginTop: 8 }}>点击后是空白页?   请上网搜索如何访问github</p>
           ) : null}
         </div>
 
         <Card className="mt-2">
+          <p className="small muted">点击后是空白页或没有反应？</p>
+          <a
+            className="btn btn-ghost btn-sm mt-1"
+            href="https://www.bing.com/search?q=github+%E6%97%A0%E6%B3%95%E8%AE%BF%E9%97%AE"
+            target="_blank"
+            rel="noreferrer noopener"
+          >
+            上网查询如何访问 GitHub
+          </a>
           <p className="small muted">内容与标题不符，或你有异议？</p>
           <Link className="btn btn-ghost btn-sm mt-1" to={`/rights?submission=${item.id}`}>
             权利通道

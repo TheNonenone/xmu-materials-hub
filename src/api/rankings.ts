@@ -62,6 +62,24 @@ export async function rankings(c: ApiContext): Promise<Response> {
     .bind(dbType)
     .all<{ college: string; total: number; count: number }>();
 
+  // 各分类的已发布数量：前端用于页签角标和自动落到非空分类
+  const countWhere = ["status = 'published'"];
+  const countBinds: unknown[] = [];
+  if (scope === 'college' && college) {
+    countWhere.push('college = ?');
+    countBinds.push(college);
+  }
+  const typeCountRows = await c.env.DB.prepare(
+    `SELECT material_type, COUNT(*) AS count FROM submissions WHERE ${countWhere.join(' AND ')} GROUP BY material_type`,
+  )
+    .bind(...countBinds)
+    .all<{ material_type: string; count: number }>();
+  const typeCounts = Object.fromEntries(MATERIAL_TYPE_VALUES.map((t) => [t, 0])) as Record<MaterialType, number>;
+  for (const row of typeCountRows.results ?? []) {
+    const t = materialTypeFromDb(row.material_type);
+    if (t in typeCounts) typeCounts[t] += row.count;
+  }
+
   const items: RankItem[] = (rows.results ?? []).map((r) => ({
     id: r.id,
     title: r.title,
@@ -83,6 +101,7 @@ export async function rankings(c: ApiContext): Promise<Response> {
     college: scope === 'college' ? college || null : null,
     items,
     colleges: colleges.results ?? [],
+    type_counts: typeCounts,
   };
   return json(payload, 200, { 'cache-control': 'public, max-age=30' });
 }

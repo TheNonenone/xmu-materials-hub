@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
@@ -8,6 +8,7 @@ import { Card, ErrorBox, Loading, Spinner, formatDate } from '../ui';
 interface QuizResp {
   required: boolean;
   can_submit: boolean;
+  auto_promoted?: boolean;
   questions: { id: string; question: string; options: string[] }[];
   attempts: number;
   last_attempt: { score: number; total: number; passed: boolean; created_at: number } | null;
@@ -28,6 +29,11 @@ export default function Quiz() {
 
   const questions = data?.questions ?? [];
   const allAnswered = questions.length > 0 && questions.every((q) => answers[q.id] !== undefined);
+
+  // 题库为空时后端会直接转正；刷新一次用户信息，让导航/徽章立即更新
+  useEffect(() => {
+    if (data?.auto_promoted) refresh();
+  }, [data?.auto_promoted, refresh]);
 
   async function submit() {
     if (!allAnswered) return;
@@ -54,23 +60,30 @@ export default function Quiz() {
 
   if (result?.passed || !data?.required) {
     return (
-      <Card style={{ maxWidth: 620, margin: '20px auto' }}>
-        <div className="center" style={{ padding: '10px 0' }}>
-          <div style={{ fontSize: 38 }}>🎓</div>
-          <h1 style={{ fontSize: 23, marginTop: 8 }}>已转正</h1>
-          <p className="muted small mt-1">
-            {result ? `答对 ${result.score}/${result.total}，` : ''}你现在是正式学生身份，可以提交资料了。
-          </p>
-        </div>
-        <div className="row mt-3" style={{ justifyContent: 'center' }}>
-          <Link className="btn btn-primary" to="/submit">
-            分享我的笔记
-          </Link>
-          <Link className="btn btn-ghost" to="/search">
-            去找资料
-          </Link>
-        </div>
-      </Card>
+      <>
+        {data?.auto_promoted ? (
+          <div className="notice notice-success" style={{ maxWidth: 620, margin: '20px auto 0' }}>
+            题库暂未配置，已自动为你转正，可以直接上传资料了。
+          </div>
+        ) : null}
+        <Card style={{ maxWidth: 620, margin: '20px auto' }}>
+          <div className="center" style={{ padding: '10px 0' }}>
+            <div style={{ fontSize: 38 }}>🎓</div>
+            <h1 style={{ fontSize: 23, marginTop: 8 }}>已转正</h1>
+            <p className="muted small mt-1">
+              {result ? `答对 ${result.score}/${result.total}，` : ''}你现在是正式学生身份，可以提交资料了。
+            </p>
+          </div>
+          <div className="row mt-3" style={{ justifyContent: 'center' }}>
+            <Link className="btn btn-primary" to="/submit">
+              分享我的笔记
+            </Link>
+            <Link className="btn btn-ghost" to="/search">
+              去找资料
+            </Link>
+          </div>
+        </Card>
+      </>
     );
   }
 

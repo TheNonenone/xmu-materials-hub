@@ -44,6 +44,20 @@ export async function setProbation(db: D1Database, id: string, probation: boolea
   await db.prepare('UPDATE users SET probation = ? WHERE id = ?').bind(probation ? 1 : 0, id).run();
 }
 
+/**
+ * 只在用户仍是「临时学生」时转正，返回是否真的发生了变更。
+ * 用于题库为空时的自动转正：并发请求只有一个会写审计。
+ */
+export async function promoteIfProbation(db: D1Database, id: string): Promise<boolean> {
+  const r = await db
+    .prepare(
+      "UPDATE users SET probation = 0 WHERE id = ? AND probation = 1 AND role = 'student' AND is_owner = 0",
+    )
+    .bind(id)
+    .run();
+  return (r.meta?.changes ?? 0) > 0;
+}
+
 export async function touchLogin(db: D1Database, id: string, now: number): Promise<void> {
   await db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').bind(now, id).run();
 }
@@ -64,7 +78,7 @@ export async function listUsers(
   const where: string[] = [];
   const binds: unknown[] = [];
   if (args.q) {
-    where.push('(edu_email LIKE ? OR github_login LIKE ? OR student_id LIKE ?)');
+    where.push('(edu_email LIKE ? OR display_name LIKE ? OR student_id LIKE ?)');
     const like = `%${args.q}%`;
     binds.push(like, like, like);
   }

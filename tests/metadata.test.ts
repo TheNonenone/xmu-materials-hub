@@ -68,9 +68,16 @@ describe('提交元数据校验', () => {
     expect(meta.tags[0]).toBe('期末');
   });
 
-  it('三条承诺必须全部勾选', () => {
+  it('未填写学院时默认为「其他」', () => {
+    expect(parseSubmissionMeta(base).college).toBe('其他');
+    expect(parseSubmissionMeta({ ...base, college: '信息学院' }).college).toBe('信息学院');
+  });
+
+  it('提交承诺支持 1 条（新）与 3 条（旧），且必须全部勾选', () => {
+    expect(parseCommitments([true])).toEqual([true]);
+    expect(parseCommitments([true, true, true])).toEqual([true, true, true]);
     expect(() => parseCommitments([true, true, false])).toThrow(/承诺/);
     expect(() => parseCommitments([true, true])).toThrow(/承诺/);
-    expect(parseCommitments([true, true, true])).toEqual([true, true, true]);
+    expect(() => parseCommitments([])).toThrow(/承诺/);
   });
 });

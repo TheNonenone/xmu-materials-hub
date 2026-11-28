@@ -6,6 +6,7 @@ import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { readImageAsDataUrl } from '../lib/files';
 import { Card, Empty, ErrorBox, Field, Loading, StatusPill, formatDate } from '../ui';
 import { MATERIAL_TYPES, STATUS_HINTS, type MaterialType, type SubmissionStatus } from '../../../shared/types';
+import { linkFormLabel, type LinkForm } from '../../../shared/link-form';
 import { courseLabel } from '../../../shared/naming';
 
 interface MineItem {
@@ -18,6 +19,7 @@ interface MineItem {
   created_at: number;
   needs_arbitration: number;
   content_kind: 'github' | 'link';
+  link_form: LinkForm;
   source_url: string | null;
   preview_url: string | null;
   college: string | null;
@@ -38,7 +40,6 @@ export default function Me() {
     [user?.id],
   );
   const [name, setName] = useState(user?.display_name ?? '');
-  const [github, setGithub] = useState(user?.github_login ?? '');
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<unknown>(null);
@@ -54,20 +55,6 @@ export default function Me() {
       await api.patch('/api/me/profile', { display_name: name });
       await refresh();
       setNotice('昵称已保存');
-    } catch (err) {
-      setProfileError(err);
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function saveGithub() {
-    setBusy('github');
-    setProfileError(null);
-    try {
-      await api.patch('/api/me', { github_login: github });
-      await refresh();
-      setNotice('GitHub 用户名已保存');
     } catch (err) {
       setProfileError(err);
     } finally {
@@ -128,12 +115,10 @@ export default function Me() {
     <>
       <div className="page-head">
         <div>
-          <h1>我的</h1>
-          <p className="sub">{user?.edu_email}</p>
+          <h1>个人信息</h1>
+         
         </div>
-        <Link className="btn btn-primary" to="/submit">
-          上传
-        </Link>
+        
       </div>
 
       {notice ? <div className="notice notice-success" style={{ marginBottom: 12 }}>{notice}</div> : null}
@@ -163,29 +148,22 @@ export default function Me() {
                 已发布 {stats.data.uploads} 份 · 获赞 {stats.data.likes} · 被下载 {stats.data.downloads} 次
               </p>
             ) : null}
-            <p className="tiny muted mt-1">头像 PNG/JPG/WebP，≤800KB；昵称公开显示。</p>
+            
           </div>
         </div>
 
         <div className="form-grid mt-3">
           <label className="field">
-            <span className="field-label">昵称</span>
+            <span className="field-label">用户名</span>
             <div className="row">
-              <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={20} placeholder="不填就用 GitHub 名" />
+              <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={20} placeholder="请填写" />
               <button className="btn btn-ghost btn-sm" onClick={saveName} disabled={busy === 'name'}>
                 保存
               </button>
             </div>
+            <span className="field-hint">2–20 个字，会显示在你上传的资料旁边。</span>
           </label>
-          <label className="field">
-            <span className="field-label">GitHub 用户名</span>
-            <div className="row">
-              <input className="input" value={github} onChange={(e) => setGithub(e.target.value.replace(/^@/, ''))} placeholder="octocat" />
-              <button className="btn btn-ghost btn-sm" onClick={saveGithub} disabled={busy === 'github'}>
-                保存
-              </button>
-            </div>
-          </label>
+          
         </div>
       </Card>
 
@@ -252,7 +230,7 @@ export default function Me() {
       ) : items.length === 0 ? (
         <Empty title="还没有上传" hint="把你整理的笔记放上来。" action={<Link className="btn btn-primary" to="/submit">上传</Link>} />
       ) : (
-        <div className="stack">
+        <div className="my-uploads-grid">
           {items.map((item) => (
             <Card key={item.id}>
               <div className="row-between">
@@ -261,7 +239,9 @@ export default function Me() {
                     <StatusPill status={item.status} />
                     {item.needs_arbitration === 1 ? <span className="badge badge-blue">仲裁中</span> : null}
                     <span className="badge badge-lamp">{MATERIAL_TYPES.find((t) => t.value === item.material_type)?.label}</span>
-                    <span className="badge">{item.content_kind === 'link' ? '链接' : 'GitHub'}</span>
+                    <span className="badge">
+                      {item.content_kind === 'link' ? linkFormLabel(item.link_form) || '链接' : 'GitHub'}
+                    </span>
                   </div>
                   <h3 style={{ fontSize: 16, marginTop: 6 }}>
                     {item.status === 'published' ? <Link to={`/m/${item.id}`}>{item.title}</Link> : item.title}

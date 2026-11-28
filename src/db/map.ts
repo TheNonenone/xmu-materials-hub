@@ -1,4 +1,5 @@
 import type { MaterialDetail, MaterialListItem, MaterialType, SourceType, SubmissionStatus } from '../../shared/types';
+import { detectLinkForm, type LinkForm } from '../../shared/link-form';
 import { materialTypeMeta } from '../../shared/types';
 import type { SubmissionJoinedRow } from './types';
 
@@ -40,7 +41,7 @@ export function parseJsonObject(raw: string | null): Record<string, unknown> | n
 
 export const DB_COLLECTION_TYPE = 'textbook_notes';
 
-/** DB 里沿用已停用的 textbook_notes 作为“集合”的内部值，避免重建 submissions 的 CHECK */
+/** DB 里沿用已停用的 textbook_notes 作为“合集”的内部值，避免重建 submissions 的 CHECK */
 export function materialTypeFromDb(raw: string): MaterialType {
   return raw === DB_COLLECTION_TYPE ? 'collection' : (raw as MaterialType);
 }
@@ -67,6 +68,7 @@ export function toListItem(row: SubmissionListRow): MaterialListItem {
     teacher_authorized: row.material_type === 'teacher_slides' ? row.teacher_authorized === 1 : false,
     source_type: row.source_type as SourceType,
     content_kind: row.content_kind === 'link' ? 'link' : 'github',
+    link_form: (row.link_form as LinkForm | null) ?? detectLinkForm(row.download_url),
     college: row.college,
     department: row.department,
     preview_url: row.preview_url,

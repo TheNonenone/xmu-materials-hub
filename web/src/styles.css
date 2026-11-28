@@ -2154,6 +2154,8 @@ html[data-theme='dark'] .seg button.active {
 .help-h2 {
   font-size: 20px;
   margin: 26px 0 8px;
+  display: flex;
+  justify-content: space-between;
 }
 
 .help-step {
@@ -2291,35 +2293,7 @@ body {
   margin-top: auto;
 }
 
-/* 右下角建议入口 */
-.suggestion-fab {
-  position: fixed;
-  right: 22px;
-  bottom: 108px;
-  z-index: 60;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 10px 15px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--ink-block);
-  color: var(--ink-block-fg);
-  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.18);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-  transition: transform 0.15s ease, opacity 0.15s ease;
-}
-.suggestion-fab:hover {
-  transform: translateY(-2px);
-  opacity: 0.92;
-}
-.suggestion-fab span[aria-hidden] {
-  color: var(--logo-red);
-  font-size: 16px;
-  line-height: 1;
-}
+/* 提建议弹窗 */
 .suggestion-modal {
   width: min(560px, calc(100vw - 32px));
 }
@@ -2338,20 +2312,6 @@ body {
   flex-wrap: wrap;
 }
 @media (max-width: 640px) {
-  .suggestion-fab {
-    right: 14px;
-    bottom: 20px;
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    justify-content: center;
-  }
-  .suggestion-fab span:not([aria-hidden]) {
-    display: none;
-  }
-  .suggestion-fab span[aria-hidden] {
-    font-size: 18px;
-  }
   .qq-box {
     align-items: flex-start;
     flex-direction: column;
@@ -2621,10 +2581,212 @@ body {
 
 .home-notice-body {
   margin: 11px 0 0;
-  white-space: pre-wrap;
+  white-space: normal;
   color: var(--ink-soft);
   font-size: 14.5px;
   line-height: 1.9;
+}
+
+/* 公告富文本 */
+.home-notice-body p {
+  margin: 0 0 8px;
+}
+.home-notice-body p:last-child {
+  margin-bottom: 0;
+}
+.home-notice-body ul,
+.home-notice-body ol {
+  margin: 6px 0 8px;
+  padding-left: 22px;
+}
+.home-notice-body li {
+  margin: 2px 0;
+}
+.home-notice-body li::marker {
+  color: var(--lamp);
+}
+.home-notice-body .rich-h {
+  margin: 10px 0 6px;
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 600;
+}
+.home-notice-body .rich-img {
+  display: block;
+  max-width: 100%;
+  margin: 10px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.home-notice-body a {
+  color: var(--lamp-deep);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.home-notice-body code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--paper-deep);
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+.home-notice-body blockquote {
+  margin: 8px 0;
+  padding: 6px 12px;
+  border-left: 3px solid var(--lamp-soft);
+  color: var(--muted);
+}
+
+/* 公告编辑器 */
+.editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 8px;
+  padding: 8px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.editor-toolbar .tiny {
+  margin-left: auto;
+}
+.editor-upload {
+  cursor: pointer;
+}
+.editor-preview-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.editor-preview {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+/* 个人中心「我的上传」：一行两个 */
+.my-uploads-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.my-uploads-grid .card {
+  padding: 18px;
+}
+@media (max-width: 760px) {
+  .my-uploads-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 新用户取名弹层 */
+.username-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: var(--overlay-bg);
+  backdrop-filter: blur(3px);
+}
+.username-gate-card {
+  width: min(440px, 100%);
+  padding: 26px;
+  box-shadow: 0 24px 60px -30px rgba(0, 0, 0, 0.55);
+}
+.username-gate-card h2 {
+  margin: 0 0 8px;
+  font-family: var(--serif);
+  font-size: 22px;
+}
+
+/* 学院输入 + 自定义匹配下拉 */
+.college-picker {
+  position: relative;
+  width: 100%;
+}
+.filter-bar .college-picker {
+  flex: 1 1 200px;
+  min-width: 170px;
+}
+.college-picker .input {
+  width: 100%;
+}
+.college-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 60;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 22px 48px -28px rgba(0, 0, 0, 0.45);
+  max-height: 240px;
+  overflow: auto;
+}
+.college-option {
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  cursor: pointer;
+}
+.college-option:hover,
+.college-option.active {
+  background: var(--lamp-soft);
+  color: var(--lamp-deep);
+}
+.college-empty {
+  padding: 8px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* 后台用户表：压缩成四列，桌面端无需横向拖动 */
+table.data.admin-users-table {
+  min-width: 640px;
+  table-layout: fixed;
+  font-size: 12.5px;
+}
+.admin-users-table th,
+.admin-users-table td {
+  padding: 9px 10px;
+  vertical-align: top;
+}
+.admin-users-table th:nth-child(1) {
+  width: 36%;
+}
+.admin-users-table th:nth-child(2) {
+  width: 19%;
+}
+.admin-users-table th:nth-child(3) {
+  width: 28%;
+}
+.admin-users-table th:nth-child(4) {
+  width: 17%;
+}
+.admin-users-table .user-name {
+  margin-bottom: 2px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.admin-users-table .user-email {
+  line-height: 1.5;
+  word-break: break-all;
+}
+.admin-users-table .btn-sm {
+  min-height: 28px;
+  padding: 3px 9px;
 }
 
 .home-notice-empty {
@@ -3081,7 +3243,6 @@ table.data td {
 }
 
 .download-box {
-  position: sticky;
   top: 90px;
   border-radius: 16px;
   padding: 24px;
@@ -3427,6 +3588,9 @@ html[data-theme='dark'] .type-tabs button.active {
   gap: 10px;
   margin-bottom: 10px;
 }
+.link-row-top .badge {
+  margin-right: auto;
+}
 
 .link-row-no {
   display: inline-flex;
@@ -3467,4 +3631,144 @@ html[data-theme='dark'] .type-tabs button.active {
     overflow-x: visible;
     row-gap: 2px;
   }
+}
+
+/* 搜索页：最近搜索 / 热门课程 */
+.search-discovery {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+.search-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.chip:hover {
+  border-color: var(--logo-red);
+  color: var(--logo-red);
+}
+.chip.active {
+  border-color: var(--lamp);
+  background: var(--lamp-soft);
+  color: var(--lamp-deep);
+}
+.form-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* 榜单页签上的数量 */
+.rank-tab-count {
+  margin-left: 6px;
+  font-size: 11px;
+  opacity: 0.7;
+}
+
+/* ==========================================================================
+   视觉微调（2026-11）：只调整配色、间距与悬停反馈，不改页面结构
+   ========================================================================== */
+
+/* 页头：细渐变收边，标题更稳 */
+.page-head {
+  position: relative;
+  border-bottom-color: transparent;
+}
+.page-head::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, var(--line-strong), var(--line) 45%, transparent);
+}
+.page-head h1 {
+  font-weight: 700;
+  text-wrap: balance;
+}
+.page-head h1::after {
+  content: '';
+  display: block;
+  width: 36px;
+  height: 3px;
+  margin-top: 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--lamp), var(--lamp-soft));
+}
+
+/* 按钮：悬停轻微上浮 */
+.btn {
+  transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.btn:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+.btn:not(:disabled):active {
+  transform: translateY(0);
+}
+
+/* 输入框：悬停时边框加深，聚焦仍用原高亮 */
+.input:hover:not(:focus) {
+  border-color: var(--line-strong);
+}
+
+/* 排行榜：选中态用灯火色，条目悬停有轻微位移 */
+.seg {
+  background: var(--surface);
+}
+.seg button.active {
+  background: var(--lamp);
+  color: #fffdf9;
+}
+html[data-theme='dark'] .seg button.active {
+  background: var(--lamp);
+  color: #141414;
+}
+.rank-item {
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.rank-item:hover {
+  transform: translateX(2px);
+  border-color: var(--line-strong);
+  background: var(--hover-bg);
+}
+
+/* 搜索筛选区：与结果卡片拉开层次 */
+.filter-card {
+  background: var(--paper);
+  box-shadow: none;
+}
+
+/* 详情页下载区：去掉已无用的 top，加一层很浅的暖色渐变 */
+.download-box {
+  top: auto;
+  background: linear-gradient(180deg, var(--surface) 0%, var(--hover-bg) 100%);
+}
+
+/* 帮助页步骤与页脚链接 */
+.help-step {
+  margin: 9px 0;
+}
+.footer a:hover,
+.footer .link-btn:hover {
+  color: var(--lamp-deep);
 }

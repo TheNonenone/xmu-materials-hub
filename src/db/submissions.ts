@@ -9,6 +9,7 @@ export interface MaterialFilters {
   type?: string | null;
   tag?: string | null;
   college?: string | null;
+  form?: string | null;
   sort?: string | null;
   page: number;
   size: number;
@@ -64,8 +65,13 @@ function buildPublicFilters(f: MaterialFilters): {
     binds.push(`%"${f.tag}"%`);
   }
   if (f.college) {
-    where.push('s.college = ?');
+    // 学院支持部分匹配：输入「信息」也能过滤出「信息学院」
+    where.push('instr(s.college, ?) > 0');
     binds.push(f.college.trim().slice(0, 60));
+  }
+  if (f.form) {
+    where.push('s.link_form = ?');
+    binds.push(f.form);
   }
 
   // 课程代码精确匹配优先；参数走 bind，不拼进 SQL
@@ -192,9 +198,9 @@ export async function insertSubmission(db: D1Database, s: NewSubmission): Promis
         title, description, course_code, course_name, teacher, term, material_type, quoted_sources, tags,
         source_type, evidence_url, license_declared, declared_at, declared_ip, claim_token, claimed_at,
         review_deadline, needs_arbitration, verify_warnings, verify_mocked, verified_at,
-        content_kind, source_url, college, department, preview_url, download_count, like_count, batch_id,
+        content_kind, link_form, source_url, college, department, preview_url, download_count, like_count, batch_id,
         created_at, updated_at, published_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
     )
     .bind(
       s.id,
@@ -230,6 +236,7 @@ export async function insertSubmission(db: D1Database, s: NewSubmission): Promis
       s.verify_mocked,
       s.verified_at,
       s.content_kind,
+      s.link_form,
       s.source_url,
       s.college,
       s.department,

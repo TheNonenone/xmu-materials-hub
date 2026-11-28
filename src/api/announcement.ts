@@ -35,7 +35,7 @@ export async function setAnnouncement(c: ApiContext): Promise<Response> {
   const owner = await requireOwner(c.env, c.request);
   const body = await readJson<{ title?: unknown; body?: unknown }>(c.request);
   const title = str(body.title, 'title', { min: 1, max: 80 });
-  const content = str(body.body, 'body', { min: 1, max: 2000 });
+  const content = str(body.body, 'body', { min: 1, max: 4000 });
   const now = nowSec();
   await c.env.DB.prepare(
     `INSERT INTO site_settings (key, value, updated_at, updated_by)

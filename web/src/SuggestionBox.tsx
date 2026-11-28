@@ -1,16 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { api } from './api';
 import { useAuth } from './auth';
 import { ErrorBox, Field } from './ui';
 
 const QQ = '2697911980';
-const QQ_URL = `https://wpa.qq.com/msgrd?v=3&uin=${QQ}&site=qq&menu=yes`;
 
-export default function SuggestionBox() {
+interface SuggestionBoxProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+export default function SuggestionBox({ open, onOpenChange }: SuggestionBoxProps) {
   const { user } = useAuth();
   const location = useLocation();
-  const [open, setOpen] = useState(false);
+  const modalRef = useRef<HTMLDivElement>(null);
   const [content, setContent] = useState('');
   const [contact, setContact] = useState('');
   const [busy, setBusy] = useState(false);
@@ -46,27 +50,65 @@ export default function SuggestionBox() {
   }
 
   function close() {
-    setOpen(false);
+    onOpenChange(false);
     setSent(false);
     setError(null);
   }
 
+  // Esc 关闭、Tab 焦点锁定、打开时锁背景滚动
+  useEffect(() => {
+    if (!open) return;
+    const modal = modalRef.current;
+    const previous = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    modal?.focus();
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close();
+        return;
+      }
+      if (e.key !== 'Tab' || !modal) return;
+      const nodes = Array.from(
+        modal.querySelectorAll<HTMLElement>(
+          'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (nodes.length === 0) {
+        e.preventDefault();
+        modal.focus();
+        return;
+      }
+      const first = nodes[0]!;
+      const last = nodes[nodes.length - 1]!;
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      } else if (!modal.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previous?.focus?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   return (
     <>
-      <button
-        type="button"
-        className="suggestion-fab"
-        onClick={() => setOpen(true)}
-        aria-label="提建议"
-        title="提建议"
-      >
-        <span aria-hidden>✎</span>
-        <span>提建议</span>
-      </button>
-
       {open ? (
         <div className="overlay" onMouseDown={close}>
           <div
+            ref={modalRef}
+            tabIndex={-1}
             className="modal suggestion-modal"
             role="dialog"
             aria-modal="true"
@@ -81,15 +123,12 @@ export default function SuggestionBox() {
             <div className="qq-box">
               <div>
                 <b>站长 QQ：{QQ}</b>
-                <div className="tiny muted">也可以直接加 QQ 联系我，备注「传灯」。</div>
+                <div className="tiny muted">可以直接加 QQ 联系我，备注「传灯」。</div>
               </div>
               <div className="row">
                 <button type="button" className="btn btn-ghost btn-sm" onClick={copyQq}>
                   {copied ? '已复制' : '复制 QQ'}
                 </button>
-                <a className="btn btn-ghost btn-sm" href={QQ_URL} target="_blank" rel="noreferrer noopener">
-                  加 QQ
-                </a>
               </div>
             </div>
 

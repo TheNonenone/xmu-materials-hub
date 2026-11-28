@@ -4,6 +4,7 @@ import { nowSec } from '../lib/time';
 import { requireUser } from '../auth/guard';
 import { countPublished, listPublished, findSubmissionJoined } from '../db/submissions';
 import { SUBMISSION_SELECT, toDetail, toListItem, type SubmissionListRow } from '../db/map';
+import { LINK_FORM_VALUES, type LinkForm } from '../../shared/link-form';
 import { getCourse, searchCourses } from '../db/courses';
 import { publicStats } from '../db/stats';
 import { submitterStats } from './user-stats';
@@ -19,6 +20,8 @@ export async function listMaterials(c: ApiContext): Promise<Response> {
   const q = c.url.searchParams;
   const page = intParam(q.get('page'), 1, 1, 1000);
   const size = intParam(q.get('size'), 20, 1, 50);
+  const rawForm = q.get('form');
+  const form = rawForm && (LINK_FORM_VALUES as readonly string[]).includes(rawForm) ? (rawForm as LinkForm) : null;
   const { items, total } = await listPublished(c.env.DB, {
     q: q.get('q'),
     course: q.get('course'),
@@ -26,6 +29,7 @@ export async function listMaterials(c: ApiContext): Promise<Response> {
     type: q.get('type'),
     tag: q.get('tag'),
     college: q.get('college'),
+    form,
     sort: q.get('sort'),
     page,
     size,

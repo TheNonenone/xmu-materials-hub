@@ -21,4 +21,5 @@ export const COLLEGES = [
   '艺术学院',
   '医学院',
   '体育教学部',
+  '其他',
 ] as const;
