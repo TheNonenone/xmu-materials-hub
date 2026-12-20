@@ -30,8 +30,15 @@ export default function CollegeMultiPicker({
     const onDocumentMouseDown = (e: MouseEvent) => {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
     };
+    const onDocumentFocusIn = (e: FocusEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
     document.addEventListener('mousedown', onDocumentMouseDown);
-    return () => document.removeEventListener('mousedown', onDocumentMouseDown);
+    document.addEventListener('focusin', onDocumentFocusIn);
+    return () => {
+      document.removeEventListener('mousedown', onDocumentMouseDown);
+      document.removeEventListener('focusin', onDocumentFocusIn);
+    };
   }, []);
 
   const q = query.trim();
@@ -55,19 +62,24 @@ export default function CollegeMultiPicker({
       return;
     }
     const next = [...values, name];
-    // 当前点击事件冒泡/派发完成后再更新父级并重排标签与菜单，避免同一次点击
-    // 在 DOM 变动后误触发新出现标签上的删除按钮。微任务在本事件结束后立即执行。
-    queueMicrotask(() => {
-      onChange(next);
-      setQuery('');
-      setActive(0);
-      setOpen(true);
-    });
+    onChange(next);
+    setQuery('');
+    setActive(0);
+    setOpen(true);
   }
 
   return (
     <div className="college-picker college-multi" ref={rootRef}>
-      <div className="college-multi-box">
+      <div
+        className="college-multi-box"
+        onMouseDown={(e) => {
+          const target = e.target as HTMLElement;
+          if (target.closest('button') || target === inputRef.current) return;
+          // 点标签之间的空白处也能继续输入；阻止 label 默认行为造成重复聚焦。
+          e.preventDefault();
+          inputRef.current?.focus();
+        }}
+      >
         {values.map((name) => (
           <span className="college-chip" key={name}>
             {name}
@@ -90,7 +102,7 @@ export default function CollegeMultiPicker({
           aria-controls={listId}
           aria-autocomplete="list"
           aria-label={ariaLabel}
-          placeholder={values.length > 0 ? '继续添加学院…' : (placeholder ?? '输入或选择学院，可多选')}
+          placeholder={values.length > 0 ? '继续添加…' : (placeholder ?? '输入或选择学院')}
           onChange={(e) => {
             setQuery(e.target.value);
             setOpen(true);
@@ -100,7 +112,6 @@ export default function CollegeMultiPicker({
             setOpen(true);
             setActive(0);
           }}
-          onBlur={() => setOpen(false)}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') {
               e.preventDefault();

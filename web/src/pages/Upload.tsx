@@ -10,7 +10,7 @@ import { MAX_COLLEGES, normalizeCollegeList } from '../../../shared/colleges';
 import { MAX_LINKS_PER_BATCH, parseLinkInput } from '../lib/link-input';
 import { decodePrefillPayload, takePendingPrefill } from '../lib/uploader-prefill';
 import { Turnstile } from '../Turnstile';
-import { Card, ErrorBox, Field, Modal, Spinner } from '../ui';
+import { Card, ErrorBox, Field, Modal, Spinner, ZoomableImage } from '../ui';
 import { MATERIAL_TYPES, type MaterialType } from '../../../shared/types';
 import {
   materialTypeLabel,
@@ -221,7 +221,7 @@ function RowPreview({ value, onChange }: { value: string | null; onChange: (url:
   }
 
   return (
-    <Field label="预览图" hint="可选，PNG/JPG/WebP ≤600KB">
+    <Field label="预览图" hint="可选 · PNG/JPG/WebP ≤600KB">
       <div className="preview-inline">
         <input
           type="file"
@@ -232,7 +232,7 @@ function RowPreview({ value, onChange }: { value: string | null; onChange: (url:
         {busy ? <Spinner label="上传中" /> : null}
         {value ? (
           <>
-            <img src={value} alt="预览" style={{ height: 56, borderRadius: 8 }} />
+            <ZoomableImage src={value} alt="预览" title="预览图" className="upload-row-preview" />
             <button type="button" className="link-btn small" onClick={() => onChange(null)}>
               移除
             </button>
@@ -332,7 +332,7 @@ export default function Upload() {
       .then(({ rows: prefillRows, dropped }) => {
         if (prefillRows.length === 0) {
           setPrefillNotice({
-            text: '上传助手的预填数据无法识别，请再点一次软件里的按钮。',
+            text: '预填数据无法识别，请在上传助手中重试。',
             ok: false,
           });
           return;
@@ -365,23 +365,19 @@ export default function Upload() {
         setAiConfirmed(false);
         const aiCount = prefillRows.filter((r) => r.assist).length;
         const previewCount = prefillRows.filter((r) => r.preview_url).length;
-        const extraParts: string[] = [];
-        if (aiCount > 0) extraParts.push(`${aiCount} 条带 AI 草稿`);
-        if (previewCount > 0) extraParts.push(`${previewCount} 条带第一页预览图`);
-        const extra =
-          dropped > 0
-            ? `；另有 ${dropped} 条格式不对或超出每批 ${MAX_LINKS_PER_BATCH} 条上限，没有填入`
-            : '';
+        const detailParts: string[] = [];
+        if (aiCount > 0) detailParts.push(`AI 草稿 ${aiCount} 条`);
+        if (previewCount > 0) detailParts.push(`预览图 ${previewCount} 张`);
+        const detail = detailParts.length > 0 ? `（${detailParts.join('，')}）` : '';
+        const droppedNote = dropped > 0 ? `；${dropped} 条未填入` : '';
         setPrefillNotice({
-          text: extraParts.length > 0
-            ? `已从上传助手填入 ${prefillRows.length} 条链接和标题${extra}；其中 ${extraParts.join('、')}。${aiCount > 0 ? '请核对下方 AI 标记，确认不确定项后再提交。' : '预览图可预览确认，也可替换或移除。'}`
-            : `已从上传助手填入 ${prefillRows.length} 条链接和标题${extra}。类型、课程等资料信息仍需自己填写。`,
+          text: `已从上传助手填入 ${prefillRows.length} 条链接和标题${detail}${droppedNote}。${aiCount > 0 ? '请核对 AI 标记后提交。' : ''}`,
           ok: true,
         });
       })
       .catch(() => {
         setPrefillNotice({
-          text: '上传助手的预填数据解析失败，请再点一次软件里的按钮。',
+          text: '预填解析失败，请在上传助手中重试。',
           ok: false,
         });
       });
@@ -394,7 +390,7 @@ export default function Upload() {
         if (!value) return { url: null as string | null, error: null as string | null, filled: false };
         const parsed = parseLinkInput(value);
         if (parsed.links.length > 1) {
-          return { url: null, error: '一个方框只能填一个链接，多个链接请用「批量上传」', filled: true };
+          return { url: null, error: '一个方框只能填一个链接，多个请用「批量上传」', filled: true };
         }
         if (parsed.errors.length > 0) {
           return { url: null, error: parsed.errors[0]!.message, filled: true };
@@ -438,7 +434,7 @@ export default function Upload() {
       let assistTags = row.assist.tags;
       let touched = false;
       let tagsTouched = false;
-      for (const key of Object.keys(patch) as Array<AssistFieldKey | 'tags'>) {
+      for (const key of Object.keys(patch) as Array<AssistFieldKey | 'tags' | 'colleges'>) {
         if (key === 'tags') {
           if (assistTags) {
             assistTags = undefined;
@@ -446,8 +442,10 @@ export default function Upload() {
           }
           continue;
         }
-        if (key in fields) {
-          delete fields[key];
+        // 表单字段叫 colleges，AI 草稿字段叫 college；手动增删学院即视为人工决定。
+        const fieldKey = key === 'colleges' ? 'college' : key;
+        if (fieldKey in fields) {
+          delete fields[fieldKey];
           touched = true;
         }
       }
@@ -501,7 +499,7 @@ export default function Upload() {
     const value = normalizeCollegeList(bulkCollege);
     if (value.length === 0) return;
     setRows((prev) => prev.map((row) => ({ ...row, colleges: [...value], assist: withoutAssistFields(row.assist, ['college']) })));
-    setBulkMsg(`已为 ${rows.length} 条链接填写可能学院：${value.join('、')}`);
+    setBulkMsg(`已应用到 ${rows.length} 条：${value.join('、')}`);
   }
 
   function applyBulkType() {
@@ -509,21 +507,21 @@ export default function Upload() {
     if (!value) return;
     const label = MATERIAL_TYPES.find((t) => t.value === value)?.label ?? value;
     setRows((prev) => prev.map((row) => ({ ...row, material_type: value, assist: withoutAssistFields(row.assist, ['material_type']) })));
-    setBulkMsg(`已为 ${rows.length} 条链接填写类型：${label}`);
+    setBulkMsg(`已应用类型：${label}`);
   }
 
   function applyBulkDepartment() {
     const value = bulkDepartment.trim();
     if (!value) return;
     setRows((prev) => prev.map((row) => ({ ...row, department: value })));
-    setBulkMsg(`已为 ${rows.length} 条链接填写系别：${value}`);
+    setBulkMsg(`已应用系别：${value}`);
   }
 
   function applyBulkDescription() {
     const value = bulkDescription.trim();
     if (!value) return;
     setRows((prev) => prev.map((row) => ({ ...row, description: value, assist: withoutAssistFields(row.assist, ['description']) })));
-    setBulkMsg(`已为 ${rows.length} 条链接填写简介`);
+    setBulkMsg('已应用简介');
   }
 
   function openBatch() {
@@ -661,23 +659,16 @@ export default function Upload() {
   }
 
   return (
-    <>
+    <div className="upload-page">
       <div className="page-head">
         <div>
           <h1>上传</h1>
-          <p className="sub">一链接一方框，每个链接单独填标题、类型等；批量上传时请逐条填写。</p>
+          <p className="sub">一个链接一条资料，逐条核对后提交。</p>
         </div>
-        {/*先注释，之后有需要再加回来
-        <Link className="btn btn-ghost btn-sm" to="/help">
-          怎么拿链接
-        </Link> 
-        */}
-        
-        
       </div>
 
       {restored ? (
-        <div className="notice notice-success" style={{ marginBottom: 14 }}>
+        <div className="notice notice-success">
           已恢复上次未提交的草稿。
           <button type="button" className="link-btn small" style={{ marginLeft: 8 }} onClick={discardDraft}>
             清空草稿
@@ -686,24 +677,18 @@ export default function Upload() {
       ) : null}
 
       {prefillNotice ? (
-        <div
-          className={`notice ${prefillNotice.ok ? 'notice-success' : 'notice-warn'}`}
-          style={{ marginBottom: 14 }}
-        >
+        <div className={`notice ${prefillNotice.ok ? 'notice-success' : 'notice-warn'}`}>
           {prefillNotice.text}
         </div>
       ) : null}
 
-      {error ? <div style={{ marginBottom: 14 }}><ErrorBox error={error} /></div> : null}
+      {error ? <div className="upload-error"><ErrorBox error={error} /></div> : null}
 
       <form onSubmit={submit}>
         <Card className="form-section">
           <div className="form-section-head">
             <span className="step-badge">1</span>
-            <div>
-              <h2>粘贴链接与资料信息</h2>
-              <p>每个链接单独填标题、类型、课程、学院、系别、标签、简介和预览图。</p>
-            </div>
+            <h2>填写资料</h2>
           </div>
 
           <div className="upload-tools">
@@ -719,7 +704,7 @@ export default function Upload() {
               批量上传…
             </button>
             <span className="tiny muted">
-              {rows.length} 个链接框 · 每批最多 {MAX_LINKS_PER_BATCH} 个
+              {rows.length} 条 · 最多 {MAX_LINKS_PER_BATCH} 条
             </span>
           </div>
 
@@ -748,9 +733,9 @@ export default function Upload() {
                     </button>
                   </div>
                   {assist ? (
-                    <div className="notice notice-warn mt-1" role="status" aria-label={`第 ${index + 1} 行 AI 草稿`}>
+                    <div className="notice notice-warn mt-1 row-ai-notice" role="status" aria-label={`第 ${index + 1} 行 AI 草稿`}>
                       <p className="tiny">
-                        <strong>AI 草稿，尚未由你确认：</strong>带出的是建议，不会自动提交。请核对下面标注的 AI 字段；不确定的字段尚未作为确定答案填入，可以点候选、自己修改或明确留空。
+                        <strong>AI 草稿，待核对：</strong>建议不会自动提交；不确定项请点选或手填。
                       </p>
                       {aiTypeUncertain ? (
                         <div className="tiny" style={{ marginTop: 4 }}>
@@ -761,7 +746,7 @@ export default function Upload() {
                             </button>
                           ))}
                           <button type="button" className="btn btn-ghost btn-sm" onClick={() => decideAiField(row.id, 'material_type', row.material_type)}>
-                            确认当前所选：{rowType?.label ?? row.material_type}
+                            确认：{rowType?.label ?? row.material_type}
                           </button>
                         </div>
                       ) : null}
@@ -774,24 +759,25 @@ export default function Upload() {
                             </button>
                           ))}
                           <button type="button" className="btn btn-ghost btn-sm" onClick={() => decideAiField(row.id, 'course_name', '')}>
-                            不采用候选（自己填或留空）
+                            不采用
                           </button>
                         </div>
                       ) : null}
                       {aiCollegeUncertain ? (
                         <div className="tiny ai-college-candidates">
-                          <span>AI 不确定学院，可多选可能学院（已选 {row.colleges.length}/{MAX_COLLEGES}）：</span>{' '}
+                          <span>AI 候选学院（未选中，可多选；已选 {row.colleges.length}/{MAX_COLLEGES}）：</span>{' '}
                           {(aiCollegeUncertain.candidates ?? []).map((v) => {
                             const picked = row.colleges.includes(v);
                             return (
                               <button
                                 key={v}
                                 type="button"
-                                className="btn btn-ghost btn-sm"
+                                className="btn btn-ghost btn-sm ai-candidate-btn"
                                 aria-pressed={picked}
+                                aria-label={`${picked ? '取消采用' : '采用'}：${v}`}
                                 onClick={() => toggleAiCollegeCandidate(row.id, v)}
                               >
-                                {picked ? '✓ ' : ''}采用：{v}
+                                {picked ? '✓ ' : '+ '}{v}
                               </button>
                             );
                           })}
@@ -801,7 +787,7 @@ export default function Upload() {
                             </button>
                           ) : null}
                           <button type="button" className="btn btn-ghost btn-sm" onClick={() => updateRow(row.id, { colleges: [] })}>
-                            都不采用（自己填或留空）
+                            不采用
                           </button>
                         </div>
                       ) : null}
@@ -813,12 +799,12 @@ export default function Upload() {
                         className="input"
                         value={row.url}
                         onChange={(e) => updateRow(row.id, { url: e.target.value })}
-                        placeholder="任意链接，下载链接->点击后下载，网站链接->点击后跳转"
+                        placeholder="下载链接或网页链接"
                         aria-label="链接"
                         spellCheck={false}
                       />
                     </Field>
-                    <Field label="标题" required hint={aiTitle ? 'AI 建议标题，需你确认；可直接修改' : undefined}>
+                    <Field label="标题" required hint={aiTitle ? 'AI 建议，需确认；可修改' : undefined}>
                       <input
                         className="input"
                         value={row.title}
@@ -831,7 +817,7 @@ export default function Upload() {
                     <Field
                       label="类型"
                       required
-                      hint={aiType ? (aiType.status === 'suggested' ? 'AI 建议，需你确认' : 'AI 不确定，请先选择') : undefined}
+                      hint={aiType ? (aiType.status === 'suggested' ? 'AI 建议，需确认' : 'AI 不确定，请选择') : undefined}
                     >
                       <select
                         className="input"
@@ -854,12 +840,13 @@ export default function Upload() {
                     
                     <Field
                       label="学院"
-                      hint={aiCollege ? (aiCollege.status === 'suggested' ? 'AI 建议，需你确认；可继续添加其他可能学院' : 'AI 不确定，尚未计入；可点选一个或多个候选') : '可多选；不确定时可把多个候选都作为可能学院'}
+                      group
+                      hint={aiCollege ? (aiCollege.status === 'suggested' ? 'AI 建议，需确认；可继续添加' : 'AI 不确定，未计入；可点选或手填') : undefined}
                     >
                       <CollegeMultiPicker
                         values={row.colleges}
                         onChange={(values) => updateRow(row.id, { colleges: values })}
-                        placeholder="可多选；不填默认为「其他」"
+                        placeholder="可多选，默认「其他」"
                         ariaLabel={index === 0 ? '学院' : `学院 ${index + 1}`}
                       />
                     </Field>
@@ -874,7 +861,7 @@ export default function Upload() {
                     </Field>
                     <Field
                       label="课程"
-                      hint={aiCourse ? (aiCourse.status === 'suggested' ? 'AI 建议，需你确认' : 'AI 不确定，尚未填入') : undefined}
+                      hint={aiCourse ? (aiCourse.status === 'suggested' ? 'AI 建议，需确认' : 'AI 不确定，未填入') : undefined}
                     >
                       <input
                         className="input"
@@ -886,7 +873,7 @@ export default function Upload() {
                     </Field>
                     <Field
                       label="标签"
-                      hint={assist?.tags?.length ? 'AI 建议标签，需你确认；可直接修改' : undefined}
+                      hint={assist?.tags?.length ? 'AI 建议，需确认；可修改' : undefined}
                     >
                       <input
                         className="input"
@@ -898,25 +885,27 @@ export default function Upload() {
                     </Field>
                   </div>
 
-                  <div className="upload-description">
-                    <Field
-                      label="简介"
-                      hint={aiDescription ? 'AI 草稿，仅依据片段生成，请核对' : undefined}
-                    >
-                      <textarea
-                        className="input"
-                        value={row.description}
-                        onChange={(e) => updateRow(row.id, { description: e.target.value })}
-                        rows={1}
-                        aria-label={`简介 ${index + 1}`}
-                      />
-                    </Field>
-                  </div>
+                  <div className="upload-extra-row">
+                    <div className="upload-description">
+                      <Field
+                        label="简介"
+                        hint={aiDescription ? 'AI 草稿，请核对' : undefined}
+                      >
+                        <textarea
+                          className="input"
+                          value={row.description}
+                          onChange={(e) => updateRow(row.id, { description: e.target.value })}
+                          rows={1}
+                          aria-label={`简介 ${index + 1}`}
+                        />
+                      </Field>
+                    </div>
 
-                  <RowPreview
-                    value={row.preview_url}
-                    onChange={(url) => updateRow(row.id, { preview_url: url })}
-                  />
+                    <RowPreview
+                      value={row.preview_url}
+                      onChange={(url) => updateRow(row.id, { preview_url: url })}
+                    />
+                  </div>
                 </div>
               );
             })}
@@ -925,52 +914,46 @@ export default function Upload() {
           {repoCount > 0 ? (
             <div className="notice notice-warn mt-2">
               <strong>检测到 {repoCount} 个 GitHub 仓库首页</strong>
-              <p className="tiny">
-                会标记为「仓库」链接；用户点开需要能访问 GitHub。建议优先贴具体的 Release 资产链接，或在简介里补充备用镜像。
-              </p>
+              <p className="tiny">会标记为「仓库」链接；建议改用具体 Release 文件链接。</p>
             </div>
           ) : null}
 
           {linkInputError ? (
             <div className="notice notice-danger mt-2">
               <strong>链接格式有误</strong>
-              <p className="tiny">一个方框只能填一个链接；需要一次粘贴多个，请点「批量上传」。</p>
+              <p className="tiny">一个方框只能填一个链接；多个请用「批量上传」。</p>
             </div>
           ) : null}
 
           {missingTitles > 0 ? (
             <div className="notice notice-warn mt-2">
-              <strong>还有 {missingTitles} 个链接标题没填好</strong>
-              <p className="tiny">每个文件都要有自己的标题（至少 2 个字），审核通过后才能被正确检索。</p>
+              <strong>还有 {missingTitles} 个标题未填（至少 2 字）</strong>
             </div>
           ) : null}
 
           <p className={`tiny mt-1 ${linkInputError || missingTitles > 0 ? 'text-danger' : 'muted'}`}>
-            已填 {filledCount} 个链接；每个链接都要填标题。
+            已填 {filledCount} 个链接
           </p>
 
           {quota ? (
             <p className={`tiny mt-1 ${quotaBlocked ? 'text-danger' : 'muted'}`}>
-              今日已提交 {quota.used} / {quota.limit} 个链接。
+              今日已提交 {quota.used}/{quota.limit}。
               {quota.remaining <= 0
-                ? ' 今天的额度已用完。'
+                ? ' 今日额度已用完。'
                 : filledCount > quota.remaining
-                  ? ` 本次填了 ${filledCount} 个，超过剩余额度。`
+                  ? ` 本次 ${filledCount} 条，超过剩余 ${quota.remaining} 条。`
                   : ''}
             </p>
           ) : null}
           <p className="tiny muted mt-1">
-            如果你手上有资料却不知道如何获取链接，可以使用传灯 · GitHub 上传助手。
-            {' '}
-            <a href={uploaderUrl} download>
-              点击下载上传助手（Windows）
-            </a>
+            没有下载链接？{' '}
+            <a href={uploaderUrl} download>下载 GitHub 上传助手（Windows）</a>
           </p>
 
           <div className="bulk-college">
             <div className="bulk-college-head">
               <strong>批量填写</strong>
-              <span className="tiny muted">把上面所有链接的某一项一次改成同一个</span>
+              <span className="tiny muted">将某项应用到全部链接</span>
             </div>
             <div className="bulk-rows">
               <div className="bulk-row">
@@ -996,9 +979,10 @@ export default function Upload() {
                   className="btn btn-ghost btn-sm"
                   onClick={applyBulkType}
                   disabled={!bulkType}
-                  title={`应用到以上 ${rows.length} 条链接`}
+                  aria-label="应用批量类型"
+                  title={`应用到全部 ${rows.length} 条链接`}
                 >
-                  批量改类型
+                  应用
                 </button>
               </div>
               <div className="bulk-row">
@@ -1009,7 +993,7 @@ export default function Upload() {
                     setBulkCollege(values);
                     setBulkMsg('');
                   }}
-                  placeholder="选择或输入学院，可多选"
+                  placeholder="选择或输入学院"
                   ariaLabel="批量学院"
                 />
                 <button
@@ -1017,8 +1001,10 @@ export default function Upload() {
                   className="btn btn-ghost btn-sm"
                   onClick={applyBulkCollege}
                   disabled={bulkCollege.length === 0}
+                  aria-label="应用批量学院"
+                  title={`应用到全部 ${rows.length} 条链接`}
                 >
-                  应用到以上 {rows.length} 条
+                  应用
                 </button>
               </div>
               <div className="bulk-row">
@@ -1039,9 +1025,10 @@ export default function Upload() {
                   className="btn btn-ghost btn-sm"
                   onClick={applyBulkDepartment}
                   disabled={!bulkDepartment.trim()}
-                  title={`应用到以上 ${rows.length} 条链接`}
+                  aria-label="应用批量系别"
+                  title={`应用到全部 ${rows.length} 条链接`}
                 >
-                  批量写系别
+                  应用
                 </button>
               </div>
               <div className="bulk-row">
@@ -1063,9 +1050,10 @@ export default function Upload() {
                   className="btn btn-ghost btn-sm"
                   onClick={applyBulkDescription}
                   disabled={!bulkDescription.trim()}
-                  title={`应用到以上 ${rows.length} 条链接`}
+                  aria-label="应用批量简介"
+                  title={`应用到全部 ${rows.length} 条链接`}
                 >
-                  批量写简介
+                  应用
                 </button>
               </div>
             </div>
@@ -1076,15 +1064,10 @@ export default function Upload() {
         <Card className="form-section">
           <div className="form-section-head">
             <span className="step-badge">2</span>
-            <div>
-              <h2 className="item-between">
-                确认并提交 
-                <Link className="btn btn-ghost btn-sm" to="/guide">
-                提交须知
-                </Link></h2>
-              <p>请确保你已经知晓了 提交须知 里的内容；提交后请耐心等待审核</p>
-            </div>
-            
+            <h2 className="item-between">
+              确认提交
+              <Link className="btn btn-ghost btn-sm" to="/guide">提交须知</Link>
+            </h2>
           </div>
 
           <div className="stack">
@@ -1102,12 +1085,10 @@ export default function Upload() {
 
           {aiRows.length > 0 ? (
             <div className="notice notice-warn mt-2" role="status">
-              <strong>AI 草稿待你确认（{aiRows.length} 行）</strong>
-              <p className="tiny">
-                AI 可能判断错误或编造简介中没有依据的内容。保留的 AI 建议只有在你核对并确认后才会随本表提交；你仍可随时改成手工值。
-              </p>
+              <strong>AI 草稿待确认（{aiRows.length} 条）</strong>
+              <p className="tiny">AI 可能出错；勾选确认后才会提交保留的 AI 建议。</p>
               {aiRequiredUnresolved ? (
-                <p className="tiny text-danger">还有资料类型处于「AI 不确定」状态，请先在对应行选择类型，不能直接沿用默认值提交。</p>
+                <p className="tiny text-danger">还有资料类型处于「AI 不确定」状态，请先选择。</p>
               ) : null}
               <label className="check" style={{ marginTop: 4 }}>
                 <input
@@ -1116,7 +1097,7 @@ export default function Upload() {
                   onChange={(e) => setAiConfirmed(e.target.checked)}
                 />
                 <span className="small">
-                  我已核对以上 AI 草稿：接受我保留未改的 AI 建议（含标题、标签）和我在候选中勾选的学院；未选用的不确定选填项（课程、学院）按手工留空处理，简介为 AI 草稿。
+                  我已核对以上 AI 草稿，接受保留的 AI 建议（含候选学院与简介草稿）。
                 </span>
               </label>
             </div>
@@ -1154,11 +1135,9 @@ export default function Upload() {
 
       {batchOpen ? (
         <Modal title="批量上传" onClose={() => setBatchOpen(false)} wide>
-          <p className="small muted">
-            一行一个链接。确定后，每个链接会生成一个链接框；标题与资料信息在生成后逐条填写。
-          </p>
+          <p className="small muted">一行一个链接，最多 {MAX_LINKS_PER_BATCH} 个。</p>
           <div className="mt-2">
-            <Field label="链接列表" hint="一行一个，最多 100 个">
+            <Field label="链接列表">
               <textarea
                 className="input link-textarea"
                 rows={8}
@@ -1193,14 +1172,12 @@ export default function Upload() {
 
           {batchTooMany ? (
             <div className="notice notice-warn mt-2">
-              <strong>链接框会超过上限</strong>
-              <p className="tiny">
-                当前已有 {existingForBatch} 个链接框，这里最多还能生成 {batchAvailable} 个。
-              </p>
+              <strong>超过上限</strong>
+              <p className="tiny">已有 {existingForBatch} 条，最多还能添加 {batchAvailable} 条。</p>
             </div>
           ) : null}
 
-          <p className="tiny muted mt-1">将生成 {batchParsed.links.length} 个链接框。</p>
+          <p className="tiny muted mt-1">将生成 {batchParsed.links.length} 条。</p>
 
           <div className="modal-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setBatchOpen(false)}>
@@ -1217,11 +1194,11 @@ export default function Upload() {
                 batchTooMany
               }
             >
-              确定，生成 {batchParsed.links.length} 个链接框
+              生成 {batchParsed.links.length} 条
             </button>
           </div>
         </Modal>
       ) : null}
-    </>
+    </div>
   );
 }

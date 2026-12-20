@@ -1,7 +1,7 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { api } from './api';
 import { readImageAsDataUrl } from './lib/files';
-import { ErrorBox, Field, Modal } from './ui';
+import { ErrorBox, Field, Modal, ZoomableImage } from './ui';
 import { MATERIAL_TYPES, type MaterialType } from '../../shared/types';
 import { normalizeCollegeList } from '../../shared/colleges';
 import CollegeMultiPicker from './CollegeMultiPicker';
@@ -142,7 +142,7 @@ export function MetadataEditor({
             placeholder="留空则不在资料页显示课程"
           />
         </Field>
-        <Field label="学院">
+        <Field label="学院" group>
           <CollegeMultiPicker
             values={form.colleges}
             onChange={(values) => setForm({ ...form, colleges: values })}
@@ -178,10 +178,11 @@ export function MetadataEditor({
         <div className="span-2">
           <Field label="预览图" hint="PNG/JPG/WebP ≤600KB">
             {form.preview_url ? (
-              <img
+              <ZoomableImage
                 src={form.preview_url}
                 alt="预览"
-                style={{ maxHeight: 120, borderRadius: 8, border: '1px solid var(--line)' }}
+                title="资料预览图"
+                className="preview-surface meta-preview-btn"
               />
             ) : null}
             <div className="row">

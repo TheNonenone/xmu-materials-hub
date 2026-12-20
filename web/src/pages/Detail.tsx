@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
-import { Card, Empty, ErrorBox, Loading, LoginGate, Modal, StatusPill, formatBytes, formatDate } from '../ui';
+import { Card, Empty, ErrorBox, Loading, LoginGate, Modal, StatusPill, ZoomableImage, formatBytes, formatDate } from '../ui';
 import { MATERIAL_TYPES, STATUS_LABELS, type MaterialDetail, type QuotaInfo } from '../../../shared/types';
 import { linkFormLabel } from '../../../shared/link-form';
 import { courseLabel } from '../../../shared/naming';
@@ -237,7 +237,14 @@ export default function Detail() {
           </p>
         ) : null}
 
-        {item.preview_url ? <img className="help-img detail-preview" src={item.preview_url} alt="预览图" /> : null}
+        {item.preview_url ? (
+          <ZoomableImage
+            src={item.preview_url}
+            alt="预览图"
+            title={item.title}
+            className="preview-surface detail-preview-btn"
+          />
+        ) : null}
 
         <Card className="mt-2">
           <dl className="kv">

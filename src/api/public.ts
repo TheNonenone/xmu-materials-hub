@@ -35,6 +35,6 @@ export async function summary(c: ApiContext): Promise<Response> {
     })),
     generated_at: nowSec(),
   };
-  // 聚合数据可以短缓存；条目本身仍然要登录
-  return json(payload, 200, { 'cache-control': 'public, max-age=60' });
+  // 聚合数据也必须随库实时变化：不设公共缓存，避免重置/清理数据库后仍显示旧统计；条目本身仍然要登录。
+  return json(payload);
 }

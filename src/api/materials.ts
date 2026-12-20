@@ -166,7 +166,8 @@ export async function coursePage(c: ApiContext): Promise<Response> {
     (acc, x) => ({ count: acc.count + 1, likes: acc.likes + x.like_count, downloads: acc.downloads + x.download_count }),
     { count: 0, likes: 0, downloads: 0 },
   );
-  return json({ course, items, stats }, 200, { 'cache-control': 'public, max-age=30' });
+  // 课程页同样不缓存，数据库里的资料变化后刷新即可看到最新列表。
+  return json({ course, items, stats });
 }
 
 export async function courseSuggest(c: ApiContext): Promise<Response> {

@@ -34,6 +34,17 @@ createRoot(root).render(
 // PWA：只在生产环境注册，避免开发时缓存干扰热更新
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloading = false;
+    // 新版本 service worker 接管后自动刷新一次，避免继续运行旧壳里的旧逻辑。
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      reloading = true;
+      window.location.reload();
+    });
+    navigator.serviceWorker
+      .register('/sw.js', { updateViaCache: 'none' })
+      .then((registration) => registration.update())
+      .catch(() => undefined);
   });
 }

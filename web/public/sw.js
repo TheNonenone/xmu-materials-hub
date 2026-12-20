@@ -1,5 +1,6 @@
-﻿/* 传灯 PWA service worker：只缓存壳与静态资源，API 永远走网络 */
-const CACHE = 'chuandeng-v7';
+/* 传灯 PWA service worker：只缓存壳与静态资源，API 永远走网络。
+ * 页面导航绕过 HTTP 缓存取最新壳，缓存的壳只在离线时兜底；带 hash 的静态资源可长期缓存。 */
+const CACHE = 'chuandeng-v8';
 const PRECACHE = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -30,10 +31,12 @@ self.addEventListener('fetch', (event) => {
 
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => undefined);
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put('/', copy)).catch(() => undefined);
+          }
           return res;
         })
         .catch(() => caches.match('/').then((hit) => hit || Response.error())),
@@ -55,7 +58,6 @@ self.addEventListener('fetch', (event) => {
     );
   }
 });
-
 
 
 

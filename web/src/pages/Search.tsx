@@ -5,7 +5,7 @@ import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { isReloadNavigation } from '../lib/navigation';
 import { addRecentSearch, clearRecentSearches, readRecentSearches } from '../lib/recent';
-import { Card, Empty, ErrorBox, Loading, Pager, formatBytes } from '../ui';
+import { Card, Empty, ErrorBox, Loading, Pager, ZoomableImage, formatBytes } from '../ui';
 import { PublicSummaryPanel } from '../PublicSummary';
 import CollegePicker from '../CollegePicker';
 import { LINK_FORM_META, linkFormLabel } from '../../../shared/link-form';
@@ -459,9 +459,17 @@ export default function Search() {
           <>
             <div className="mat-grid">
               {data.data.items.map((item) => (
-                <Link className="mat-card" to={`/m/${item.id}`} key={item.id}>
-                  {item.preview_url ? <img className="mat-thumb" src={item.preview_url} alt="" /> : null}
-                  <span className="mat-title">{item.title}</span>
+                <div className="mat-card" key={item.id}>
+                  {item.preview_url ? (
+                    <ZoomableImage
+                      src={item.preview_url}
+                      alt=""
+                      title={item.title}
+                      className="mat-thumb-btn"
+                      imgClassName="mat-thumb"
+                    />
+                  ) : null}
+                  <Link className="mat-title mat-card-hit" to={`/m/${item.id}`}>{item.title}</Link>
                   <span className="mat-meta">
                     {courseLabel(item.course_code, item.course_name) ? (
                       <span>{courseLabel(item.course_code, item.course_name)}</span>
@@ -483,7 +491,7 @@ export default function Search() {
                       <span>↓ {item.download_count}</span>
                     </span>
                   </span>
-                </Link>
+                </div>
               ))}
             </div>
             <Pager page={page} size={PAGE_SIZE} total={data.data.total} onChange={(p) => update({ page: String(p) })} />
@@ -537,9 +545,17 @@ export default function Search() {
             <>
               <div className="mat-grid">
                 {related.items.map((item) => (
-                  <Link className="mat-card" to={`/m/${item.id}`} key={item.id}>
-                    {item.preview_url ? <img className="mat-thumb" src={item.preview_url} alt="" /> : null}
-                    <span className="mat-title">{item.title}</span>
+                  <div className="mat-card" key={item.id}>
+                    {item.preview_url ? (
+                      <ZoomableImage
+                        src={item.preview_url}
+                        alt=""
+                        title={item.title}
+                        className="mat-thumb-btn"
+                        imgClassName="mat-thumb"
+                      />
+                    ) : null}
+                    <Link className="mat-title mat-card-hit" to={`/m/${item.id}`}>{item.title}</Link>
                     <span className="mat-meta">
                       {courseLabel(item.course_code, item.course_name) ? (
                         <span>{courseLabel(item.course_code, item.course_name)}</span>
@@ -561,7 +577,7 @@ export default function Search() {
                         <span>↓ {item.download_count}</span>
                       </span>
                     </span>
-                  </Link>
+                  </div>
                 ))}
               </div>
               <p className="tiny muted mt-1">共有 {related.total} 条受控别名命中，最多展示 {related.items.length} 条。</p>
@@ -603,9 +619,17 @@ export default function Search() {
           {!aiScreen.loading && !aiScreen.error && aiScreen.items.length > 0 ? (
             <div className="mat-grid">
               {aiScreen.items.map(({ ref, item, reason }) => (
-                <Link className="mat-card" to={`/m/${item.id}`} key={ref}>
-                  {item.preview_url ? <img className="mat-thumb" src={item.preview_url} alt="" /> : null}
-                  <span className="mat-title">{item.title}</span>
+                <div className="mat-card" key={ref}>
+                  {item.preview_url ? (
+                    <ZoomableImage
+                      src={item.preview_url}
+                      alt=""
+                      title={item.title}
+                      className="mat-thumb-btn"
+                      imgClassName="mat-thumb"
+                    />
+                  ) : null}
+                  <Link className="mat-title mat-card-hit" to={`/m/${item.id}`}>{item.title}</Link>
                   <span className="mat-meta">
                     {courseLabel(item.course_code, item.course_name) ? (
                       <span>{courseLabel(item.course_code, item.course_name)}</span>
@@ -628,7 +652,7 @@ export default function Search() {
                       <span>↓ {item.download_count}</span>
                     </span>
                   </span>
-                </Link>
+                </div>
               ))}
             </div>
           ) : null}

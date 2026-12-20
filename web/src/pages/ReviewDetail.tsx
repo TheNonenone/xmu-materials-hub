@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
-import { Card, ErrorBox, Field, Loading, formatBytes, formatDate } from '../ui';
+import { Card, ErrorBox, Field, Loading, ZoomableImage, formatBytes, formatDate } from '../ui';
 import { OwnerVerdict } from './AdminParts';
 import { MetadataEditor } from '../MetadataEditor';
 import { useAuth } from '../auth';
@@ -226,7 +226,14 @@ export default function ReviewDetail() {
               <dt>承诺时间</dt>
               <dd>{formatDate(item.declared_at, true)}</dd>
             </dl>
-            {item.preview_url ? <img className="help-img" src={item.preview_url} alt="预览" /> : null}
+            {item.preview_url ? (
+              <ZoomableImage
+                src={item.preview_url}
+                alt="预览"
+                title={item.title}
+                className="preview-surface review-preview-btn"
+              />
+            ) : null}
             {item.description ? (
               <>
                 <hr />

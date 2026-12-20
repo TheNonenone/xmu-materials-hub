@@ -1,6 +1,6 @@
 # 传灯 · AI 辅助设计文档索引
 
-> 版本 v0.9（2026-12-20 task_4：上传助手连接/仓库状态不再显示用户名；删除结果预览提示+只读链接框+大复制按钮整块 UI；精简主窗、设置、历史窗和提示文案）。v0.8 已改为简约护眼配色与右上角统一「⚙ 设置」；v0.7 已接入 ZIP 本机离线 OCR、上传助手 AI 草稿本机缓存与网页 AI 筛选缓存隔离。设计已进入实现；本文件只作导航和当前进度，不再保存另一份会过时的正文。
+> 版本 v0.10（2026-12-20 task_5：修复数据缓存导致的旧内容残留、学院多选与 AI 候选预填、预览图点击放大、上传页文案精简与紧凑排版；v0.9 task_4：上传助手连接/仓库状态不再显示用户名、删除结果预览整块 UI、精简文案）。v0.8 已改为简约护眼配色与右上角统一「⚙ 设置」；v0.7 已接入 ZIP 本机离线 OCR、上传助手 AI 草稿本机缓存与网页 AI 筛选缓存隔离。设计已进入实现；本文件只作导航和当前进度，不再保存另一份会过时的正文。
 >
 > **当前实现进度：** P0、P1a（含自动标签、自动第一页预览图）、P1b 第一批已完成并部署到独立演示站；P2 真正语义检索与 P3 的扫描件/音视频 AI 理解尚未实现，不应对外宣称已具备。
 
@@ -102,6 +102,15 @@
 - **v0.9 验证与演示发布（2026-12-20）**：Python 66 项运行、65 通过、1 项原可选 Office COM skipped（UI 回归扩为 7 项）；TypeScript Worker/Web 通过、Vitest 18 文件 165 项通过、Vite 构建成功（`assets/index-BSYeW1Jz.js`）。真实 Tk 预览截图核对空/已连接示意状态与三页精简设置；冻结 exe 130,961,890B，SHA-256 `fb239ed2bf07b2072a1608addcb8e09d4a365c1ceed2d23e41d7e664a547ccbc`，启动/响应正常、OCR 自检通过。新发布 zip `software/releases/chuandeng-uploader-20261220-clean-ui.zip` 130,229,753B，SHA-256 `57620a513fe565696f7e73563d11d9e9c3fa5201ea7d44841b6b124f64fc2d7e`，MD5/ETag `1e55859a000267a35aee2316a436d662`。已上传独立演示 R2、最终演示 Worker 版本 `920482b8-28b8-47a4-b2bc-1fb23f8b059b`；默认链接版本串 `?v=20261220-clean-ui`。线上 `/api/uploader`、首页 bundle 新版本串、带版本 HEAD 长度/ETag、Range ZIP 头、`/api/health` demo/D1/KV ok 均核对一致；正式站未触碰。
 
 - **v0.9 运维补记（2026-12-20 晚，演示库重置）**：经用户明确授权，演示 D1 `chuwang-demo-db` 先全量导出备份并验证可恢复，再删除重建为新 ID `882e5cdd-e2ec-4ccf-a557-110d93bc0426`；应用全部 16 个迁移并导入 `fixtures/dev-seed.json`，回填 6 条 `colleges`；演示 Worker 仅用 `deploy -c wrangler.demo.jsonc` 重部署为 `01c259df-ebf3-4c09-a8c4-b8c9c2cfa4a8`。重置后新库为 8 用户 / 5 课程 / 6 条已发布资料 / 2 题 / 1 授权，task_3 残留 pending、随机密码测试账号及额外测试数据已清除。KV/R2 与正式站未动；详见 `R_and_Q/results/资料共享网站-result_1_6.md`。本节上方的旧 Worker 版本号与旧数据残留是重置前记录。
+
+## v0.10 增补（2026-12-20 task_5：缓存实时性、学院多选、预览图放大、上传页精简）
+
+- **数据库变化后仍显示旧内容（缓存修复）**：根因是浏览器/Service Worker 侧可能保留旧壳或短缓存响应，而数据库重置后演示 D1 又按种子导入了 6 条资料，页面看到的内容可能来自旧缓存而非新库。改动：`web/src/api.ts` 全部 API 请求 `cache: 'no-store'`；`src/api/public.ts` 的 `/api/public/summary` 与 `src/api/materials.ts` 的 `/api/courses/:code` 取消 60/30 秒公共缓存、改为 `no-store`；`web/public/sw.js` 缓存版本升到 `chuandeng-v8`，页面导航用 `fetch(req, { cache: 'no-store' })` 取最新壳，缓存壳只在离线时兜底，API 仍完全绕过 SW；`web/src/main.tsx` 注册 SW 使用 `updateViaCache: 'none'` 并主动 `update()`，已有旧 SW 被新版本接管时只自动刷新一次。新增 `tests/cache-headers.test.ts`、`tests/service-worker.test.ts`。
+- **上传页学院多选 bug（根因修复）**：原 `Field` 用 `<label>` 包裹整个 `CollegeMultiPicker`；选完第一个学院后，动态插入的“移除学院”按钮成为 label 内第一个可标注控件，点击分组标题/候选项时 label 激活机制会把点击转发到该按钮，误删已选学院或导致第二次选择失败。新增 `Field group` 渲染 `div role="group"`，在 `Upload.tsx`、`MetadataEditor.tsx`、`EditSubmission.tsx` 包裹多选学院处启用；`CollegeMultiPicker` 去掉 `onBlur` 立即关闭（避免触屏先 blur 后 click 时选项消失），改为点击外部/焦点移出分组关闭，选择同步更新，点击输入框空白区域可聚焦继续输入。新增 `tests/college-picker.test.tsx` 与上传页真实回调回归。
+- **AI 候选学院不再让人误以为已全部填入**：AI 返回 `college.status = uncertain` 时，`candidates` 仅作为候选展示，`Upload.tsx` 预填仍只对 `status='suggested'` 的单个建议赋值 `colleges`，不确定候选默认不计入（已选 0）；候选按钮改为虚线 `+ 学院`、未选中时明确写“AI 候选学院（未选中，可多选）”，点击后才变为选中。另修复 `updateRow` 中表单字段 `colleges` 与 AI 草稿字段 `college` 命名不一致：手动增删学院（或点“不采用”）即清除该 AI 候选状态，不再残留候选提示/继续要求确认学院候选。
+- **预览图点击放大**：`web/src/ui.tsx` 新增 `ZoomableImage`（portal 全屏看图层，支持点击缩略图/Enter/Space 打开，点遮罩或 × 或 Esc 关闭，打开时锁背景滚动、关闭后归还焦点；Esc 在捕获阶段处理避免连带关闭下层编辑弹窗）。已接入资料详情、找资料/受控别名/AI 筛选卡片、课程页卡片、我的上传、审核详情、元数据编辑器和上传页行内预览；资料卡片缩略图可独立点开放大而不跳转详情，点卡片其他区域仍进入详情；适配深浅主题。
+- **上传页文案精简与纵向压缩**：主标题保留“上传”，副标题缩为“一个链接一条资料，逐条核对后提交。”；步骤标题改“填写资料”“确认提交”；长解释、重复提示（如“AI 草稿待核对”长段、重复的“已填…每个链接都要填标题”、底部上传助手说明）收敛为短句；批量填写按钮统一“应用”并补 `aria-label`；批量上传弹窗/错误/额度/空状态提示同步缩短；合规承诺、AI 必须核对确认、链接/标题必需、额度等有效约束全部保留。上传页新增 `.upload-page` 作用域紧凑样式：简介与预览图并排（`.upload-extra-row`），卡片/链接行/输入框/按钮/间距整体缩小；1280×1000 本机无头 Edge 实测新增第 2、3 条链接框后首行高度约 270px、三行全页高约 1811px，较原版明显减少下拉；截图在 `R_and_Q/results/assets/task5-20261220/`。
+- **验证与演示发布**：Worker/Web `tsc --noEmit` 通过；Vitest **21 文件 177 项全部通过**（新增 3 个测试文件、共 +12 项）；Python `unittest` 66 项运行 OK（skipped=1，未改 Python）；Vite 构建成功：入口 `assets/index-N2fJPYQ1.js`、样式 `assets/index-CGnNSJxh.css`、SW v8。仅用 `node node_modules/wrangler/bin/wrangler.js deploy -c wrangler.demo.jsonc` 发布演示 Worker，版本 **`7b2e7b72-67e6-41c2-8d7f-e34cc83b750f`**；线上 `/api/health` 200 demo/D1/KV ok；`/api/public/summary`（total=6）与 `/api/courses/math101`（2 条）响应 `Cache-Control: no-store`；线上 `/sw.js`、新 JS/CSS 与本地构建 SHA-256 完全一致；上传助手默认链接与 R2 包未改动（未重建 exe/zip）。正式站 `chuandeng.xyz`、正式 D1/KV/R2 未触碰。详见 `R_and_Q/results/精简版 资料共享网站-result_5_brief.md`。
 
 ## 实现状态（2026-12-17，源码级完成；真实服务效果待有效 API 验证）
 

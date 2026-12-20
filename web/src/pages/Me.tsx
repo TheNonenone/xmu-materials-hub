@@ -4,7 +4,7 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { readImageAsDataUrl } from '../lib/files';
-import { Card, Empty, ErrorBox, Field, Loading, StatusPill, formatDate } from '../ui';
+import { Card, Empty, ErrorBox, Field, Loading, StatusPill, ZoomableImage, formatDate } from '../ui';
 import { MATERIAL_TYPES, STATUS_HINTS, type MaterialType, type SubmissionStatus } from '../../../shared/types';
 import { linkFormLabel, type LinkForm } from '../../../shared/link-form';
 import { courseLabel } from '../../../shared/naming';
@@ -265,7 +265,14 @@ export default function Me() {
                       修改重提
                     </Link>
                   ) : null}
-                  {item.preview_url ? <img src={item.preview_url} alt="" style={{ width: 80, height: 52, objectFit: 'cover', borderRadius: 6 }} /> : null}
+                  {item.preview_url ? (
+                    <ZoomableImage
+                      src={item.preview_url}
+                      alt=""
+                      title={item.title}
+                      className="my-upload-thumb"
+                    />
+                  ) : null}
                 </div>
               </div>
               {item.reject_reasons.length > 0 ? (

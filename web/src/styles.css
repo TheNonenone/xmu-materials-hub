@@ -3885,3 +3885,450 @@ html[data-theme='dark'] .seg button.active {
   display:flex;
   justify-content:space-between;
 }
+
+/* ==========================================================================
+   task_5：预览图点击放大 + 上传页紧凑排版
+   ========================================================================== */
+
+/* 预览图按钮：保留原缩略图尺寸，仅增加“可点击放大”的语义与焦点样式 */
+.zoom-image {
+  appearance: none;
+  display: inline-block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 0;
+  cursor: zoom-in;
+  overflow: hidden;
+  vertical-align: middle;
+}
+.zoom-image:focus-visible {
+  outline: 2px solid var(--lamp);
+  outline-offset: 2px;
+}
+.zoom-image img {
+  display: block;
+  max-width: 100%;
+}
+
+/* 各页面的预览图外观 */
+.preview-surface {
+  border: 1px solid var(--line);
+  background: var(--paper-deep);
+  border-radius: 10px;
+}
+.detail-preview-btn {
+  display: block;
+  width: 100%;
+  margin: 10px 0;
+}
+.detail-preview-btn img {
+  width: 100%;
+  max-height: 340px;
+  object-fit: cover;
+}
+.meta-preview-btn {
+  margin: 2px 0 8px;
+  border-radius: 8px;
+}
+.meta-preview-btn img {
+  max-height: 120px;
+  width: auto;
+  object-fit: contain;
+}
+.review-preview-btn {
+  display: block;
+  width: 100%;
+  margin: 10px 0;
+}
+.review-preview-btn img {
+  width: 100%;
+  max-height: 420px;
+  object-fit: cover;
+}
+.my-upload-thumb {
+  flex: none;
+  width: 80px;
+  height: 52px;
+  border-radius: 6px;
+}
+.my-upload-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.upload-row-preview {
+  flex: none;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.upload-row-preview img {
+  height: 100%;
+  width: auto;
+  object-fit: contain;
+}
+
+/* 资料卡：缩略图可单独点开大图，标题链接的点击热区仍覆盖整张卡片 */
+.mat-card {
+  position: relative;
+}
+.mat-card-hit {
+  color: inherit;
+  text-decoration: none;
+}
+.mat-card-hit:hover {
+  text-decoration: none;
+}
+.mat-card-hit::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.mat-card-hit:focus-visible {
+  outline: none;
+}
+.mat-card:focus-within {
+  outline: 2px solid var(--lamp);
+  outline-offset: 2px;
+}
+.mat-card .zoom-image.mat-thumb-btn {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  border-radius: 10px;
+}
+.mat-card .zoom-image.mat-thumb-btn img {
+  width: 100%;
+}
+
+/* 全屏看图层 */
+.image-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px 20px;
+  background: rgba(8, 12, 10, 0.9);
+  cursor: zoom-out;
+}
+.image-lightbox-img {
+  max-width: min(96vw, 1400px);
+  max-height: 82vh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
+  cursor: default;
+}
+.image-lightbox-title {
+  margin: 0;
+  max-width: 80vw;
+  color: #fff;
+  font-size: 14px;
+  text-align: center;
+}
+.image-lightbox-hint {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+}
+.image-lightbox-close {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+}
+.image-lightbox-close:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* 上传页：精简后的紧凑布局（只作用于 /submit） */
+.upload-page .page-head {
+  align-items: center;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+}
+.upload-page .page-head h1 {
+  font-size: 24px;
+  line-height: 1.25;
+}
+.upload-page .page-head .sub {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.upload-page > .notice {
+  margin-bottom: 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+}
+.upload-page .upload-error {
+  margin-bottom: 8px;
+}
+.upload-page .form-section {
+  padding: 14px 16px;
+  border-radius: 12px;
+}
+.upload-page .form-section + .form-section {
+  margin-top: 8px;
+}
+.upload-page .form-section-head {
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+}
+.upload-page .form-section-head h2 {
+  flex: 1;
+  font-size: 17px;
+  line-height: 1.35;
+}
+.upload-page .form-section-head h2.item-between {
+  align-items: center;
+  gap: 8px;
+}
+.upload-page .step-badge {
+  width: 22px;
+  height: 22px;
+  margin-top: 0;
+  font-size: 12px;
+}
+.upload-page .mt-1 {
+  margin-top: 5px;
+}
+.upload-page .mt-2 {
+  margin-top: 8px;
+}
+.upload-page .mt-3 {
+  margin-top: 10px;
+}
+.upload-page .upload-tools {
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.upload-page .upload-tools .btn-sm {
+  min-height: 28px;
+  padding: 3px 10px;
+}
+.upload-page .upload-tools .tiny {
+  font-size: 11.5px;
+}
+.upload-page .link-rows {
+  gap: 8px;
+}
+.upload-page .link-row {
+  padding: 8px 12px 10px;
+  border-radius: 10px;
+}
+.upload-page .link-row-top {
+  margin-bottom: 3px;
+  gap: 8px;
+}
+.upload-page .link-row-top .link-btn.small {
+  padding: 1px 6px;
+  font-size: 12px;
+}
+.upload-page .link-row-no {
+  padding: 0 8px;
+  font-size: 11px;
+}
+.upload-page .notice {
+  padding: 8px 11px;
+}
+.upload-page .notice + .notice {
+  margin-top: 6px;
+}
+.upload-page .notice p {
+  line-height: 1.55;
+}
+.upload-page .row-ai-notice {
+  padding: 6px 9px;
+  border-radius: 8px;
+}
+.upload-page .row-ai-notice .btn-sm,
+.upload-page .ai-college-candidates .btn-sm {
+  min-height: 24px;
+  padding: 1px 8px;
+  font-size: 12px;
+}
+.upload-page .ai-candidate-btn {
+  border-style: dashed;
+}
+.upload-page .ai-candidate-btn[aria-pressed='true'] {
+  border-style: solid;
+}
+.upload-page .field {
+  gap: 3px;
+}
+.upload-page .field-label {
+  gap: 6px;
+  font-size: 12.5px;
+}
+.upload-page .req {
+  padding: 0 4px;
+  font-size: 10px;
+}
+.upload-page .field-hint {
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.upload-page .field-msg {
+  margin-top: 2px;
+  font-size: 12px;
+}
+.upload-page .input {
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.upload-page select.input {
+  padding-right: 30px;
+}
+.upload-page textarea.input {
+  min-height: 0;
+}
+.upload-page .upload-fields-row {
+  gap: 8px;
+}
+.upload-page .upload-fields-primary {
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 2.8fr) 80px;
+}
+.upload-page .upload-fields-meta {
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.upload-page .college-multi-box {
+  min-height: 36px;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 8px;
+}
+.upload-page .college-multi-box .college-multi-input {
+  min-height: 26px;
+  padding: 1px 3px;
+  font-size: 13px;
+}
+.upload-page .college-chip {
+  gap: 2px;
+  padding: 1px 4px 1px 7px;
+  font-size: 11.5px;
+}
+.upload-page .college-chip-remove {
+  width: 16px;
+  height: 16px;
+  font-size: 13px;
+}
+.upload-page .college-option {
+  padding: 6px 8px;
+}
+.upload-page .upload-extra-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 0.7fr);
+  align-items: start;
+  gap: 8px;
+  margin-top: 8px;
+}
+.upload-page .upload-description {
+  margin-top: 0;
+}
+.upload-page .upload-description textarea {
+  min-height: 40px;
+  height: 40px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  resize: vertical;
+}
+.upload-page .preview-inline {
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 36px;
+}
+.upload-page .preview-inline input[type='file'] {
+  max-width: 100%;
+  font-size: 11.5px;
+}
+.upload-page .bulk-college {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+.upload-page .bulk-college-head {
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.upload-page .bulk-rows {
+  gap: 6px;
+}
+.upload-page .bulk-row {
+  gap: 8px;
+}
+.upload-page .bulk-label {
+  padding-top: 7px;
+  font-size: 11.5px;
+}
+.upload-page .bulk-row .btn-sm {
+  min-height: 30px;
+  padding: 3px 12px;
+}
+.upload-page .bulk-description-input {
+  min-height: 34px;
+  height: 34px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  resize: vertical;
+}
+.upload-page .stack > * + * {
+  margin-top: 6px;
+}
+.upload-page .check {
+  gap: 7px;
+}
+.upload-page .check input {
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+}
+
+@media (max-width: 820px) {
+  .upload-page .upload-extra-row {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 720px) {
+  .upload-page .form-section {
+    padding: 12px;
+  }
+  .upload-page .link-row {
+    padding: 8px 10px 10px;
+  }
+  .upload-page .upload-fields-primary,
+  .upload-page .upload-fields-meta {
+    grid-template-columns: 1fr;
+  }
+}

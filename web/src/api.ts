@@ -29,7 +29,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('content-type', 'application/json');
   }
   headers.set('x-requested-with', 'XMLHttpRequest');
-  const res = await fetch(path, { ...init, headers, credentials: 'same-origin' });
+  // 数据随时可能变化（例如维护时重置数据库）：API 请求绕过浏览器 HTTP 缓存。
+  // credentials 默认即 same-origin；这里显式写 cache，连同 Worker 侧 no-store 一起防旧数据残留。
+  const res = await fetch(path, { ...init, headers, cache: 'no-store' });
   const text = await res.text();
   let data: unknown = null;
   if (text) {

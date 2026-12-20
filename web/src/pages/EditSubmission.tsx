@@ -140,7 +140,7 @@ export default function EditSubmission() {
                 onChange={(e) => setForm({ ...form, course_name: e.target.value })}
               />
             </Field>
-            <Field label="学院">
+            <Field label="学院" group>
               <CollegeMultiPicker
                 values={form.colleges}
                 onChange={(values) => setForm({ ...form, colleges: values })}

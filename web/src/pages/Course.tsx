@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAsync, useCopy, useDocumentTitle } from '../lib/hooks';
-import { Card, Empty, ErrorBox, Loading } from '../ui';
+import { Card, Empty, ErrorBox, Loading, ZoomableImage } from '../ui';
 import { MATERIAL_TYPES, type MaterialListItem, type MaterialType } from '../../../shared/types';
 import { collegeDisplay } from '../../../shared/colleges';
 
@@ -79,9 +79,17 @@ export default function Course() {
       ) : (
         <div className="mat-grid">
           {items.map((item) => (
-            <Link className="mat-card" to={`/m/${item.id}`} key={item.id}>
-              {item.preview_url ? <img className="mat-thumb" src={item.preview_url} alt="" /> : null}
-              <span className="mat-title">{item.title}</span>
+            <div className="mat-card" key={item.id}>
+              {item.preview_url ? (
+                <ZoomableImage
+                  src={item.preview_url}
+                  alt=""
+                  title={item.title}
+                  className="mat-thumb-btn"
+                  imgClassName="mat-thumb"
+                />
+              ) : null}
+              <Link className="mat-title mat-card-hit" to={`/m/${item.id}`}>{item.title}</Link>
               <span className="mat-meta">
                 {collegeDisplay(item) ? <span>{collegeDisplay(item)}</span> : null}
                 {item.submitter_name ? <span>{item.submitter_name}</span> : null}
@@ -95,7 +103,7 @@ export default function Course() {
                   <span>↓ {item.download_count}</span>
                 </span>
               </span>
-            </Link>
+            </div>
           ))}
         </div>
       )}

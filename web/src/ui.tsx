@@ -1,4 +1,5 @@
-import { useEffect, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import type { ErrorCode, SubmissionStatus } from '../../shared/types';
 import { STATUS_LABELS } from '../../shared/types';
@@ -66,6 +67,100 @@ export function Modal({
   );
 }
 
+/**
+ * 可点击放大的预览图：小图保持原样式，点击（或键盘 Enter/空格）打开全屏看图层。
+ * 看图层用 portal 挂到 body，避免被表格、卡片或另一个 Modal 的层叠上下文裁剪；
+ * 点击遮罩、关闭按钮或按 Esc 关闭，Esc 在捕获阶段处理以免连带关闭下层编辑弹窗。
+ */
+export function ZoomableImage({
+  src,
+  alt = '预览图',
+  title,
+  className,
+  imgClassName,
+}: {
+  src: string;
+  alt?: string;
+  title?: string;
+  className?: string;
+  imgClassName?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      setOpen(false);
+    }
+    window.addEventListener('keydown', onKey, true);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    closeRef.current?.focus();
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      document.body.style.overflow = previousOverflow;
+      triggerRef.current?.focus();
+    };
+  }, [open]);
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        className={cx('zoom-image', className)}
+        aria-label={`放大预览图${title ? `：${title}` : ''}`}
+        title="点击放大"
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(true);
+        }}
+      >
+        <img className={imgClassName} src={src} alt={alt} />
+      </button>
+      {open
+        ? createPortal(
+            <div
+              className="image-lightbox"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`预览大图${title ? `：${title}` : ''}`}
+              onClick={() => setOpen(false)}
+            >
+              <button
+                ref={closeRef}
+                type="button"
+                className="image-lightbox-close"
+                aria-label="关闭大图"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setOpen(false);
+                }}
+              >
+                ×
+              </button>
+              {title ? <p className="image-lightbox-title">{title}</p> : null}
+              <img
+                className="image-lightbox-img"
+                src={src}
+                alt={alt || title || '预览图'}
+                onClick={(event) => event.stopPropagation()}
+              />
+              <p className="image-lightbox-hint">点击空白处或按 Esc 关闭</p>
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+}
+
 export function SectionTitle({ children, hint }: { children: ReactNode; hint?: ReactNode }) {
   return (
     <div className="section-title">
@@ -81,15 +176,18 @@ export function Field({
   required,
   children,
   error,
+  group,
 }: {
   label: string;
   hint?: ReactNode;
   required?: boolean;
   children: ReactNode;
   error?: string | null;
+  /** 组合控件（如学院多选：内部有多个按钮/输入）用 div 分组，避免被 label 激活机制误触内部按钮。 */
+  group?: boolean;
 }) {
-  return (
-    <label className={cx('field', error && 'field-error')}>
+  const body = (
+    <>
       <span className="field-label">
         {label}
         {required ? <em className="req">必填</em> : null}
@@ -97,6 +195,18 @@ export function Field({
       {children}
       {hint ? <span className="field-hint">{hint}</span> : null}
       {error ? <span className="field-msg">{error}</span> : null}
+    </>
+  );
+  if (group) {
+    return (
+      <div className={cx('field', error && 'field-error')} role="group" aria-label={label}>
+        {body}
+      </div>
+    );
+  }
+  return (
+    <label className={cx('field', error && 'field-error')}>
+      {body}
     </label>
   );
 }
