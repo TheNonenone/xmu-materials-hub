@@ -8,12 +8,15 @@ import { LINK_FORM_VALUES, type LinkForm } from '../../shared/link-form';
 import { getCourse, searchCourses } from '../db/courses';
 import { publicStats } from '../db/stats';
 import { submitterStats } from './user-stats';
-import { listRelatedPublished } from '../db/related-search';
-import { curatedAliasTerms, pickAiCandidateRows } from '../../shared/search-assist';
-import { MAX_AI_CANDIDATES, buildAiCandidateProfile } from '../../shared/ai-screening';
+import { MAX_AI_CANDIDATES, buildAiCandidateProfile, selectAiCandidates, type AiWorkerScreenResponse } from '../../shared/ai-screening';
+import { WORKER_AI_CHAT_LABEL } from '../../shared/ai-recall';
+import { recallAiCandidates } from '../ai/recall';
+import { rerankWithWorkersAi, WorkerAiError } from '../ai/workers-ai';
+import { consume } from '../lib/rate-limit';
 import { MATERIAL_TYPE_VALUES } from '../../shared/types';
 
-const AI_RETRIEVAL_POOL = 400;
+const WORKER_AI_USER_LIMIT = 30;
+const WORKER_AI_USER_WINDOW_SEC = 24 * 60 * 60;
 
 function intParam(v: string | null, def: number, min: number, max: number): number {
   const n = Number(v ?? '');
@@ -50,58 +53,18 @@ export async function listMaterials(c: ApiContext): Promise<Response> {
 }
 
 /**
- * 受控别名补充：只按人工维护的校园简称/别名表，在公开资料中额外做字面匹配。
- * 不再接受/生成 AI 扩展词；独立于原词分页与硬筛选。
+ * 取全库符合硬筛选的已发布资料（不再先截最新 400 条），供多路召回使用。
+ * 硬筛选保持用户当前类型/链接形式等条件；关键词不直接作为 SQL WHERE，由召回层排序。
  */
-export async function listRelatedMaterials(c: ApiContext): Promise<Response> {
-  await requireUser(c.env, c.request);
-  const body = await readJson<Record<string, unknown>>(c.request);
-  const q = typeof body.q === 'string' ? body.q.trim().slice(0, 100) : '';
-  if (!q) fail(400, 'BAD_REQUEST', '缺少原查询词');
-  const aliases = curatedAliasTerms(q);
-  const termSources = { aliases, used: aliases };
-  if (termSources.used.length === 0) {
-    return json({ items: [], total: 0, terms: termSources, mode: 'none' });
-  }
-
+async function loadAiEligibleRows(
+  c: ApiContext,
+  body: Record<string, unknown>,
+): Promise<{ items: SubmissionListRow[]; total: number }> {
   const rawType = optionalText(body.type, 32);
   const type = rawType && (MATERIAL_TYPE_VALUES as readonly string[]).includes(rawType) ? rawType : null;
   const rawForm = optionalText(body.form, 32);
   const form = rawForm && (LINK_FORM_VALUES as readonly string[]).includes(rawForm) ? (rawForm as LinkForm) : null;
-  const { items, total } = await listRelatedPublished(c.env.DB, {
-    q,
-    terms: termSources.used,
-    course: optionalText(body.course, 64),
-    term: optionalText(body.term, 16),
-    type,
-    tag: optionalText(body.tag, 24),
-    college: optionalText(body.college, 60),
-    form,
-  });
-  return json({
-    items: items.map(toListItem),
-    total,
-    terms: termSources,
-    mode: 'curated_aliases',
-  });
-}
-
-/**
- * AI 智能筛选的候选阶段（BYOK：Worker 不接触 Key、不调用模型）。
- * 先对已登录用户可见的“已发布 + 硬筛选”资料做确定性候选选择，返回清洗过的公开画像；
- * 浏览器再把这些候选交给你自己的模型判断哪些匹配，并把白名单内 ref 映射回来。
- */
-export async function listAiCandidates(c: ApiContext): Promise<Response> {
-  await requireUser(c.env, c.request);
-  const body = await readJson<Record<string, unknown>>(c.request);
-  const q = typeof body.q === 'string' ? body.q.trim().slice(0, 300) : '';
-  if (!q) fail(400, 'BAD_REQUEST', '缺少查询目标');
-  const rawType = optionalText(body.type, 32);
-  const type = rawType && (MATERIAL_TYPE_VALUES as readonly string[]).includes(rawType) ? rawType : null;
-  const rawForm = optionalText(body.form, 32);
-  const form = rawForm && (LINK_FORM_VALUES as readonly string[]).includes(rawForm) ? (rawForm as LinkForm) : null;
-  // 不把原始关键词直接当 WHERE 条件：否则只会把原词已命中的资料交给 AI，无法发现语义相关但字面不同的条目。
-  const { items, total } = await listPublished(c.env.DB, {
+  const filters = {
     q: null,
     course: optionalText(body.course, 64),
     term: optionalText(body.term, 16),
@@ -111,21 +74,91 @@ export async function listAiCandidates(c: ApiContext): Promise<Response> {
     form,
     sort: null,
     page: 1,
-    size: AI_RETRIEVAL_POOL,
-  });
-  const picked = pickAiCandidateRows(items, q, MAX_AI_CANDIDATES);
-  const candidates = picked.map((row, index) => {
+    size: 1,
+  };
+  const probe = await listPublished(c.env.DB, filters);
+  if (probe.total <= 1) return probe;
+  return listPublished(c.env.DB, { ...filters, size: probe.total });
+}
+
+function buildCandidatePayload(rows: SubmissionListRow[]) {
+  return rows.map((row, index) => {
     const ref = `c${index + 1}`;
     const item = toListItem(row);
     return { ref, profile: buildAiCandidateProfile(ref, item, row.description), item };
   });
+}
+
+/**
+ * DeepSeek BYOK 主通道的候选阶段：全库多路召回后返回清洗过的公开画像与融合结果。
+ * Worker 不接触用户 Key、不调用 DeepSeek；浏览器拿到候选后自行请求官方模型，再映射白名单 ref。
+ */
+export async function listAiCandidates(c: ApiContext): Promise<Response> {
+  await requireUser(c.env, c.request);
+  const body = await readJson<Record<string, unknown>>(c.request);
+  const q = typeof body.q === 'string' ? body.q.trim().slice(0, 300) : '';
+  if (!q) fail(400, 'BAD_REQUEST', '缺少查询目标');
+  const { items, total } = await loadAiEligibleRows(c, body);
+  const recall = await recallAiCandidates(c.env, items, q, MAX_AI_CANDIDATES);
+  const candidates = buildCandidatePayload(recall.rows);
   return json({
     candidates,
     total,
-    scanned: items.length,
+    eligible: recall.stats.eligible,
+    recalled: candidates.length,
     limit: MAX_AI_CANDIDATES,
     mode: 'ai_screening',
   });
+}
+
+/**
+ * Worker AI 免费通道：服务端用站点 Workers AI 绑定完成多路召回 + GLM 精排。
+ * 不接收用户 AI Key、不代理付费模型；每日 Neurons 预算在 workers-ai.ts 中原子预留，超额前自动停用。
+ */
+export async function screenWithWorkersAi(c: ApiContext): Promise<Response> {
+  const user = await requireUser(c.env, c.request);
+  const body = await readJson<Record<string, unknown>>(c.request);
+  const q = typeof body.q === 'string' ? body.q.trim().slice(0, 300) : '';
+  if (!q) fail(400, 'BAD_REQUEST', '缺少查询目标');
+  const perUser = await consume(c.env, `worker-ai:user:${user.id}`, WORKER_AI_USER_LIMIT, WORKER_AI_USER_WINDOW_SEC);
+  if (!perUser.allowed) fail(429, 'RATE_LIMITED', '今日 AI 智筛次数已达上限，请明天再试');
+  const { items, total } = await loadAiEligibleRows(c, body);
+  const recall = await recallAiCandidates(c.env, items, q, MAX_AI_CANDIDATES);
+  const candidates = buildCandidatePayload(recall.rows);
+  let payload: AiWorkerScreenResponse;
+  if (candidates.length === 0) {
+    payload = {
+      items: [],
+      total,
+      eligible: recall.stats.eligible,
+      recalled: 0,
+      limit: MAX_AI_CANDIDATES,
+      model: WORKER_AI_CHAT_LABEL,
+      mode: 'worker_ai_rerank',
+    };
+    return json(payload);
+  }
+  let matches;
+  try {
+    matches = await rerankWithWorkersAi(c.env, q, candidates.map((x) => x.profile));
+  } catch (err) {
+    if (err instanceof WorkerAiError) {
+      if (err.code === 'QUOTA') fail(429, 'RATE_LIMITED', err.message);
+      fail(503, 'UPSTREAM_ERROR', err.message);
+    }
+    throw err;
+  }
+  const selected = selectAiCandidates(candidates.map((x) => ({ ref: x.ref, item: x.item })), matches);
+  payload = {
+    items: selected.map(({ candidate, reason }) => ({ ref: candidate.ref, item: candidate.item, reason })),
+    total,
+    eligible: recall.stats.eligible,
+    recalled: candidates.length,
+    limit: MAX_AI_CANDIDATES,
+    model: WORKER_AI_CHAT_LABEL,
+    mode: 'worker_ai_rerank',
+  };
+  return json(payload);
 }
 
 export async function materialDetail(c: ApiContext): Promise<Response> {

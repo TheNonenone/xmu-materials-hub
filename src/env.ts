@@ -2,6 +2,8 @@ export interface Env {
   DB: D1Database;
   KV: KVNamespace;
   ASSETS: Fetcher;
+  /** Cloudflare Workers AI 免费额度通道；可选，未绑定时自动退回字面召回/仅主通道 BYOK。 */
+  AI?: Ai;
   /** 站内可下载文件（R2），如 dev-sidecar.zip；未配置时下载路由返回 404。 */
   DOWNLOADS?: R2Bucket;
 

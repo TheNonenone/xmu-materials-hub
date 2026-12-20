@@ -1,5 +1,5 @@
 /**
- * 检索的确定性纯规则与校验：受控校园别名、字面相关度、AI 筛选前的候选选取。
+ * 检索的确定性纯规则：受控校园别名与字面相关度打分。
  *
  * 这里只放 Worker 与浏览器都能安全执行的确定性逻辑；不包含任何密钥、
  * 网络调用或模型提示词。AI 筛选提示词/解析在 shared/ai-screening.ts。
@@ -7,7 +7,6 @@
 
 export const MAX_EXPANDED_TERMS = 10;
 export const MAX_TERM_LENGTH = 40;
-export const MAX_RELATED_RESULTS = 12;
 
 export function normalizeSearchText(value: string): string {
   return String(value ?? '')
@@ -72,7 +71,7 @@ export function curatedAliasTerms(query: string): string[] {
   return out;
 }
 
-export interface RelatedCandidate {
+export interface SearchRankCandidate {
   id: string;
   title: string;
   course_code: string | null;
@@ -85,7 +84,7 @@ export interface RelatedCandidate {
   published_at: number | null;
 }
 
-export interface RankedRelated<T extends RelatedCandidate> {
+export interface RankedCandidate<T extends SearchRankCandidate> {
   row: T;
   score: number;
 }
@@ -95,13 +94,13 @@ function includesText(haystack: string | null | undefined, needle: string): bool
 }
 
 /**
- * P1 的“扩展词相关度”：只按命中字段和词频做确定性词法打分。
- * 这不是语义相似度；向量阶段不能复用这个数字冒充 embedding 分数。
+ * 确定性词法相关度：只按命中字段和词频打分，不考虑词序或语义相似度。
+ * 供多路召回中的字面/别名两路排序使用；向量相似度由独立模型计算。
  */
-export function rankRelatedCandidates<T extends RelatedCandidate>(rows: readonly T[], terms: readonly string[]): RankedRelated<T>[] {
+export function rankLexicalCandidates<T extends SearchRankCandidate>(rows: readonly T[], terms: readonly string[]): RankedCandidate<T>[] {
   const normalizedTerms = [...new Set(terms.map((t) => normalizeSearchText(t)).filter(Boolean))];
   if (normalizedTerms.length === 0) return [];
-  const ranked: RankedRelated<T>[] = [];
+  const ranked: RankedCandidate<T>[] = [];
   for (const row of rows) {
     let score = 0;
     const title = normalizeSearchText(row.title ?? '');
@@ -135,38 +134,4 @@ export function rankRelatedCandidates<T extends RelatedCandidate>(rows: readonly
   }
   ranked.sort((a, b) => b.score - a.score || (b.row.published_at ?? 0) - (a.row.published_at ?? 0) || a.row.id.localeCompare(b.row.id));
   return ranked;
-}
-
-/**
- * 第二阶段 AI 筛选前的确定性候选选择（不是语义打分）：
- * 若已发布且符合硬筛选的资料不超过上限，全部作为候选；否则先用原查询/受控别名做词法相关度优先排序，
- * 再用较新的其余资料补足上限。这样小站能看全库，大站也不会把全部标题一次塞给模型。
- */
-export function pickAiCandidateRows<T extends RelatedCandidate>(
-  rows: readonly T[],
-  query: string,
-  limit: number,
-): T[] {
-  const cap = Math.max(1, Math.floor(limit));
-  if (rows.length <= cap) return [...rows];
-  const q = normalizeSearchText(query);
-  const parts = [q, ...curatedAliasTerms(query), ...q.split(/[\s,，。；;]+/)]
-    .map((t) => t.trim())
-    .filter((t) => t.length >= 2 || /[\u4e00-\u9fff]/.test(t));
-  const ranked = rankRelatedCandidates(rows, parts);
-  const picked: T[] = [];
-  const seen = new Set<string>();
-  for (const { row } of ranked) {
-    if (seen.has(row.id)) continue;
-    seen.add(row.id);
-    picked.push(row);
-    if (picked.length >= cap) return picked;
-  }
-  for (const row of rows) {
-    if (seen.has(row.id)) continue;
-    seen.add(row.id);
-    picked.push(row);
-    if (picked.length >= cap) break;
-  }
-  return picked;
 }

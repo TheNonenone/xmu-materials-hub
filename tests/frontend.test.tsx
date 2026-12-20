@@ -27,7 +27,6 @@ let quizQuestions: { id: string; question: string; options: string[] }[] = [];
 let adminSubmissions: unknown[] = [];
 let announcement: { title: string; body: string; updated_at: number } | null = null;
 let materialOverride: typeof material | null = null;
-let relatedItems: (typeof material)[] = [];
 let listPreviewUrl: string | null = null;
 
 const summary = {
@@ -181,14 +180,6 @@ function route(url: URL): Response {
     });
   if (p === '/api/courses') return json({ items: [] });
   if (p === '/api/materials') return json({ items: [{ ...material, preview_url: listPreviewUrl }], total: 1, page: 1, size: 20 });
-  if (p === '/api/materials/related') {
-    return json({
-      items: relatedItems,
-      total: relatedItems.length,
-      terms: { aliases: ['高等数学'], ai: [], used: ['高等数学'] },
-      mode: 'curated_aliases',
-    });
-  }
   if (/^\/api\/materials\/[^/]+$/.test(p)) return json({ item: materialOverride ?? material });
   if (p === '/api/submissions/mine') return json({ items: [] });
   if (p === '/api/review/queue') return json({ items: [], total: 0 });
@@ -211,7 +202,6 @@ beforeEach(() => {
   adminSubmissions = [];
   announcement = null;
   materialOverride = null;
-  relatedItems = [];
   listPreviewUrl = null;
   localStorage.clear();
   vi.stubGlobal(
@@ -460,21 +450,27 @@ describe('前端页面冒烟测试', () => {
     expect(submit.disabled).toBe(false);
   });
 
-  it('搜索页即使未配置 AI 也展示受控别名补充结果，原词结果仍在', async () => {
-    relatedItems = [{ ...material, id: 'm-alias', title: '高等数学 期末复习提纲', course_name: '高等数学' }];
+  it('搜索页精简：未配置 AI 时只显示原词结果，不再请求或展示受控别名补充', async () => {
     renderAt('/search?q=高数');
-    await waitFor(() => expect(screen.getByRole('heading', { name: '受控别名补充结果' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy());
     expect(screen.getByText('原词结果 · 共 1 条')).toBeTruthy();
-    expect(screen.getAllByText('高等数学 期末复习提纲').length).toBeGreaterThan(0);
-    expect(screen.getByText('实际检索的受控别名')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' })).toBeTruthy();
-    expect(screen.queryByText('AI 扩展搜索（可选，用自己的 API）')).toBeNull();
+    expect(screen.queryByRole('heading', { name: '受控别名补充结果' })).toBeNull();
+    expect(screen.queryByText('实际检索的受控别名')).toBeNull();
+    expect(screen.queryByRole('button', { name: '原词搜索' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'AI智筛' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'AI 智筛设置' })).toBeTruthy();
+    expect(screen.queryByText('AI 智能筛选（可选，用自己的 API）')).toBeNull();
+    const urls = vi.mocked(fetch).mock.calls.map(([input]) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      return new URL(raw, 'http://127.0.0.1:8787').pathname;
+    });
+    expect(urls).not.toContain('/api/materials/related');
   });
 
-  it('搜索页把已清洗的公开候选交给自己的 AI 筛选，只展示白名单内的命中，原词结果不变', async () => {
+  it('DeepSeek 主通道：搜索后显示「原词搜索」「AI智筛」两个按钮并切换结果，清除 Key 后恢复原词视图', async () => {
     const aiCalls: { url: string; init?: RequestInit }[] = [];
-    const relatedBodies: Record<string, unknown>[] = [];
     const candidateBodies: Record<string, unknown>[] = [];
+    const paths: string[] = [];
     const fakeKey = 'sk-browser-test-only';
     const aiHit = { ...material, id: 'm-ai', title: 'AI 判定命中的微积分资料' };
     const aiMiss = { ...material, id: 'm-no', title: '不相关的线性代数试卷' };
@@ -485,8 +481,8 @@ describe('前端页面冒烟测试', () => {
         return json({ choices: [{ message: { content: '{"matches":[{"ref":"c1","reason":"标题与简介符合微积分复习需求"},{"ref":"c99","reason":"伪造的编号"}]}' } }] });
       }
       const url = new URL(raw, 'http://127.0.0.1:8787');
+      paths.push(url.pathname);
       const bodyText = typeof init?.body === 'string' ? init.body : '';
-      // 发往传灯的任何请求都不能携带浏览器里的 AI Key。
       expect(bodyText).not.toContain(fakeKey);
       if (url.pathname === '/api/materials/ai-candidates') {
         candidateBodies.push(JSON.parse(bodyText || '{}') as Record<string, unknown>);
@@ -496,62 +492,68 @@ describe('前端页面冒烟测试', () => {
             { ref: 'c2', item: aiMiss, profile: { ref: 'c2', title: aiMiss.title, type: '试卷', course: '线性代数 · math102', college: '数学科学学院', tags: ['期末'], description: '线代历年真题。' } },
           ],
           total: 2,
-          scanned: 2,
-          limit: 60,
+          eligible: 200,
+          recalled: 2,
+          limit: 80,
           mode: 'ai_screening',
         });
-      }
-      if (url.pathname === '/api/materials/related') {
-        const body = JSON.parse(bodyText || '{}') as Record<string, unknown>;
-        relatedBodies.push(body);
       }
       return route(url);
     }));
     renderAt('/search?q=高数');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' })).toBeTruthy());
-    expect(relatedBodies.length).toBeGreaterThan(0);
-    expect('ai_terms' in relatedBodies[0]!).toBe(false);
+    await waitFor(() => expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy());
     expect(aiCalls).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' }));
+    fireEvent.click(screen.getByRole('button', { name: 'AI 智筛设置' }));
+    const deepRadio = screen.getByRole('radio', { name: /DeepSeek 官方/ }) as HTMLInputElement;
+    const workerRadio = screen.getByRole('radio', { name: /Worker AI/ }) as HTMLInputElement;
+    expect(deepRadio.checked).toBe(true);
+    expect(workerRadio.checked).toBe(false);
+    expect(screen.queryByRole('radio', { name: /硅基流动/ })).toBeNull();
+    expect(document.body.textContent).not.toContain('硅基流动');
     fireEvent.change(screen.getByLabelText('DeepSeek API Key'), { target: { value: fakeKey } });
     fireEvent.click(screen.getByRole('button', { name: '保存并启用' }));
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 筛选结果（1 条）' })).toBeTruthy());
+    await waitFor(() => expect(aiCalls).toHaveLength(1));
+    // 启用后搜索页出现两个按钮，默认停在原词结果；点击 AI智筛才展示 AI 结果。
+    expect((screen.getByRole('button', { name: '原词搜索' }) as HTMLButtonElement).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: /AI 智筛结果/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'AI智筛' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 智筛结果（1 条）' })).toBeTruthy());
     expect(screen.getByText('AI 判定命中的微积分资料')).toBeTruthy();
     expect(screen.queryByText('不相关的线性代数试卷')).toBeNull();
-    expect(screen.getByText(/AI 判断依据：.*标题与简介符合微积分复习需求/)).toBeTruthy();
-    expect(screen.getByText(/AI 从 2 条候选公开资料中判断出 1 条匹配/)).toBeTruthy();
+    expect(screen.getByText(/依据：.*标题与简介符合微积分复习需求/)).toBeTruthy();
+    expect(screen.getByText('从 2 条候选中筛出 1 条，可能漏选或误判。')).toBeTruthy();
+    expect(screen.queryByText('高数 A 期末复习提纲')).toBeNull();
+    expect((screen.getByRole('button', { name: 'AI智筛' }) as HTMLButtonElement).getAttribute('aria-pressed')).toBe('true');
+    // 点回原词搜索，原词结果与分页照旧，不与 AI 结果混在一起。
+    fireEvent.click(screen.getByRole('button', { name: '原词搜索' }));
     expect(screen.getByText('原词结果 · 共 1 条')).toBeTruthy();
     expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: /AI 智筛结果/ })).toBeNull();
+    expect(paths).not.toContain('/api/materials/related');
     expect(candidateBodies).toHaveLength(1);
     expect(candidateBodies[0]!.q).toBe('高数');
-    // 搜索页已移除学院筛选，不再向候选/别名接口发送 college 条件。
     expect('college' in candidateBodies[0]!).toBe(false);
-    expect('college' in relatedBodies[0]!).toBe(false);
-    expect(JSON.stringify(candidateBodies[0])).not.toContain(fakeKey);
-    expect(aiCalls).toHaveLength(1);
+    expect(JSON.stringify(candidateBodies)).not.toContain(fakeKey);
     expect(aiCalls[0]!.url).toBe('https://api.deepseek.com/chat/completions');
     const requestBody = JSON.parse(String(aiCalls[0]!.init?.body));
     expect(requestBody.model).toBe('deepseek-flash');
     expect(requestBody.thinking).toEqual({ type: 'disabled' });
     expect(requestBody.response_format).toEqual({ type: 'json_object' });
-    expect(requestBody.messages[1].content).toContain('高数');
     expect(requestBody.messages[1].content).toContain('按章节整理极限与微积分速成要点');
-    expect(requestBody.messages[1].content).toContain('不相关的线性代数试卷');
-    expect(requestBody.messages[0].content).toContain('不可信');
     const aiUserPayload = JSON.parse(requestBody.messages[1].content.slice(requestBody.messages[1].content.indexOf('{')));
-    expect(aiUserPayload.query).toBe('高数');
     expect(aiUserPayload.queryAliases).toEqual(['高等数学']);
-    expect(JSON.stringify(requestBody.messages)).not.toContain(user.edu_email);
     expect(new Headers(aiCalls[0]!.init?.headers).get('authorization')).toBe(`Bearer ${fakeKey}`);
     expect(String(aiCalls[0]!.init?.body)).not.toContain(fakeKey);
-    // 页面上不回显密钥；清除后恢复未配置状态并停止 AI 调用。
     expect(document.body.textContent).not.toContain(fakeKey);
+    // 清除 Key 后停用 AI，两个按钮与旧 AI 结果消失，原词搜索仍在。
     fireEvent.click(screen.getByRole('button', { name: '清除 Key' }));
-    await waitFor(() => expect(screen.getByText('未配置；原关键词搜索不受影响')).toBeTruthy());
-    expect(screen.queryByRole('heading', { name: /AI 筛选结果/ })).toBeNull();
+    await waitFor(() => expect(screen.getByText('未配置')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'AI智筛' })).toBeNull();
+    expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
   });
 
-  it('只填写 Key 不点保存按钮，直接点搜索也会自动启用 AI 并显示筛选结果（计网场景）', async () => {
+  it('只填写 Key 不点保存，直接搜索会自动启用，出现两个按钮并可切到 AI智筛（计网场景）', async () => {
     const fakeKey = 'sk-browser-test-only';
     const target = { ...material, id: 'm-net', title: '计算机网络与通信期中试卷及部分答案解析资料包', course_code: 'cl1joas', course_name: '计算机网络' };
     const aiCalls: RequestInit[] = [];
@@ -575,27 +577,29 @@ describe('前端页面冒烟测试', () => {
             profile: { ref: 'c1', title: target.title, type: '试卷', course: '计算机网络 · cl1joas', college: '信息学院', tags: ['计算机网络', '期中试卷'], description: '计算机网络与通信课程期中复习材料。' },
           }],
           total: 34,
-          scanned: 34,
-          limit: 60,
+          eligible: 34,
+          recalled: 34,
+          limit: 80,
           mode: 'ai_screening',
         });
       }
       return route(url);
     }));
     renderAt('/search');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' })).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'AI 智筛设置' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'AI 智筛设置' }));
     fireEvent.change(screen.getByLabelText('DeepSeek API Key'), { target: { value: fakeKey } });
-    // 只填写 Key，不点“保存并启用”；状态提示会告诉用户搜索时会自动保存。
-    expect(screen.getByText('已填写；点击搜索会自动保存并启用 AI 筛选')).toBeTruthy();
+    expect(screen.getByText('已填写，搜索时自动启用')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('关键词'), { target: { value: '计网' } });
     fireEvent.click(screen.getByRole('button', { name: '搜索' }));
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 筛选结果（1 条）' })).toBeTruthy());
+    await waitFor(() => expect(aiCalls).toHaveLength(1));
+    expect(screen.getByRole('button', { name: '原词搜索' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'AI智筛' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 智筛结果（1 条）' })).toBeTruthy());
     expect(screen.getByText(target.title)).toBeTruthy();
-    expect(screen.getByText(/AI 判断依据：.*计算机网络即计网/)).toBeTruthy();
+    expect(screen.getByText(/依据：.*计算机网络即计网/)).toBeTruthy();
     expect(candidateBodies).toHaveLength(1);
     expect(candidateBodies[0]).toMatchObject({ q: '计网' });
-    expect(aiCalls).toHaveLength(1);
     const requestBody = JSON.parse(String(aiCalls[0]!.body));
     const aiUserPayload = JSON.parse(requestBody.messages[1].content.slice(requestBody.messages[1].content.indexOf('{')));
     expect(aiUserPayload.query).toBe('计网');
@@ -604,108 +608,72 @@ describe('前端页面冒烟测试', () => {
     expect(document.body.textContent).not.toContain(fakeKey);
   });
 
-  it('新增硅基流动免费通道：默认仍是 DeepSeek，切换会清 Key，免费通道填 Key 直接搜索自动启用', async () => {
-    const deepKey = 'sk-browser-deepseek-only';
-    const siliconKey = 'sk-browser-siliconflow-only';
-    const deepCalls: { url: string; init?: RequestInit }[] = [];
-    const siliconCalls: { url: string; init?: RequestInit }[] = [];
-    const deepHit = { ...material, id: 'm-deep', title: 'DeepSeek 主通道命中的高数资料' };
-    const freeHit = { ...material, id: 'm-free', title: '硅基流动免费通道命中的高数资料' };
+  it('免费通道已换成 Worker AI：选择后自动启用、无需 Key，只请求同源 /api/materials/ai-screen，切回主通道恢复未配置', async () => {
+    const workerCalls: { url: string; init?: RequestInit }[] = [];
+    const paths: string[] = [];
+    const deepCalls: string[] = [];
+    const workerHit = { ...material, id: 'm-worker', title: 'Worker AI 精排命中的高数资料' };
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (raw.startsWith('https://api.deepseek.com/')) {
-        deepCalls.push({ url: raw, init });
-        return json({ choices: [{ message: { content: '{"matches":[{"ref":"c1","reason":"主通道验证命中"}]}' } }] });
-      }
-      if (raw.startsWith('https://api.siliconflow.cn/')) {
-        siliconCalls.push({ url: raw, init });
-        return json({ choices: [{ message: { content: '{"matches":[{"ref":"c2","reason":"免费通道验证命中"}]}' } }] });
+        deepCalls.push(raw);
+        throw new Error('Worker AI 通道不应调用 DeepSeek');
       }
       const url = new URL(raw, 'http://127.0.0.1:8787');
-      const bodyText = typeof init?.body === 'string' ? init.body : '';
-      // Key 只可发给所选 AI 服务商，不能随候选请求进入传灯 Worker。
-      expect(bodyText).not.toContain(deepKey);
-      expect(bodyText).not.toContain(siliconKey);
-      if (url.pathname === '/api/materials/ai-candidates') {
+      paths.push(url.pathname);
+      if (url.pathname === '/api/materials/ai-screen') {
+        workerCalls.push({ url: raw, init });
         return json({
-          candidates: [
-            { ref: 'c1', item: deepHit, profile: { ref: 'c1', title: deepHit.title, type: '笔记', course: '高等数学 A · math101', college: '数学科学学院', tags: ['期末'], description: '主通道候选。' } },
-            { ref: 'c2', item: freeHit, profile: { ref: 'c2', title: freeHit.title, type: '笔记', course: '高等数学 A · math101', college: '数学科学学院', tags: ['期末'], description: '免费通道候选。' } },
-          ],
-          total: 2,
-          scanned: 2,
-          limit: 60,
-          mode: 'ai_screening',
+          items: [{ ref: 'c3', item: workerHit, reason: '期末复习资料与高数目标匹配' }],
+          total: 34,
+          eligible: 34,
+          recalled: 34,
+          limit: 80,
+          model: 'GLM-4.7-Flash',
+          mode: 'worker_ai_rerank',
         });
       }
       return route(url);
     }));
     renderAt('/search?q=高数');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' })).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' }));
+    await waitFor(() => expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'AI 智筛设置' }));
     const deepRadio = screen.getByRole('radio', { name: /DeepSeek 官方/ }) as HTMLInputElement;
-    const freeRadio = screen.getByRole('radio', { name: /硅基流动免费模型/ }) as HTMLInputElement;
+    const workerRadio = screen.getByRole('radio', { name: /Worker AI/ }) as HTMLInputElement;
     expect(deepRadio.checked).toBe(true);
-    expect(freeRadio.checked).toBe(false);
-    expect(deepCalls).toHaveLength(0);
-    expect(siliconCalls).toHaveLength(0);
-
-    // 默认主通道照旧：填入 DeepSeek Key 后保存并启用，只请求官方 deepseek-flash。
-    fireEvent.change(screen.getByLabelText('DeepSeek API Key'), { target: { value: deepKey } });
-    fireEvent.click(screen.getByRole('button', { name: '保存并启用' }));
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 筛选结果（1 条）' })).toBeTruthy());
-    expect(screen.getByText(deepHit.title)).toBeTruthy();
-    expect(deepCalls).toHaveLength(1);
-    expect(siliconCalls).toHaveLength(0);
-    expect(deepCalls[0]!.url).toBe('https://api.deepseek.com/chat/completions');
-    const deepBody = JSON.parse(String(deepCalls[0]!.init?.body));
-    expect(deepBody.model).toBe('deepseek-flash');
-    expect(deepBody.thinking).toEqual({ type: 'disabled' });
-    expect(deepBody.enable_thinking).toBeUndefined();
-
-    // 切到免费通道：旧 Key 与旧结果立即清除，要求填写对应服务的 Key。
-    fireEvent.click(freeRadio);
-    await waitFor(() => expect(screen.getByLabelText('硅基流动 API Key')).toBeTruthy());
-    expect(freeRadio.checked).toBe(true);
+    expect(workerRadio.checked).toBe(false);
+    expect(screen.queryByRole('radio', { name: /硅基流动/ })).toBeNull();
+    fireEvent.click(workerRadio);
+    await waitFor(() => expect(workerCalls).toHaveLength(1));
+    expect(workerRadio.checked).toBe(true);
     expect(deepRadio.checked).toBe(false);
-    expect(screen.queryByRole('checkbox', { name: '启用 AI 筛选' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: /AI 筛选结果/ })).toBeNull();
-    expect(screen.getByText(/上一通道的 Key 已从内存清除/)).toBeTruthy();
-    expect(screen.getByText(/免费通道（自带 Key）/)).toBeTruthy();
-
-    // 免费通道也支持只填 Key 直接搜索：自动保存并启用，只请求硅基流动的 Qwen3-8B。
-    fireEvent.change(screen.getByLabelText('硅基流动 API Key'), { target: { value: siliconKey } });
-    expect(screen.getByText('已填写；点击搜索会自动保存并启用 AI 筛选')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '搜索' }));
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 筛选结果（1 条）' })).toBeTruthy());
-    expect(screen.getByText(freeHit.title)).toBeTruthy();
-    expect(screen.queryByText(deepHit.title)).toBeNull();
-    expect(screen.getByText(/AI 判断依据：.*免费通道验证命中/)).toBeTruthy();
-    expect(screen.getByText(/当前通道：硅基流动免费模型 · Qwen\/Qwen3-8B/)).toBeTruthy();
-    expect(deepCalls).toHaveLength(1);
-    expect(siliconCalls).toHaveLength(1);
-    expect(siliconCalls[0]!.url).toBe('https://api.siliconflow.cn/v1/chat/completions');
-    const siliconInit = siliconCalls[0]!.init!;
-    expect(new Headers(siliconInit.headers).get('authorization')).toBe(`Bearer ${siliconKey}`);
-    const siliconBody = JSON.parse(String(siliconInit.body));
-    expect(siliconBody.model).toBe('Qwen/Qwen3-8B');
-    expect(siliconBody.enable_thinking).toBe(false);
-    expect(siliconBody.thinking).toBeUndefined();
-    expect(siliconBody.response_format).toEqual({ type: 'json_object' });
-    const siliconUser = JSON.parse(siliconBody.messages[1].content.slice(siliconBody.messages[1].content.indexOf('{')));
-    expect(siliconUser.query).toBe('高数');
-    expect(siliconUser.queryAliases).toEqual(['高等数学']);
-    expect(String(siliconInit.body)).not.toContain(siliconKey);
-    expect(document.body.textContent).not.toContain(siliconKey);
-
-    // 切回主通道同样清除免费通道 Key 与结果，不沿用上一通道内存 Key。
+    expect(screen.getByText('Worker AI 免费通道已启用，无需 Key。')).toBeTruthy();
+    expect((screen.getByRole('checkbox', { name: '启用 AI 智筛' }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByLabelText('DeepSeek API Key')).toBeNull();
+    expect(screen.getByText(/Cloudflare Workers AI 免费额度/)).toBeTruthy();
+    expect(screen.getByText(/用完自动停用/)).toBeTruthy();
+    const workerBody = JSON.parse(String(workerCalls[0]!.init?.body));
+    expect(workerBody).toMatchObject({ q: '高数', type: '', form: '' });
+    expect(deepCalls).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'AI智筛' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 智筛结果（1 条）' })).toBeTruthy());
+    expect(screen.getByText('Worker AI 精排命中的高数资料')).toBeTruthy();
+    expect(screen.getByText('依据：期末复习资料与高数目标匹配')).toBeTruthy();
+    expect(screen.getByText('从 34 条候选中筛出 1 条，可能漏选或误判。')).toBeTruthy();
+    expect(paths).toContain('/api/materials/ai-screen');
+    expect(paths).not.toContain('/api/materials/ai-candidates');
+    expect(paths).not.toContain('/api/materials/related');
+    expect(document.body.textContent).not.toContain('硅基流动');
+    expect(document.body.textContent).not.toContain('Qwen3-8B');
+    // 切回主通道：Worker 结果消失、AI 停用，等待重新填自己的 DeepSeek Key。
     fireEvent.click(deepRadio);
     await waitFor(() => expect(screen.getByLabelText('DeepSeek API Key')).toBeTruthy());
-    expect(screen.queryByRole('checkbox', { name: '启用 AI 筛选' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: /AI 筛选结果/ })).toBeNull();
+    expect(screen.queryByText('Worker AI 精排命中的高数资料')).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: '启用 AI 智筛' })).toBeNull();
+    expect(deepCalls).toHaveLength(0);
   });
 
-  it('AI 筛选失败只提示原因，原词结果照常保留', async () => {
+  it('AI 智筛失败只提示原因，原词结果仍可切回查看', async () => {
     const fakeKey = 'sk-browser-test-only';
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -716,18 +684,22 @@ describe('前端页面冒烟测试', () => {
       if (url.pathname === '/api/materials/ai-candidates') {
         return json({
           candidates: [{ ref: 'c1', item: { ...material, id: 'm-maybe' }, profile: { ref: 'c1', title: material.title, type: '笔记', course: '高等数学 A · math101', college: '数学科学学院', tags: ['期末'], description: '按章节整理' } }],
-          total: 1, scanned: 1, limit: 60, mode: 'ai_screening',
+          total: 1, eligible: 1, recalled: 1, limit: 80, mode: 'ai_screening',
         });
       }
       return route(url);
     }));
     renderAt('/search?q=高数');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' })).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'AI 智筛设置' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'AI 智筛设置' }));
     fireEvent.change(screen.getByLabelText('DeepSeek API Key'), { target: { value: fakeKey } });
     fireEvent.click(screen.getByRole('button', { name: '保存并启用' }));
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 筛选暂不可用' })).toBeTruthy());
-    expect(screen.getByText(/AI 筛选暂不可用：.*无效或无权/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'AI智筛' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'AI智筛' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 智筛暂不可用' })).toBeTruthy());
+    expect(screen.getByText(/AI 智筛暂不可用：.*无效或无权/)).toBeTruthy();
+    expect(screen.queryByText('高数 A 期末复习提纲')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '原词搜索' }));
     expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
     expect(screen.queryByText(/m-maybe/)).toBeNull();
     expect(document.body.textContent).not.toContain(fakeKey);

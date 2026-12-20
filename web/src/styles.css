@@ -4336,6 +4336,20 @@ html[data-theme='dark'] .seg button.active {
 }
 
 /* 搜索页 AI 筛选：主通道 / 免费通道单选卡片 */
+.ai-settings {
+  border-top: 1px solid var(--border, #e5e1d8);
+  margin-top: 10px;
+  padding-top: 8px;
+}
+
+.ai-result-tabs {
+  margin-bottom: 12px;
+}
+
+.ai-result-panel .page-head::after {
+  display: none;
+}
+
 .ai-channel-picker {
   display: flex;
   flex-wrap: wrap;

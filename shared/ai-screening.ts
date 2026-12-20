@@ -15,13 +15,19 @@ export const DEFAULT_SEARCH_AI = {
   model: 'deepseek-flash',
 } as const;
 
-/** 浏览器 BYOK 智能筛选通道；DeepSeek 官方始终是默认主通道。 */
-export type SearchAiProviderId = 'deepseek' | 'siliconflow';
+/** Workers AI 免费通道模型：均不应落入需付费方案的模型名单。 */
+export const WORKER_AI_CHAT_MODEL = '@cf/zai-org/glm-4.7-flash';
+export const WORKER_AI_CHAT_LABEL = 'GLM-4.7-Flash';
+export const WORKER_AI_EMBEDDING_MODEL = '@cf/qwen/qwen3-embedding-0.6b';
+
+/** 搜索页 AI 智筛通道；DeepSeek 官方始终是默认主通道，Worker AI 为站点免费通道。 */
+export type SearchAiProviderId = 'deepseek' | 'worker-ai';
 
 export interface SearchAiProviderConfig {
   id: SearchAiProviderId;
   label: string;
   badge: string;
+  requiresKey: boolean;
   baseUrl: string;
   model: string;
   keyLabel: string;
@@ -36,31 +42,33 @@ export const SEARCH_AI_PROVIDERS: Record<SearchAiProviderId, SearchAiProviderCon
     id: 'deepseek',
     label: 'DeepSeek 官方',
     badge: '主通道',
+    requiresKey: true,
     baseUrl: DEFAULT_SEARCH_AI.baseUrl,
     model: DEFAULT_SEARCH_AI.model,
     keyLabel: 'DeepSeek API Key',
     summary: 'deepseek-flash · 官方 API，按服务商规则计费',
     authError: 'AI API Key 无效或无权调用该模型',
   },
-  siliconflow: {
-    id: 'siliconflow',
-    label: '硅基流动免费模型',
+  'worker-ai': {
+    id: 'worker-ai',
+    label: 'Worker AI',
     badge: '免费通道',
-    baseUrl: 'https://api.siliconflow.cn/v1',
-    model: 'Qwen/Qwen3-8B',
-    keyLabel: '硅基流动 API Key',
-    summary: 'Qwen3-8B · 免费模型；需自己的硅基流动 Key，额度、限流与价格以服务商为准',
-    authError: 'API Key 无效、未完成实名认证或无权调用该免费模型',
+    requiresKey: false,
+    baseUrl: '',
+    model: WORKER_AI_CHAT_LABEL,
+    keyLabel: '',
+    summary: 'Cloudflare Workers AI · GLM-4.7-Flash · 无需 Key，每日免费额度有限',
+    authError: '',
   },
 };
 
 export const SEARCH_AI_PROVIDER_LIST: readonly SearchAiProviderConfig[] = [
   SEARCH_AI_PROVIDERS.deepseek,
-  SEARCH_AI_PROVIDERS.siliconflow,
+  SEARCH_AI_PROVIDERS['worker-ai'],
 ];
 
 /** 单次最多交给 AI 判断的候选数（控制 token、延迟和上下文长度）。 */
-export const MAX_AI_CANDIDATES = 60;
+export const MAX_AI_CANDIDATES = 80;
 /** 单次最多采纳的 AI 命中条目。 */
 export const MAX_AI_MATCHES = 20;
 /** 每条简介送 AI 前最多保留的字符数。 */
@@ -95,10 +103,29 @@ export interface AiCandidatesResponse {
   candidates: AiSearchCandidate[];
   /** 符合登录可见 + 已发布 + 当前硬筛选条件的资料总数。 */
   total: number;
-  /** 实际从数据库取出参与确定性候选选择的条数。 */
-  scanned: number;
+  /** 进入多路召回的全库资料数。 */
+  eligible: number;
+  /** 各路和多路融合后实际交给 AI 精排的候选数（≤ limit）。 */
+  recalled: number;
   limit: number;
   mode: 'ai_screening';
+}
+
+export interface AiScreenedItem {
+  ref: string;
+  item: MaterialListItem;
+  reason: string;
+}
+
+/** Worker AI 服务端精排结果：前端只渲染，不接触平台 Key。 */
+export interface AiWorkerScreenResponse {
+  items: AiScreenedItem[];
+  total: number;
+  eligible: number;
+  recalled: number;
+  limit: number;
+  model: string;
+  mode: 'worker_ai_rerank';
 }
 
 const INVISIBLE_RE = /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g;
