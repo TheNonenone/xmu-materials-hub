@@ -1,9 +1,9 @@
-# Handoff：task_6 与 AI 筛选自动启用修复后的最新现场
+# Handoff（历史）：task_6 与 AI 筛选自动启用修复后的现场
 
 > 交接时间：2026-12-21（Asia/Shanghai）
-> **Status：in-progress**（项目继续在独立演示环境迭代）
-> **Done when：** 下一线程只读当前文件与 git 即可重建现场并接手后续需求；截至本交接，演示库重置、task_5、task_6 与“填 Key 后搜索不显示 AI 区域”修复均已完成并部署演示，无未完成的用户请求。
-> **最新权威索引：** [AI_ASSIST_DESIGN.md](AI_ASSIST_DESIGN.md) **v0.11**（含 task_6 与凌晨后续修复记录）。本文件是最新交接；[HANDOFF_2026-12-20_AFTER_TASK4.md](HANDOFF_2026-12-20_AFTER_TASK4.md)（task_1–task_4 完整基线及后续补记）与更早 handoff 只作历史。
+> **Status：done**（已被 [HANDOFF_2026-12-21_AFTER_TASK8.md](HANDOFF_2026-12-21_AFTER_TASK8.md) 取代，仅作历史）
+> **Done when：** 下一线程只读当前文件与 git 即可重建现场并接手后续需求。该条件已满足：后续线程已接手并完成 task_7、task_8 与上传助手临时目录改存 D 盘；本文件中的演示版本、模型/ Provider 与功能现场已过时，请勿据此重做或覆盖。
+> **最新权威索引：** [AI_ASSIST_DESIGN.md](AI_ASSIST_DESIGN.md) **v0.15** 与 [最新交接](HANDOFF_2026-12-21_AFTER_TASK8.md)。[HANDOFF_2026-12-20_AFTER_TASK4.md](HANDOFF_2026-12-20_AFTER_TASK4.md)（task_1–task_4 基线）及更早 handoff 只作历史。
 
 ## 1. 现场（Verified 2026-12-21 凌晨）
 
