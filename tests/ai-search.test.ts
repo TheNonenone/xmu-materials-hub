@@ -163,6 +163,34 @@ describe('浏览器 BYOK AI 资料筛选：只在内存放 key，直接请求官
     expect(noCall).not.toHaveBeenCalled();
   });
 
+  it('计网查询会随请求附带受控别名“计算机网络”，模型返回白名单 ref 即命中对应资料', async () => {
+    const target: AiCandidateProfile = {
+      ref: 'c14',
+      title: '计算机网络与通信期中试卷及部分答案解析资料包',
+      type: '试卷',
+      course: '计算机网络 · cl1joas',
+      college: '信息学院',
+      tags: ['计算机网络', '期中试卷', '答案解析'],
+      description: '收集计算机网络与通信课程的期中复习材料。',
+    };
+    const fetchImpl = vi.fn(async () => okResponse('{"matches":[{"ref":"c14","reason":"计算机网络即计网，期中试卷与复习需求匹配"}]}'));
+    const matches = await screenSearchCandidates('计网', [target], {
+      apiKey: 'sk-fake-for-test',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(matches).toEqual([{ ref: 'c14', reason: '计算机网络即计网,期中试卷与复习需求匹配' }]);
+    const init = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1];
+    const body = JSON.parse(String(init.body));
+    expect(body.messages[0].content).toContain('“计网”通常指“计算机网络”');
+    const user = JSON.parse(body.messages[1].content.slice(body.messages[1].content.indexOf('{')));
+    expect(user.query).toBe('计网');
+    expect(user.queryAliases).toEqual(['计算机网络']);
+    expect(user.candidates).toHaveLength(1);
+    expect(user.candidates[0].ref).toBe('c14');
+    expect(user.candidates[0].title).toContain('计算机网络与通信期中试卷');
+    expect(String(init.body)).not.toContain('sk-fake-for-test');
+  });
+
   it('401 给出脱敏错误，不把 key 或上游响应体展示出来', async () => {
     const key = 'sk-fake-for-test';
     const fetchImpl = vi.fn(async () => new Response('{"error":{"message":"bad key sk-fake-for-test"}}', { status: 401 }));

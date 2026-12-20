@@ -16,6 +16,7 @@ describe('P0 检索基础：受控别名与规范化', () => {
     expect(curatedAliasTerms('高数 期末')).toEqual(expect.arrayContaining(['高等数学']));
     expect(curatedAliasTerms('线代')).toEqual(expect.arrayContaining(['线性代数']));
     expect(curatedAliasTerms('概统')).toEqual(expect.arrayContaining(['概率统计', '概率论与数理统计']));
+    expect(curatedAliasTerms('计网')).toEqual(['计算机网络']);
   });
   it('反向也能从全称找到简称，且不包含原查询', () => {
     const terms = curatedAliasTerms('高等数学');

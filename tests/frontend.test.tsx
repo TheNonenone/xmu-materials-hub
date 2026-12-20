@@ -260,15 +260,11 @@ describe('前端页面冒烟测试', () => {
     renderAt('/search?q=math101');
     await waitFor(() => expect(screen.getAllByText('找资料').length).toBeGreaterThan(0));
     await waitFor(() => expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy());
-    const collegeInput = screen.getByLabelText('学院');
-    fireEvent.focus(collegeInput);
-    expect(screen.getByRole('option', { name: '全部学院' })).toBeTruthy();
-    expect(screen.getByRole('option', { name: '其他' })).toBeTruthy();
-    fireEvent.change(collegeInput, { target: { value: '信息' } });
-    expect(screen.getByRole('option', { name: '信息学院' })).toBeTruthy();
-    expect(screen.queryByRole('option', { name: '数学科学学院' })).toBeNull();
+    // 搜索页的学院筛选下拉已整体移除；卡片上的学院文字只是资料元数据。
+    expect(screen.queryByRole('combobox', { name: '学院' })).toBeNull();
+    expect(screen.queryByPlaceholderText('全部学院')).toBeNull();
     expect(screen.queryByText('热门课程')).toBeNull();
-    expect(screen.getByPlaceholderText('资料名/学院')).toBeTruthy();
+    expect(screen.getByPlaceholderText('资料名、课程、教师等')).toBeTruthy();
     expect(screen.getByRole('option', { name: '下载量' })).toBeTruthy();
     expect(screen.getByRole('option', { name: '点赞量' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: '教材' })).toBeTruthy();
@@ -528,6 +524,9 @@ describe('前端页面冒烟测试', () => {
     expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
     expect(candidateBodies).toHaveLength(1);
     expect(candidateBodies[0]!.q).toBe('高数');
+    // 搜索页已移除学院筛选，不再向候选/别名接口发送 college 条件。
+    expect('college' in candidateBodies[0]!).toBe(false);
+    expect('college' in relatedBodies[0]!).toBe(false);
     expect(JSON.stringify(candidateBodies[0])).not.toContain(fakeKey);
     expect(aiCalls).toHaveLength(1);
     expect(aiCalls[0]!.url).toBe('https://api.deepseek.com/chat/completions');
@@ -539,6 +538,9 @@ describe('前端页面冒烟测试', () => {
     expect(requestBody.messages[1].content).toContain('按章节整理极限与微积分速成要点');
     expect(requestBody.messages[1].content).toContain('不相关的线性代数试卷');
     expect(requestBody.messages[0].content).toContain('不可信');
+    const aiUserPayload = JSON.parse(requestBody.messages[1].content.slice(requestBody.messages[1].content.indexOf('{')));
+    expect(aiUserPayload.query).toBe('高数');
+    expect(aiUserPayload.queryAliases).toEqual(['高等数学']);
     expect(JSON.stringify(requestBody.messages)).not.toContain(user.edu_email);
     expect(new Headers(aiCalls[0]!.init?.headers).get('authorization')).toBe(`Bearer ${fakeKey}`);
     expect(String(aiCalls[0]!.init?.body)).not.toContain(fakeKey);

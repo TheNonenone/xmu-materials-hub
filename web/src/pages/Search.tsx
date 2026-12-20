@@ -7,7 +7,6 @@ import { isReloadNavigation } from '../lib/navigation';
 import { addRecentSearch, clearRecentSearches, readRecentSearches } from '../lib/recent';
 import { Card, Empty, ErrorBox, Loading, Pager, ZoomableImage, formatBytes } from '../ui';
 import { PublicSummaryPanel } from '../PublicSummary';
-import CollegePicker from '../CollegePicker';
 import { LINK_FORM_META, linkFormLabel } from '../../../shared/link-form';
 import { MATERIAL_TYPES, type MaterialListItem, type Paginated } from '../../../shared/types';
 import { courseLabel } from '../../../shared/naming';
@@ -59,12 +58,10 @@ export default function Search() {
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
   const type = params.get('type') ?? '';
-  const college = params.get('college') ?? '';
   const form = params.get('form') ?? '';
   const sort = params.get('sort') ?? 'new';
   const page = Math.max(1, Number(params.get('page') ?? '1') || 1);
   const [qInput, setQInput] = useState(q);
-  const [collegeInput, setCollegeInput] = useState(college);
   const [recent, setRecent] = useState<string[]>(() => readRecentSearches());
   const reloaded = useRef(isReloadNavigation());
   const [aiOpen, setAiOpen] = useState(false);
@@ -76,7 +73,6 @@ export default function Search() {
   const [aiScreen, setAiScreen] = useState<AiScreenState>(EMPTY_AI_SCREEN);
 
   useEffect(() => setQInput(q), [q]);
-  useEffect(() => setCollegeInput(college), [college]);
   // 退出登录后清除仅存于浏览器内存的 key/扩展缓存，避免共用设备的下一位用户继承。
   useEffect(() => {
     if (!user) {
@@ -102,10 +98,10 @@ export default function Search() {
     () =>
       user
         ? api.get<Paginated<MaterialListItem>>(
-            `/api/materials${qs({ q, type, college, form, sort, page, size: PAGE_SIZE })}`,
+            `/api/materials${qs({ q, type, form, sort, page, size: PAGE_SIZE })}`,
           )
         : Promise.resolve(null),
-    [user?.id, q, type, college, form, sort, page],
+    [user?.id, q, type, form, sort, page],
   );
 
   // 受控校园别名补充（纯规则，不调用 AI）：不阻塞也不修改上面的原词结果/分页。
@@ -127,7 +123,6 @@ export default function Search() {
         const res = await api.post<RelatedResponse>('/api/materials/related', {
           q: query,
           type,
-          college,
           form,
         });
         if (cancelled) return;
@@ -150,7 +145,7 @@ export default function Search() {
     return () => {
       cancelled = true;
     };
-  }, [user?.id, q, type, college, form]);
+  }, [user?.id, q, type, form]);
 
   // AI 智能筛选（BYOK）：Worker 只按硬筛选提供清洗后的公开候选；浏览器直接问用户自己的模型。
   useEffect(() => {
@@ -166,7 +161,6 @@ export default function Search() {
         const res = await api.post<AiCandidatesResponse>('/api/materials/ai-candidates', {
           q: query,
           type,
-          college,
           form,
         });
         if (cancelled) return;
@@ -203,7 +197,7 @@ export default function Search() {
     return () => {
       cancelled = true;
     };
-  }, [user?.id, q, type, college, form, aiEnabled, aiKey]);
+  }, [user?.id, q, type, form, aiEnabled, aiKey]);
 
   function saveSearchAiKey() {
     try {
@@ -226,7 +220,7 @@ export default function Search() {
   }
 
   function update(next: Record<string, string>) {
-    const merged: Record<string, string> = { q, type, college, form, sort, page: String(page) };
+    const merged: Record<string, string> = { q, type, form, sort, page: String(page) };
     Object.assign(merged, next);
     for (const k of Object.keys(merged)) {
       if (!merged[k] || (k === 'page' && merged[k] === '1') || (k === 'sort' && merged[k] === 'new')) delete merged[k];
@@ -234,20 +228,20 @@ export default function Search() {
     setParams(merged);
   }
 
-  function runSearch(text: string, nextCollege = collegeInput) {
+  function runSearch(text: string) {
     const value = text.trim();
     if (!value) {
-      update({ q: '', college: nextCollege.trim(), page: '1' });
+      update({ q: '', page: '1' });
       return;
     }
     setQInput(value);
     setRecent(addRecentSearch(value));
-    update({ q: value, college: nextCollege.trim(), page: '1' });
+    update({ q: value, page: '1' });
   }
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    runSearch(qInput, collegeInput);
+    runSearch(qInput);
   }
 
   if (authLoading) return <Loading />;
@@ -257,7 +251,7 @@ export default function Search() {
         <div className="page-head">
           <div>
             <h1>找资料</h1>
-            <p className="sub">登录后可按资料名、学院、课程、教师、类型检索。</p>
+            <p className="sub">登录后可按资料名、课程、教师、类型检索。</p>
           </div>
         </div>
         <PublicSummaryPanel />
@@ -265,7 +259,7 @@ export default function Search() {
     );
   }
 
-  const hasFilter = Boolean(q || type || college || form);
+  const hasFilter = Boolean(q || type || form);
 
   return (
     <>
@@ -281,18 +275,10 @@ export default function Search() {
           <input
             className="input"
             style={{ flex: '1 1 260px' }}
-            placeholder="资料名/学院"
+            placeholder="资料名、课程、教师等"
             value={qInput}
             onChange={(e) => setQInput(e.target.value)}
             aria-label="关键词"
-          />
-          <CollegePicker
-            value={collegeInput}
-            onChange={setCollegeInput}
-            onCommit={(value) => update({ college: value.trim(), page: '1' })}
-            allowAll
-            placeholder="全部学院"
-            ariaLabel="学院"
           />
           <select className="input" value={sort} onChange={(e) => update({ sort: e.target.value, page: '1' })} aria-label="排序">
             <option value="new">最新</option>

@@ -107,6 +107,29 @@ describe('AI 筛选提示词与白名单解析', () => {
     expect(user.candidates.map((c: { ref: string }) => c.ref)).toEqual(['c1', 'c2']);
   });
 
+  it('校园简称随查询附带受控别名，计网可按计算机网络理解并保留原始查询', () => {
+    const target: AiCandidateProfile = {
+      ref: 'c14',
+      title: '计算机网络与通信期中试卷及部分答案解析资料包',
+      type: '试卷',
+      course: '计算机网络 · cl1joas',
+      college: '信息学院',
+      tags: ['计算机网络', '期中试卷', '答案解析'],
+      description: '收集计算机网络与通信课程的期中复习材料。',
+    };
+    const messages = buildAiScreeningMessages('计网', [target]);
+    expect(messages[0]!.content).toContain('“计网”通常指“计算机网络”');
+    expect(messages[0]!.content).toContain('queryAliases');
+    const user = JSON.parse(messages[1]!.content.slice(messages[1]!.content.indexOf('{')));
+    expect(user.query).toBe('计网');
+    expect(user.queryAliases).toEqual(['计算机网络']);
+    expect(user.candidates[0]).toMatchObject({ ref: 'c14', title: '计算机网络与通信期中试卷及部分答案解析资料包', course: '计算机网络 · cl1joas' });
+    // 没有受控别名的查询不强行添加字段。
+    const plain = buildAiScreeningMessages('量子神秘手稿', [target]);
+    const plainUser = JSON.parse(plain[1]!.content.slice(plain[1]!.content.indexOf('{')));
+    expect('queryAliases' in plainUser).toBe(false);
+  });
+
   it('接受纯 JSON/fenced JSON；未知/伪造/重复 ref 被丢弃，reason 清洗限长', () => {
     const content = '```json\n{"matches":[{"ref":"c2","reason":"<b>线性代数</b>"},{"ref":"c9","reason":"编造"},{"ref":"c2","reason":"重复"},{"ref":"c1","reason":"'+'长'.repeat(200)+'"}]}\n```';
     const matches = parseAiScreeningContent(content, ['c1', 'c2']);
