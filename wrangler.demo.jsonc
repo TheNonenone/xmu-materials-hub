@@ -28,7 +28,7 @@
     {
       "binding": "DB",
       "database_name": "chuwang-demo-db",
-      "database_id": "2aa02945-1ebf-42b7-911f-04c7a336a9ef",
+      "database_id": "882e5cdd-e2ec-4ccf-a557-110d93bc0426",
       "migrations_dir": "migrations"
     }
   ],

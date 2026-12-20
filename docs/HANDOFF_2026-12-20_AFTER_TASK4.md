@@ -4,6 +4,8 @@
 > **Status：in-progress**（项目继续在独立演示环境迭代）
 > **Done when：** 下一线程仅凭当前文件即可重建状态并接手后续需求；截至本交接，task_1、task_2、task_3、task_4 均已完成，无未完成的当前用户请求。
 > 最新权威索引：[AI_ASSIST_DESIGN.md](AI_ASSIST_DESIGN.md) **v0.9**；旧的 [HANDOFF_2026-12-20_TASK_FOLLOWUP.md](HANDOFF_2026-12-20_TASK_FOLLOWUP.md)（task_1_2 后）与 [HANDOFF_2026-12-20.md](HANDOFF_2026-12-20.md) 只作历史。若冲突，以当前文件、git 与本文为准。
+>
+> **2026-12-20 晚补记（演示库重置，已授权并完成）：** 演示 D1 `chuwang-demo-db` 已先全量备份并验证可恢复，再删除重建为**新 ID `882e5cdd-e2ec-4ccf-a557-110d93bc0426`**（旧 ID `2aa02945-1ebf-42b7-911f-04c7a336a9ef` 已删除）。演示 Worker 仅用 `wrangler.demo.jsonc` 重部署为 **`01c259df-ebf3-4c09-a8c4-b8c9c2cfa4a8`**。新库仅含全部 16 个迁移 + `fixtures/dev-seed.json` 种子（8 用户 / 5 课程 / 6 条已发布资料 / 2 题 / 1 授权），旧 task_3 残留 pending、随机密码测试账号及额外测试数据已随旧库清除。KV/R2 与正式站未动。证据见 [资料共享网站-result_1_6.md](../R_and_Q/results/资料共享网站-result_1_6.md)；下文 §1、§2.2、§5 中关于旧 Worker 版本、旧演示库与残留测试数据的记载为重置前历史。
 
 ## 1. 现场（Verified）
 

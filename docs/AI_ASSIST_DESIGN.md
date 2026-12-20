@@ -101,6 +101,8 @@
 
 - **v0.9 验证与演示发布（2026-12-20）**：Python 66 项运行、65 通过、1 项原可选 Office COM skipped（UI 回归扩为 7 项）；TypeScript Worker/Web 通过、Vitest 18 文件 165 项通过、Vite 构建成功（`assets/index-BSYeW1Jz.js`）。真实 Tk 预览截图核对空/已连接示意状态与三页精简设置；冻结 exe 130,961,890B，SHA-256 `fb239ed2bf07b2072a1608addcb8e09d4a365c1ceed2d23e41d7e664a547ccbc`，启动/响应正常、OCR 自检通过。新发布 zip `software/releases/chuandeng-uploader-20261220-clean-ui.zip` 130,229,753B，SHA-256 `57620a513fe565696f7e73563d11d9e9c3fa5201ea7d44841b6b124f64fc2d7e`，MD5/ETag `1e55859a000267a35aee2316a436d662`。已上传独立演示 R2、最终演示 Worker 版本 `920482b8-28b8-47a4-b2bc-1fb23f8b059b`；默认链接版本串 `?v=20261220-clean-ui`。线上 `/api/uploader`、首页 bundle 新版本串、带版本 HEAD 长度/ETag、Range ZIP 头、`/api/health` demo/D1/KV ok 均核对一致；正式站未触碰。
 
+- **v0.9 运维补记（2026-12-20 晚，演示库重置）**：经用户明确授权，演示 D1 `chuwang-demo-db` 先全量导出备份并验证可恢复，再删除重建为新 ID `882e5cdd-e2ec-4ccf-a557-110d93bc0426`；应用全部 16 个迁移并导入 `fixtures/dev-seed.json`，回填 6 条 `colleges`；演示 Worker 仅用 `deploy -c wrangler.demo.jsonc` 重部署为 `01c259df-ebf3-4c09-a8c4-b8c9c2cfa4a8`。重置后新库为 8 用户 / 5 课程 / 6 条已发布资料 / 2 题 / 1 授权，task_3 残留 pending、随机密码测试账号及额外测试数据已清除。KV/R2 与正式站未动；详见 `R_and_Q/results/资料共享网站-result_1_6.md`。本节上方的旧 Worker 版本号与旧数据残留是重置前记录。
+
 ## 实现状态（2026-12-17，源码级完成；真实服务效果待有效 API 验证）
 
 ### 已实现
