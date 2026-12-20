@@ -11,6 +11,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -139,8 +140,18 @@ class UploaderUiTests(unittest.TestCase):
             else:
                 self.assertNotIn(forbidden, button_texts)
         # 主窗仍保留核心上传/历史操作与进度条，不是简单隐藏功能。
-        for attr in ("select_button", "upload_button", "ai_generate_button", "submit_button", "copy_button", "batch_history_button", "progress_bar", "history_tree", "status_label"):
+        for attr in ("select_button", "upload_button", "ai_generate_button", "submit_button", "batch_history_button", "progress_bar", "history_tree", "status_label"):
             self.assertTrue(hasattr(app, attr), attr)
+        # task_4：截图指定的「上传成功后…」提示 + 只读结果框 + 大复制按钮整块已删除。
+        for attr in ("copy_button", "result_entry", "result_title_label", "result_var", "result_title_var"):
+            self.assertFalse(hasattr(app, attr), attr)
+        all_text = "\n".join(_texts(self.root))
+        self.assertNotIn("上传成功后，下载链接会出现在这里", all_text)
+        self.assertNotIn("复制下载链接", all_text)
+        self.assertNotIn("文件直接上传到你的 GitHub 仓库，不经过传灯服务器", all_text)
+        self.assertNotIn("账号与仓库可在 设置 中更改", all_text)
+        self.assertIn("拆分 ZIP 内的 PDF（默认整包上传）", all_text)
+        self.assertIn("打开上传页并预填", all_text)
 
     def test_settings_dialog_has_all_three_tabs_and_holds_all_config_widgets(self):
         app = self.make_app()
@@ -158,7 +169,7 @@ class UploaderUiTests(unittest.TestCase):
         self.assertEqual(win, app.verify_button.winfo_toplevel())
         self.assertEqual(win, app.repo_button.winfo_toplevel())
         texts = _texts(win)
-        for expected in ("连接 GitHub", "创建 / 检查仓库", "清除本机令牌", "清除已保存 Key", "取消", "保存设置"):
+        for expected in ("连接 GitHub", "创建 / 检查仓库", "清除本机令牌", "清除 Key", "取消", "保存设置"):
             self.assertIn(expected, texts)
         self.assertEqual(app._settings_base_var.get(), ai_assist.DEFAULT_BASE_URL)
         self.assertEqual(app._settings_model_var.get(), ai_assist.DEFAULT_MODEL)
@@ -243,6 +254,8 @@ class UploaderUiTests(unittest.TestCase):
         app = self.make_app()
         self.assertEqual(app._active_token, "github_pat_fake_saved_value")
         self.assertEqual(app._active_login, "fake-user")
+        self.assertEqual(app.account_status_label.cget("text"), "● GitHub 已连接")
+        self.assertNotIn("fake-user", app.account_status_label.cget("text"))
         app._open_settings("github")
         self.root.update()
         with mock.patch.object(up.messagebox, "askyesno", return_value=False) as ask:
@@ -285,14 +298,18 @@ class UploaderUiTests(unittest.TestCase):
             self.assertTrue(self.pump(lambda: not app._token_busy and app._active_login == "mock-user"))
             self.root.update()
             self.assertEqual(app._active_login, "mock-user")
-            self.assertIn("@mock-user", app.account_status_label.cget("text"))
+            # task_4：连接状态不再显示用户名。
+            self.assertEqual(app.account_status_label.cget("text"), "● GitHub 已连接")
+            self.assertNotIn("mock-user", app.account_status_label.cget("text"))
             self.assertEqual(str(app.verify_button.instate(["disabled"])), "False")
             app.repo_var.set("paper-notes")
             app._check_or_create_repo()
             self.assertTrue(self.pump(lambda: not app._repo_busy and app._repo_full_checked == "mock-user/paper-notes"))
             self.root.update()
             self.assertEqual(app._repo_full_checked, "mock-user/paper-notes")
-            self.assertIn("仓库已就绪", app.repo_status_label.cget("text"))
+            # task_4：仓库状态显示仓库名 + 已准备，不显示用户名。
+            self.assertEqual(app.repo_status_label.cget("text"), "● paper-notes 已准备")
+            self.assertNotIn("mock-user", app.repo_status_label.cget("text"))
             cfg = json.loads(up.CONFIG_PATH.read_text(encoding="utf-8"))
             self.assertEqual(cfg["token"], "github_pat_fake_connect_ok")
             self.assertEqual(cfg["login"], "mock-user")
@@ -303,6 +320,49 @@ class UploaderUiTests(unittest.TestCase):
         _button(app._settings_window, "取消").invoke()
         self.root.update()
         self.assertIsNone(app._settings_window)
+
+    def test_upload_success_path_still_works_without_removed_result_area(self):
+        app = self.make_app()
+        sample = Path(self.tmp.name) / "upload-sample.md"
+        sample.write_text("# sample\n", encoding="utf-8")
+        stat = sample.stat()
+        app.selected_files = [{"path": sample, "size": stat.st_size, "mtime": stat.st_mtime_ns, "sha": "b" * 64, "ready": True}]
+        app._set_var(app.token_var, "github_pat_fake_upload_ok")
+        app._active_token = "github_pat_fake_upload_ok"
+        app._active_login = "mock-user"
+        app._set_account_badge("● GitHub 已连接", "ok")
+        app._refresh_file_list()
+        app._update_upload_button()
+        self.assertEqual(str(app.upload_button.cget("state")), "normal")
+
+        def fake_github(method, path, token, payload=None, timeout=30):
+            if method == "GET" and "/releases/tags/" in path:
+                return {"id": 99, "html_url": "https://github.com/mock-user/xmu-new-materials/releases/tag/v1.0"}
+            raise AssertionError((method, path))
+
+        uploaded = {"name": "20261220-231000.md", "browser_download_url": "https://github.com/mock-user/xmu-new-materials/releases/download/v1.0/20261220-231000.md"}
+        info_calls = []
+        with mock.patch.object(up, "github_api", side_effect=fake_github), \
+                mock.patch.object(up, "upload_release_asset", return_value=uploaded) as upload_mock, \
+                mock.patch.object(up.preview_image, "generate_first_page_preview", return_value=SimpleNamespace(ok=False, message="Markdown 不支持自动预览", path=None, bytes=0)), \
+                mock.patch.object(up.messagebox, "showinfo", side_effect=lambda title, message, **kw: info_calls.append((title, message))), \
+                mock.patch.object(up.messagebox, "showwarning") as warn, \
+                mock.patch.object(up.messagebox, "showerror") as err:
+            app._start_upload()
+            ok = self.pump(lambda: not app._upload_running and bool(app.current_records), 8.0)
+            self.root.update()
+        self.assertTrue(ok, "upload UI callback did not finish")
+        self.assertEqual(len(app.current_records), 1)
+        self.assertEqual(app.current_records[0]["file_name"], "upload-sample.md")
+        self.assertEqual(app.current_records[0]["url"], uploaded["browser_download_url"])
+        self.assertEqual(upload_mock.call_count, 1)
+        self.assertIn("已上传 1 个文件", app.status_var.get())
+        self.assertEqual(info_calls[0][0], "上传成功")
+        self.assertIn("已上传 1 个文件", info_calls[0][1])
+        self.assertFalse(warn.called)
+        self.assertFalse(err.called)
+        self.assertFalse(hasattr(app, "copy_button"))
+        self.assertFalse(hasattr(app, "result_entry"))
 
 
 if __name__ == "__main__":

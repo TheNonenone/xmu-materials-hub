@@ -1302,11 +1302,9 @@ class ChuandengUploaderApp:
         self.selected_files = []
         # 从 ZIP 拆出的 PDF 临时副本所在目录；上传成功后仍需保留给本次 AI 草稿读取，退出时清理。
         self._archive_temp_dirs: list[Path] = []
-        self._last_url = ""
         self._repo_url = ""
         self._repo_full_checked = ""
         self._history_window = None
-        self._copy_reset_id = None
 
         self._tag_auto = True
         self._title_auto = True
@@ -1362,13 +1360,10 @@ class ChuandengUploaderApp:
         self.repo_var = tk.StringVar(value=DEFAULT_REPO)
         self.tag_var = tk.StringVar(value="v1.0")
         self.title_var = tk.StringVar(value="传灯文件上传")
-        self.file_var = tk.StringVar(value="还没有选择文件")
+        self.file_var = tk.StringVar(value="未选择文件")
         self.size_var = tk.StringVar(value="")
         self.progress_var = tk.DoubleVar(value=0.0)
         self.progress_text_var = tk.StringVar(value="—")
-        self.result_var = tk.StringVar(value="")
-        self.result_title_var = tk.StringVar(
-            value="上传成功后，下载链接会出现在这里")
         self.status_var = tk.StringVar(value="就绪")
         # 默认整包上传（由 AI 读取本地包内摘要写元数据）；勾选后才把 ZIP 内 PDF 拆成独立资料。
         self.split_archive_var = tk.BooleanVar(value=False)
@@ -1417,7 +1412,7 @@ class ChuandengUploaderApp:
         logo.grid(row=0, column=0, rowspan=2, padx=(0, self._px(12)), sticky="w")
         ttk.Label(brand, text="传灯", style="Brand.TLabel").grid(row=0, column=1, sticky="w")
         ttk.Label(
-            brand, text="GitHub 上传助手  ·  选文件，传到 GitHub，复制链接",
+            brand, text="GitHub 上传助手",
             style="Subtitle.TLabel",
         ).grid(row=1, column=1, sticky="w", pady=(self._px(1), 0))
 
@@ -1435,7 +1430,7 @@ class ChuandengUploaderApp:
         strip = tk.Frame(parent, bg=p["surface"], highlightbackground=p["border"],
                          highlightcolor=p["border"], highlightthickness=1, bd=0)
         strip.grid(row=1, column=0, sticky="ew", pady=(0, self._px(10)))
-        strip.columnconfigure(2, weight=1)
+        strip.columnconfigure(3, weight=1)
 
         tk.Label(strip, text="连接状态", bg=p["surface"], fg=p["muted"],
                  font=(self.font_family, 9), padx=self._px(14),
@@ -1453,28 +1448,20 @@ class ChuandengUploaderApp:
             padx=self._px(12), pady=self._px(5), bd=0)
         self.repo_status_label.grid(row=0, column=2, sticky="w", pady=self._px(5))
         self.repo_status_label.bind("<Button-1>", self._open_repo_link)
-        ttk.Label(strip, text="账号与仓库可在 设置 中更改",
-                  style="HintSurface.TLabel").grid(
-            row=0, column=3, sticky="e", padx=(self._px(8), self._px(14)))
         self._set_account_badge("● GitHub 未连接", "bad")
         self._set_repo_badge("● 仓库未准备", "bad")
 
     def _build_upload_frame(self, parent) -> None:
         p = PALETTE
         card = self._new_card(parent, row=2)
+        self.upload_card = card
         inner = ttk.Frame(card, style="Surface.TFrame",
                           padding=(self._px(18), self._px(12), self._px(18), self._px(12)))
         inner.grid(row=0, column=0, sticky="nsew")
         inner.columnconfigure(0, weight=1)
-        self.upload_card = card
 
-        title_row = ttk.Frame(inner, style="Surface.TFrame")
-        title_row.grid(row=0, column=0, sticky="ew", pady=(0, self._px(8)))
-        title_row.columnconfigure(0, weight=1)
-        ttk.Label(title_row, text="上传资料", style="Section.TLabel").grid(
-            row=0, column=0, sticky="w")
-        ttk.Label(title_row, text="文件直接上传到你的 GitHub 仓库，不经过传灯服务器",
-                  style="HintSurface.TLabel").grid(row=0, column=1, sticky="e")
+        ttk.Label(inner, text="上传资料", style="Section.TLabel").grid(
+            row=0, column=0, sticky="w", pady=(0, self._px(8)))
 
         choose_row = ttk.Frame(inner, style="Surface.TFrame")
         choose_row.grid(row=1, column=0, sticky="ew")
@@ -1515,7 +1502,7 @@ class ChuandengUploaderApp:
 
         self.split_archive_check = ttk.Checkbutton(
             inner,
-            text="可选：把 ZIP 内的 PDF 拆成独立资料（默认整包上传，由 AI 读包内摘要）",
+            text="拆分 ZIP 内的 PDF（默认整包上传）",
             variable=self.split_archive_var, style="Surface.TCheckbutton")
         self.split_archive_check.grid(row=3, column=0, sticky="w",
                                       pady=(self._px(4), 0))
@@ -1546,28 +1533,13 @@ class ChuandengUploaderApp:
         buttons_row.grid(row=5, column=0, sticky="ew", pady=(self._px(6), 0))
         buttons_row.columnconfigure(0, weight=1)
         self.ai_generate_button = ttk.Button(
-            buttons_row, text="AI 辅助填写本次资料…", style="Soft.TButton",
+            buttons_row, text="AI 填写资料", style="Soft.TButton",
             command=self._generate_ai_suggestions, state="disabled")
         self.ai_generate_button.grid(row=0, column=0, sticky="w")
         self.submit_button = ttk.Button(
-            buttons_row, text="跳转到上传页并帮你填好链接和标题",
+            buttons_row, text="打开上传页并预填",
             style="AccentSoft.TButton", command=self._open_submit_page)
         self.submit_button.grid(row=0, column=1, sticky="e")
-
-        ttk.Separator(inner, orient="horizontal").grid(
-            row=6, column=0, sticky="ew", pady=(self._px(10), self._px(7)))
-        self.result_title_label = ttk.Label(
-            inner, textvariable=self.result_title_var, style="HintSurface.TLabel")
-        self.result_title_label.grid(row=7, column=0, sticky="w", pady=(0, self._px(4)))
-        self.result_entry = ttk.Entry(
-            inner, textvariable=self.result_var, state="readonly",
-            font=(self.font_family, 10), style="Result.TEntry")
-        self.result_entry.grid(row=8, column=0, sticky="ew", pady=(0, self._px(2)))
-        self.copy_button = ttk.Button(
-            inner, text="复制下载链接", style="BigCopy.TButton", width=14,
-            command=self._copy_current_links, state="disabled")
-        self.copy_button.grid(row=8, column=1, sticky="e",
-                              padx=(self._px(10), 0), pady=(0, self._px(2)))
 
     def _build_history_frame(self, parent) -> None:
         card = self._new_card(parent, row=3, weight=True)
@@ -1578,13 +1550,8 @@ class ChuandengUploaderApp:
         inner.rowconfigure(2, weight=1)
         self.history_card = card
 
-        head = ttk.Frame(inner, style="Surface.TFrame")
-        head.grid(row=0, column=0, sticky="ew", pady=(0, self._px(6)))
-        head.columnconfigure(0, weight=1)
-        ttk.Label(head, text="本次上传内容", style="Section.TLabel").grid(
-            row=0, column=0, sticky="w")
-        ttk.Label(head, text="双击复制单条；全部历史可在右侧查看",
-                  style="HintSurface.TLabel").grid(row=0, column=1, sticky="e")
+        ttk.Label(inner, text="本次上传内容", style="Section.TLabel").grid(
+            row=0, column=0, sticky="w", pady=(0, self._px(6)))
 
         toolbar = ttk.Frame(inner, style="Surface.TFrame")
         toolbar.grid(row=1, column=0, sticky="e", pady=(0, self._px(6)))
@@ -1668,7 +1635,7 @@ class ChuandengUploaderApp:
             self.ai_key = self.ai_key_store.load()
         except ai_assist.KeyStoreError:
             self.ai_key = ""
-            warnings.append("AI Key 无法从本机凭据存储读取，请在右上角「设置 → AI 助手」重新填写")
+            warnings.append("AI Key 读取失败，请到设置中重填")
 
         self._set_var(self.token_var, token)
         self._set_var(self.repo_var, repo)
@@ -1676,7 +1643,7 @@ class ChuandengUploaderApp:
             self._active_token = token
             self._active_login = login
             if login:
-                self._set_account_badge(f"● 已连接 @{login}", "ok")
+                self._set_account_badge("● GitHub 已连接", "ok")
             else:
                 self._set_account_badge("● GitHub 未连接", "bad")
         else:
@@ -1697,13 +1664,13 @@ class ChuandengUploaderApp:
         self._refresh_history_tree()
 
         if token and login:
-            status = f"上次已连接 @{login}。可以直接选文件上传；如需更换账号或仓库，点右上角「设置」。"
+            status = "GitHub 已连接。"
         elif token:
-            status = "令牌已保存但尚未验证。请点右上角「设置」，在「GitHub 与仓库」中连接。"
+            status = "请在设置中连接 GitHub。"
         else:
-            status = "欢迎使用。请点右上角「设置」，在「GitHub 与仓库」中填入令牌并连接。"
+            status = "请在右上角「设置」中连接 GitHub。"
         if self.history:
-            status += f" 本机有 {len(self.history)} 条历史上传记录。"
+            status += f"  本机有 {len(self.history)} 条历史记录。"
         if warnings:
             status += " " + "；".join(warnings)
         self._set_status(status)
@@ -1735,8 +1702,7 @@ class ChuandengUploaderApp:
             self._set_account_badge("● GitHub 未连接", "bad")
             self._invalidate_repo_status()
         elif self._active_token and value == self._active_token and self._active_login:
-            self._set_account_badge(
-                f"● 已连接 @{self._active_login}", "ok")
+            self._set_account_badge("● GitHub 已连接", "ok")
         elif self._active_token and value == self._active_token:
             self._set_account_badge("● GitHub 未连接", "bad")
             self._invalidate_repo_status()
@@ -2006,10 +1972,9 @@ class ChuandengUploaderApp:
             self._active_login = login
             if changed:
                 self._invalidate_repo_status()
-            self._set_account_badge(f"● 已连接 @{login}", "ok")
+            self._set_account_badge("● GitHub 已连接", "ok")
             self._persist_config()
-            self._set_status(
-                f"连接成功：@{login}。可以在设置里继续检查仓库，或关闭设置后直接选文件。")
+            self._set_status("GitHub 已连接。")
             if token.startswith("ghp_"):
                 messagebox.showwarning(
                     "建议换一个更安全的令牌",
@@ -2140,13 +2105,11 @@ class ChuandengUploaderApp:
             self._set_var(self.repo_var, canonical)
             self._persist_config()
             if created:
-                self._set_status(
-                    f"仓库准备好了：{html_url}。接下来选文件就能上传。")
+                self._set_status(f"仓库 {canonical} 已准备。")
             else:
-                self._set_status(
-                    f"仓库已经存在，可以用了：{html_url}。")
+                self._set_status(f"仓库 {canonical} 已准备。")
             if bool(data.get("private")):
-                self._set_repo_badge("● 仓库是私有的，别人打不开", "bad")
+                self._set_repo_badge("● 仓库不公开", "bad")
                 messagebox.showwarning(
                     "这是私有仓库",
                     "当前仓库是私有的。上传后的下载链接需要登录 GitHub "
@@ -2156,10 +2119,7 @@ class ChuandengUploaderApp:
                     parent=self._dialog_parent(),
                 )
             else:
-                display_url = shorten_middle(
-                    html_url.replace("https://", ""), 58)
-                self._set_repo_badge(
-                    f"● 仓库已就绪 {display_url}", "ok")
+                self._set_repo_badge(f"● {canonical} 已准备", "ok")
                 self.repo_status_label.configure(cursor="hand2")
 
         def on_error():
@@ -2167,14 +2127,14 @@ class ChuandengUploaderApp:
             self._configure_if_exists("repo_button", state="normal", text="创建/检查仓库")
             self._repo_full_checked = ""
             self._repo_url = ""
-            self._set_repo_badge("● 仓库未准备，请重试", "bad")
-            self._set_status("仓库检查失败，请看看提示，处理后再试一次。")
+            self._set_repo_badge("● 仓库未准备", "bad")
+            self._set_status("仓库检查失败。")
 
         self._spawn(work, on_success, "repo", on_error)
 
     def _open_repo_link(self, _event=None) -> None:
         if not self._repo_url:
-            self._set_status("仓库尚未就绪：请点右上角「设置」，在「GitHub 与仓库」中检查仓库。")
+            self._set_status("请先在设置中检查仓库。")
             return
         self._open_url(self._repo_url)
 
@@ -2318,7 +2278,6 @@ class ChuandengUploaderApp:
         if added == 0:
             return
 
-        self._reset_result_area()
         self._set_progress(0, "准备中")
         self._set_status(f"已加入 {added} 个文件，正在准备…")
         if not self.tag_var.get().strip():
@@ -2447,7 +2406,6 @@ class ChuandengUploaderApp:
         self.selected_files = []
         if not self._ai_running:
             self._cleanup_archive_temps()
-        self._reset_result_area()
         self._refresh_file_list()
         self._update_upload_button()
         self._set_progress(0, "—")
@@ -2602,7 +2560,6 @@ class ChuandengUploaderApp:
 
         self.current_records = []
         self._refresh_history_tree()
-        self._reset_result_area()
         self._upload_running = True
         self._update_ai_buttons()
         self.select_button.configure(state="disabled")
@@ -2776,11 +2733,11 @@ class ChuandengUploaderApp:
             if results:
                 if preview_failed:
                     first_reason = next((str(r.get("preview_error") or "").strip() for r in preview_failed if r.get("preview_error")), "")
-                    preview_note = f"\n\n第一页预览图：成功 {preview_ok}/{len(results)} 张。"
+                    preview_note = f"\n预览图：{preview_ok}/{len(results)}。"
                     if first_reason:
-                        preview_note += f"\n未生成的原因：{first_reason}"
+                        preview_note += f"\n{first_reason}"
                 else:
-                    preview_note = f"\n\n已自动生成并上传 {preview_ok} 张第一页预览图，跳转上传页时会一起带过去。"
+                    preview_note = f"\n预览图：{preview_ok}/{len(results)}。"
 
             new_records = []
             for result in results:
@@ -2816,10 +2773,7 @@ class ChuandengUploaderApp:
                         f"{first.get('owner') or owner}/"
                         f"{first.get('repo') or repo}")
                     self._repo_url = f"https://github.com/{self._repo_full_checked}"
-                    display_url = shorten_middle(
-                        self._repo_url.replace("https://", ""), 58)
-                    self._set_repo_badge(
-                        f"● 仓库已就绪 {display_url}", "ok")
+                    self._set_repo_badge(f"● {first.get('repo') or repo} 已准备", "ok")
                 self._set_var(self.repo_var, first.get("repo") or repo)
                 if self._active_login:
                     self.config["repo_name"] = self.repo_var.get().strip()
@@ -2829,49 +2783,18 @@ class ChuandengUploaderApp:
                     log_error(f"保存仓库名失败 {CONFIG_PATH}: {exc}")
 
             if results and not failures:
-                self._last_url = str(results[0].get("url") or "")
-                self.copy_button.configure(
-                    state="normal" if self.current_records else "disabled",
-                    text="复制下载链接")
-                if len(results) == 1:
-                    self.result_var.set(self._last_url)
-                    self.result_title_var.set(
-                        "上传成功！点「复制下载链接」复制这条链接")
-                else:
-                    self.result_var.set("")
-                    self.result_title_var.set(
-                        f"{len(results)} 个文件上传成功；点「复制下载链接」一次复制全部")
-                self.result_title_label.configure(style="SuccessStrong.TLabel")
                 self._set_progress(100, "完成")
                 self._set_status(
-                    f"{len(results)} 个文件上传成功；链接在下方「本次上传内容」，预览图成功 {preview_ok}/{len(results)}。")
-                if len(results) == 1:
-                    messagebox.showinfo(
-                        "上传成功！",
-                        "文件已经传到你的 GitHub。\n\n"
-                        "点右边的大按钮「复制下载链接」，"
-                        "或者点「跳转到上传页并帮你填好链接和标题」，"
-                        "链接和标题会自动填好，再补资料信息就行。" + preview_note,
-                        parent=self.root,
-                    )
-                else:
-                    messagebox.showinfo(
-                        "批量上传成功！",
-                        f"{len(results)} 个文件都已经上传。\n\n"
-                        "链接在下方「本次上传内容」，"
-                        "点「跳转到上传页并帮你填好链接和标题」"
-                        "可以一次填好全部链接和标题。" + preview_note,
-                        parent=self.root,
-                    )
+                    f"已上传 {len(results)} 个文件 · 预览图 {preview_ok}/{len(results)}")
+                messagebox.showinfo(
+                    "上传成功",
+                    f"已上传 {len(results)} 个文件。" + preview_note,
+                    parent=self.root,
+                )
             elif results and failures:
-                self.result_var.set("")
-                self._update_current_copy_button()
-                self.result_title_var.set(
-                    f"成功 {len(results)} 个，失败 {len(failures)} 个；成功链接在下方「本次上传内容」")
-                self.result_title_label.configure(style="Hint.TLabel")
                 self._set_progress(0, "部分完成")
                 self._set_status(
-                    f"成功 {len(results)} 个，失败 {len(failures)} 个；失败的可以再试。")
+                    f"成功 {len(results)} 个，失败 {len(failures)} 个。")
                 detail = "\n".join(
                     f"· {f['file_name']}：{f['message']}" for f in failures[:6])
                 messagebox.showwarning(
@@ -2883,12 +2806,8 @@ class ChuandengUploaderApp:
                     parent=self.root,
                 )
             else:
-                self.result_var.set("")
-                self.copy_button.configure(state="disabled")
-                self.result_title_var.set("这次没有文件传成功，可以再试一次")
-                self.result_title_label.configure(style="Hint.TLabel")
                 self._set_progress(0, "没传完")
-                self._set_status("这次没有文件传成功，检查网络后再试。")
+                self._set_status("上传失败，请检查网络后重试。")
                 detail = "\n".join(
                     f"· {f['file_name']}：{f['message']}" for f in failures[:6])
                 messagebox.showerror(
@@ -2907,12 +2826,10 @@ class ChuandengUploaderApp:
                 state="normal" if self.selected_files else "disabled")
             self.upload_button.configure(text="上传到 GitHub")
             self.progress_text_var.set("没传完")
-            self.result_title_var.set("这次没传成功，可以再试一次")
-            self.result_title_label.configure(style="Hint.TLabel")
             self._refresh_file_list()
             self._update_upload_button()
             self._update_ai_buttons()
-            self._set_status("上传没有完成。检查网络后，再点一次「上传到 GitHub」。")
+            self._set_status("上传失败，请检查网络后重试。")
 
         self._spawn(work, on_success, "upload", on_error)
 
@@ -2967,7 +2884,6 @@ class ChuandengUploaderApp:
             except tk.TclError:
                 continue
         self._update_history_buttons()
-        self._update_current_copy_button()
         self._update_ai_buttons()
 
     def _add_history_record(self, record: dict) -> None:
@@ -3092,14 +3008,6 @@ class ChuandengUploaderApp:
         self.batch_history_button.configure(
             state="normal" if has_history else "disabled")
 
-    def _update_current_copy_button(self) -> None:
-        if not hasattr(self, "copy_button"):
-            return
-        has_urls = any(
-            str(record.get("url") or "").strip()
-            for record in self.current_records if isinstance(record, dict))
-        self.copy_button.configure(state="normal" if has_urls else "disabled")
-
     def _update_ai_buttons(self) -> None:
         if not hasattr(self, "ai_generate_button"):
             return
@@ -3182,8 +3090,7 @@ class ChuandengUploaderApp:
 
         ttk.Label(
             body,
-            text=("这里是从本机保存的历史记录。选中一条或多条（Ctrl / Shift 多选）后，"
-                  "可以直接跳转到上传页并填好链接和标题，也可以只复制链接。"),
+            text="选中记录后可复制链接，或打开上传页并预填。",
             style="Hint.TLabel", justify="left",
             wraplength=self._px(720),
         ).grid(row=0, column=0, sticky="w")
@@ -3297,14 +3204,14 @@ class ChuandengUploaderApp:
             window.destroy()
             self._history_window = None
 
-        ttk.Button(buttons, text="跳转至上传页，并填写好链接和标题",
+        ttk.Button(buttons, text="打开上传页并预填",
                    command=fill_selected).grid(
             row=0, column=0, columnspan=3, sticky="w",
             pady=(0, self._px(8)))
-        ttk.Button(buttons, text="复制全部链接", width=13,
+        ttk.Button(buttons, text="复制全部", width=13,
                    command=copy_all).grid(row=1, column=0,
                                           padx=(0, self._px(6)))
-        ttk.Button(buttons, text="复制选中链接", width=13,
+        ttk.Button(buttons, text="复制选中", width=13,
                    command=copy_selected).grid(row=1, column=1,
                                                padx=(0, self._px(10)))
         ttk.Button(buttons, text="关闭", width=8,
@@ -3329,55 +3236,6 @@ class ChuandengUploaderApp:
         window.focus_force()
 
     # ---- 链接 / 剪贴板 -----------------------------------------------------
-
-    def _reset_result_area(self) -> None:
-        self.result_var.set("")
-        self.result_title_var.set("上传成功后，本次上传的链接会出现在下面")
-        if hasattr(self, "result_title_label"):
-            self.result_title_label.configure(style="Hint.TLabel")
-        if hasattr(self, "copy_button"):
-            self.copy_button.configure(
-                state="disabled", text="复制下载链接")
-        self._update_current_copy_button()
-        if self._copy_reset_id is not None:
-            try:
-                self.root.after_cancel(self._copy_reset_id)
-            except tk.TclError:
-                pass
-            self._copy_reset_id = None
-
-    def _copy_current_links(self) -> None:
-        urls = [
-            str(record.get("url") or "").strip()
-            for record in self.current_records
-            if isinstance(record, dict)
-        ]
-        urls = [url for url in urls if url]
-        if not urls:
-            messagebox.showinfo("还没有本次上传链接",
-                                "先上传文件，再来复制。",
-                                parent=self.root)
-            return
-        if not self._copy_text(
-                "\n".join(urls),
-                f"已复制 {len(urls)} 条链接（一行一个），可以粘到上传页了。"):
-            return
-        self.copy_button.configure(text="已复制！")
-        if self._copy_reset_id is not None:
-            try:
-                self.root.after_cancel(self._copy_reset_id)
-            except tk.TclError:
-                pass
-        self._copy_reset_id = self.root.after(2600, self._restore_copy_button)
-
-    def _restore_copy_button(self) -> None:
-        self._copy_reset_id = None
-        if self._closing:
-            return
-        try:
-            self.copy_button.configure(text="复制下载链接")
-        except tk.TclError:
-            pass
 
     def _copy_text(self, text: str, message: str) -> bool:
         try:
@@ -3435,11 +3293,6 @@ class ChuandengUploaderApp:
         head_inner.grid(row=0, column=0, sticky="ew")
         ttk.Label(head_inner, text="设置", style="DialogTitle.TLabel").grid(
             row=0, column=0, sticky="w")
-        ttk.Label(
-            head_inner,
-            text="账号、仓库、AI 与上传参数都集中在这里。修改后点「保存设置」，只保存在这台电脑。",
-            style="HintSurface.TLabel",
-        ).grid(row=1, column=0, sticky="w", pady=(self._px(3), 0))
 
         self._settings_account_var = tk.StringVar(value=self.account_status_label.cget("text"))
         self._settings_repo_var = tk.StringVar(value=self.repo_status_label.cget("text"))
@@ -3456,24 +3309,19 @@ class ChuandengUploaderApp:
 
         ttk.Label(gh_tab, text="连接 GitHub", style="Section.TLabel").grid(
             row=0, column=0, columnspan=4, sticky="w")
-        ttk.Label(
-            gh_tab,
-            text="上传到自己的 GitHub 仓库需要一枚只用于上传的令牌；它只保存在这台电脑。",
-            style="HintSurface.TLabel", wraplength=self._px(650), justify="left",
-        ).grid(row=1, column=0, columnspan=4, sticky="w", pady=(self._px(4), self._px(12)))
 
         ttk.Label(gh_tab, text="GitHub 令牌", style="Surface.TLabel").grid(
-            row=2, column=0, sticky="w", padx=(0, self._px(12)))
+            row=2, column=0, sticky="w", padx=(0, self._px(12)), pady=(self._px(10), 0))
         self.token_entry = ttk.Entry(
             gh_tab, textvariable=self.token_var, show="•", width=34)
-        self.token_entry.grid(row=2, column=1, sticky="ew")
+        self.token_entry.grid(row=2, column=1, sticky="ew", pady=(self._px(10), 0))
         self.show_token_check = ttk.Checkbutton(
             gh_tab, text="显示", variable=self.show_token_var,
             command=self._toggle_token_visibility, style="Surface.TCheckbutton")
-        self.show_token_check.grid(row=2, column=2, padx=(self._px(10), self._px(10)), sticky="w")
+        self.show_token_check.grid(row=2, column=2, padx=(self._px(10), self._px(10)), sticky="w", pady=(self._px(10), 0))
         self.verify_button = ttk.Button(
             gh_tab, text="连接 GitHub", style="Primary.TButton", command=self._verify_token)
-        self.verify_button.grid(row=2, column=3, sticky="e")
+        self.verify_button.grid(row=2, column=3, sticky="e", pady=(self._px(10), 0))
 
         gh_status_row = ttk.Frame(gh_tab, style="Surface.TFrame")
         gh_status_row.grid(row=3, column=0, columnspan=4, sticky="ew",
@@ -3486,29 +3334,24 @@ class ChuandengUploaderApp:
 
         ttk.Label(
             gh_tab,
-            text="在 GitHub 生成令牌时只勾选上传所需权限；生成方法与常见问题见右上角「使用说明」。",
+            text="令牌获取见「使用说明」。",
             style="HintSurface.TLabel", wraplength=self._px(650), justify="left",
-        ).grid(row=4, column=0, columnspan=4, sticky="w", pady=(self._px(8), 0))
+        ).grid(row=4, column=0, columnspan=4, sticky="w", pady=(self._px(6), 0))
 
         ttk.Separator(gh_tab, orient="horizontal").grid(
             row=5, column=0, columnspan=4, sticky="ew", pady=(self._px(16), self._px(14)))
 
         ttk.Label(gh_tab, text="托管仓库", style="Section.TLabel").grid(
             row=6, column=0, columnspan=4, sticky="w")
-        ttk.Label(
-            gh_tab,
-            text="资料原件与预览图放在这个公开仓库的 Release 中；公开仓库不存在时会自动新建。",
-            style="HintSurface.TLabel", wraplength=self._px(650), justify="left",
-        ).grid(row=7, column=0, columnspan=4, sticky="w", pady=(self._px(4), self._px(12)))
 
         ttk.Label(gh_tab, text="仓库名", style="Surface.TLabel").grid(
-            row=8, column=0, sticky="w", padx=(0, self._px(12)))
+            row=8, column=0, sticky="w", padx=(0, self._px(12)), pady=(self._px(10), 0))
         self.repo_entry = ttk.Entry(gh_tab, textvariable=self.repo_var, width=32)
-        self.repo_entry.grid(row=8, column=1, sticky="ew")
+        self.repo_entry.grid(row=8, column=1, sticky="ew", pady=(self._px(10), 0))
         self.repo_button = ttk.Button(
             gh_tab, text="创建 / 检查仓库", style="AccentSoft.TButton",
             command=self._check_or_create_repo)
-        self.repo_button.grid(row=8, column=2, columnspan=2, padx=(self._px(10), 0), sticky="e")
+        self.repo_button.grid(row=8, column=2, columnspan=2, padx=(self._px(10), 0), sticky="e", pady=(self._px(10), 0))
 
         repo_status_row = ttk.Frame(gh_tab, style="Surface.TFrame")
         repo_status_row.grid(row=9, column=0, columnspan=4, sticky="ew",
@@ -3517,9 +3360,9 @@ class ChuandengUploaderApp:
                   style="Surface.TLabel").grid(row=0, column=0, sticky="w")
         ttk.Label(
             gh_tab,
-            text=f"默认仓库名：{DEFAULT_REPO}。仓库必须公开，下载链接才能让别人直接打开。",
-            style="HintSurface.TLabel", wraplength=self._px(650), justify="left",
-        ).grid(row=10, column=0, columnspan=4, sticky="w", pady=(self._px(8), 0))
+            text="公开仓库，不存在时自动创建。",
+            style="HintSurface.TLabel",
+        ).grid(row=10, column=0, columnspan=4, sticky="w", pady=(self._px(6), 0))
 
         self.token_entry.bind("<Return>", lambda _event: self._verify_token())
         self.repo_entry.bind("<Return>", lambda _event: self._check_or_create_repo())
@@ -3535,74 +3378,56 @@ class ChuandengUploaderApp:
         model_var = tk.StringVar(value=self.ai_settings.model)
         key_var = tk.StringVar(value="")
         key_state_var = tk.StringVar(
-            value=("已在本机加密保存；留空保持不变。" if self.ai_key
-                   else "尚未保存。请填入你自己申请的 API Key。"))
+            value=("已保存，留空不变。" if self.ai_key else "未保存。"))
         self._settings_key_var = key_var
         self._settings_enabled_var = enabled_var
         self._settings_base_var = base_var
         self._settings_model_var = model_var
         self._settings_key_state_var = key_state_var
 
-        ttk.Label(ai_tab, text="AI 辅助填写资料信息（可选）", style="Section.TLabel").grid(
+        ttk.Label(ai_tab, text="AI 辅助（可选）", style="Section.TLabel").grid(
             row=0, column=0, columnspan=3, sticky="w")
         ttk.Label(
             ai_tab,
-            text=("规则和公开课程/学院词表先填写能确定的字段，AI 只为剩余字段写草稿；不发给传灯服务器。\n"
-                  "ZIP 内图片/扫描版 PDF 先在本机离线 OCR，只把有限文字放进摘要，结果可能有误。\n"
-                  "AI 不会自动发布：上传页会标出建议与不确定项，由你核对确认后才提交。可能产生你自己的 API 费用。"),
-            style="HintSurface.TLabel", wraplength=self._px(660), justify="left",
-        ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(self._px(4), self._px(8)))
+            text="仅将少量摘录发给你配置的服务商；草稿需你确认。",
+            style="HintSurface.TLabel",
+        ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(self._px(4), self._px(2)))
 
         ttk.Checkbutton(
-            ai_tab, text="启用 AI 辅助（不勾选就完全不用 AI，手工上传照常）",
+            ai_tab, text="启用 AI 辅助",
             variable=enabled_var, style="Surface.TCheckbutton",
-        ).grid(row=2, column=0, columnspan=3, sticky="w", pady=(0, self._px(6)))
+        ).grid(row=2, column=0, columnspan=3, sticky="w", pady=(0, self._px(4)))
 
         ttk.Label(ai_tab, text="API 地址", style="Surface.TLabel").grid(
-            row=3, column=0, sticky="w", padx=(0, self._px(12)), pady=self._px(3))
-        ttk.Label(ai_tab, text="OpenAI 兼容 Chat Completions；优先厦大网关，官方 DeepSeek 可作备选",
-                  style="HintSurface.TLabel").grid(row=3, column=1, columnspan=2, sticky="w", pady=self._px(3))
+            row=3, column=0, sticky="w", padx=(0, self._px(12)), pady=self._px(4))
         ttk.Entry(ai_tab, textvariable=base_var, width=46).grid(
-            row=4, column=1, sticky="ew", pady=self._px(3))
+            row=3, column=1, columnspan=2, sticky="ew", pady=self._px(4))
 
         ttk.Label(ai_tab, text="模型名", style="Surface.TLabel").grid(
-            row=5, column=0, sticky="w", padx=(0, self._px(12)), pady=self._px(3))
+            row=4, column=0, sticky="w", padx=(0, self._px(12)), pady=self._px(4))
         ttk.Entry(ai_tab, textvariable=model_var, width=46).grid(
-            row=5, column=1, sticky="ew", pady=self._px(3))
+            row=4, column=1, columnspan=2, sticky="ew", pady=self._px(4))
 
         preset_row = ttk.Frame(ai_tab, style="Surface.TFrame")
-        preset_row.grid(row=6, column=1, sticky="w", pady=(self._px(3), self._px(2)))
-        ttk.Label(preset_row, text="快速填入：", style="HintSurface.TLabel").grid(
-            row=0, column=0, padx=(0, self._px(6)))
+        preset_row.grid(row=5, column=1, columnspan=2, sticky="w", pady=(self._px(6), self._px(2)))
         for preset_index, preset in enumerate(ai_assist.AI_PROVIDER_PRESETS):
             ttk.Button(
                 preset_row, text=preset["label"], style="AccentSoft.TButton",
                 command=lambda item=preset: (base_var.set(item["base_url"]), model_var.set(item["model"])),
-            ).grid(row=0, column=preset_index + 1, padx=(0, self._px(6)))
-        ttk.Label(
-            ai_tab,
-            text="请求会显式关闭思考模式并限制输出长度。首选打不开时，可点上方「DeepSeek 官方（备选）」后保存。",
-            style="HintSurface.TLabel", justify="left",
-        ).grid(row=7, column=1, sticky="w", pady=(0, self._px(6)))
+            ).grid(row=0, column=preset_index, padx=(0, self._px(6)))
+        ttk.Label(ai_tab, text="首选不可用时请切换备选。",
+                  style="HintSurface.TLabel").grid(row=6, column=1, columnspan=2, sticky="w", pady=(self._px(4), self._px(8)))
 
-        ttk.Label(ai_tab, text="AI API Key", style="Surface.TLabel").grid(
-            row=8, column=0, sticky="w", padx=(0, self._px(12)), pady=self._px(3))
+        ttk.Label(ai_tab, text="API Key", style="Surface.TLabel").grid(
+            row=7, column=0, sticky="w", padx=(0, self._px(12)), pady=self._px(4))
         key_entry = ttk.Entry(ai_tab, textvariable=key_var, width=46, show="•")
-        key_entry.grid(row=8, column=1, sticky="ew", pady=self._px(3))
+        key_entry.grid(row=7, column=1, columnspan=2, sticky="ew", pady=self._px(4))
         ttk.Label(ai_tab, textvariable=key_state_var, style="HintSurface.TLabel").grid(
-            row=9, column=1, sticky="w", pady=(0, self._px(5)))
+            row=8, column=1, columnspan=2, sticky="w", pady=(0, self._px(4)))
 
-        ttk.Label(
-            ai_tab,
-            text=("Key 不计入普通配置，也不会出现在预填链接、日志或历史记录中。\n"
-                  "按 Windows 当前用户凭据加密保存在本机；换电脑或换用户需重新填写。\n"
-                  "首选与备选是独立服务，切换端点或模型后请填对应的 Key；费用由你的 AI 账号承担。\n"
-                  "第三方服务商如何留存收到的片段取决于其条款，敏感资料建议手填。\n"
-                  f"ZIP 本机 OCR：{local_ocr.availability()[1]}。\n"
-                  "只在本机识别、不发送图片像素，结果可能有错字/漏字。\n"
-                  "AI 草稿短时缓存在本机：相同文件、模型与提示词才复用，不缓存原文与 Key。"),
-            style="HintSurface.TLabel", wraplength=self._px(660), justify="left",
-        ).grid(row=10, column=0, columnspan=3, sticky="w", pady=(0, self._px(6)))
+        ttk.Label(ai_tab, text="Key 加密保存在本机，不进入链接或日志。",
+                  style="HintSurface.TLabel").grid(
+            row=9, column=0, columnspan=3, sticky="w", pady=(self._px(4), self._px(6)))
 
         def clear_key() -> None:
             try:
@@ -3624,11 +3449,11 @@ class ChuandengUploaderApp:
                 self.config = data
             except (OSError, ValueError):
                 pass
-            key_state_var.set("已清除本机保存的 AI Key，并关闭 AI 辅助。")
+            key_state_var.set("已清除，AI 已关闭。")
             self._update_ai_buttons()
-            self._set_status("已清除本机保存的 AI Key。")
+            self._set_status("已清除 AI Key。")
 
-        ttk.Button(ai_tab, text="清除已保存 Key", style="Toolbar.TButton",
+        ttk.Button(ai_tab, text="清除 Key", style="Toolbar.TButton",
                    command=clear_key).grid(row=11, column=1, sticky="w", pady=(self._px(4), 0))
 
         # ---------------- 上传参数 ----------------
@@ -3639,11 +3464,6 @@ class ChuandengUploaderApp:
 
         ttk.Label(upload_tab, text="Release 与标题", style="Section.TLabel").grid(
             row=0, column=0, columnspan=2, sticky="w")
-        ttk.Label(
-            upload_tab,
-            text="文件名由软件按当前时间自动生成（不能手改）；这里只调整版本名与 GitHub 标题，通常保持默认即可。",
-            style="HintSurface.TLabel", wraplength=self._px(650), justify="left",
-        ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(self._px(4), self._px(14)))
 
         tag_var = tk.StringVar(value=self.tag_var.get())
         title_var = tk.StringVar(value=self.title_var.get())
@@ -3660,22 +3480,18 @@ class ChuandengUploaderApp:
         ttk.Entry(upload_tab, textvariable=title_var, width=38).grid(
             row=3, column=1, sticky="ew", pady=self._px(4))
 
-        ttk.Label(upload_tab, text="文件名规则", style="Surface.TLabel").grid(
+        ttk.Label(upload_tab, text="文件名", style="Surface.TLabel").grid(
             row=4, column=0, sticky="nw", padx=(0, self._px(12)), pady=(self._px(10), 0))
         ttk.Label(
             upload_tab,
-            text=(f"单个文件：当前时间，例如 {example}.pdf\n"
-                  f"批量文件：时间末尾加序号，例如 {example}-1.pdf、{example}-2.pdf\n"
-                  "中文文件名会被 GitHub 屏蔽，所以统一使用 ASCII 时间命名；原始文件名只保存在你的本机记录里。"),
-            style="HintSurface.TLabel", wraplength=self._px(620), justify="left",
+            text=f"自动生成，例如 {example}.pdf；批量加 -1、-2。",
+            style="HintSurface.TLabel",
         ).grid(row=4, column=1, sticky="w", pady=(self._px(10), 0))
 
         # 底部操作区
         footer = ttk.Frame(outer)
         footer.grid(row=2, column=0, sticky="ew", pady=(self._px(14), 0))
         footer.columnconfigure(0, weight=1)
-        ttk.Label(footer, text="小提示：令牌与 AI Key 分开保存；不想用 AI 可以不配置。",
-                  style="Hint.TLabel").grid(row=0, column=0, sticky="w")
         ttk.Button(footer, text="取消", style="Secondary.TButton", command=lambda: close()).grid(
             row=0, column=1, padx=(0, self._px(8)))
         ttk.Button(footer, text="保存设置", style="Primary.TButton", command=lambda: save_all()).grid(
@@ -3778,9 +3594,9 @@ class ChuandengUploaderApp:
             close()
             self._update_ai_buttons()
             if settings.enabled:
-                self._set_status("设置已保存，AI 辅助已启用；上传成功后可在「本次上传内容」下方点「AI 辅助填写」。")
+                self._set_status("设置已保存，AI 已启用。")
             else:
-                self._set_status("设置已保存；AI 辅助未启用，手工上传方式不变。")
+                self._set_status("设置已保存。")
 
         window.protocol("WM_DELETE_WINDOW", close)
         window.bind("<Escape>", lambda _event: close())
@@ -3814,7 +3630,7 @@ class ChuandengUploaderApp:
         parent = self._dialog_parent()
         if not messagebox.askyesno(
                 "清除本机 GitHub 令牌？",
-                "清除后需要重新填入令牌并连接才能上传；历史记录与 GitHub 上已上传的文件不受影响。",
+                "清除后需重新连接；不影响历史记录和已上传文件。",
                 parent=parent):
             return
         self._active_token = ""
@@ -3828,7 +3644,7 @@ class ChuandengUploaderApp:
         try:
             save_json_file(CONFIG_PATH, data)
             self.config = data
-            self._set_status("已清除本机保存的 GitHub 令牌。")
+            self._set_status("已清除 GitHub 令牌。")
         except OSError as exc:
             log_error(f"清除 GitHub 令牌配置失败 {CONFIG_PATH}: {exc}")
             messagebox.showerror("清除失败", "本机配置文件写入失败，请稍后重试。", parent=parent)
@@ -3838,8 +3654,8 @@ class ChuandengUploaderApp:
             return
         if not self.ai_key:
             messagebox.showinfo(
-                "先配置 AI 助手",
-                "还没有保存你自己的 AI API Key。\n\n请先点右上角「设置 → AI 助手」填写并启用；不想用 AI 就不必配置，照常手工填写即可。",
+                "未配置 AI",
+                "请到右上角「设置 → AI 助手」填写 Key 并启用。",
                 parent=self.root,
             )
             return
@@ -3847,7 +3663,7 @@ class ChuandengUploaderApp:
         if not settings.enabled:
             messagebox.showinfo(
                 "AI 辅助未启用",
-                "请在右上角「设置 → AI 助手」勾选「启用 AI 辅助」，或继续手工填写。",
+                "请到右上角「设置 → AI 助手」启用。",
                 parent=self.root,
             )
             return
@@ -3858,24 +3674,21 @@ class ChuandengUploaderApp:
         ]
         if not records:
             messagebox.showinfo(
-                "没有可分析的本地文件",
-                "AI 只能分析本次上传成功、且本地原文件仍在的记录；链接/历史记录如果已找不到本地文件，请手填。",
+                "没有可分析的资料",
+                "仅支持本次上传且本地文件仍在的资料。",
                 parent=self.root,
             )
             return
         if not messagebox.askyesno(
-            "使用你自己的 AI 额度",
-            f"将分析本次上传的 {len(records)} 份资料。\n\n"
-            f"每份只读取少量代表性文字片段，直接发给你配置的 {settings.model} 服务；"
-            "原文和 API Key 不经过传灯服务器，API 调用费用由你的账号承担。\n\n"
-            "AI 只生成可编辑草稿，不确定的字段会请你确认；不会自动提交/发布。是否继续？",
+            "使用 AI 草稿",
+            f"将分析 {len(records)} 份资料并发送到 {settings.model}，消耗你的 API 额度。是否继续？",
             parent=self.root,
         ):
             return
         self._ai_running = True
         self._update_ai_buttons()
         self._set_progress(0, "AI 准备中")
-        self._set_status("AI 正在本地抽取片段并生成标引草稿；你可以继续查看其他内容，不用关闭软件。")
+        self._set_status("AI 正在生成草稿…")
         api_key = self.ai_key
         total = len(records)
 
@@ -3902,7 +3715,7 @@ class ChuandengUploaderApp:
             return
         percent = index / total * 100.0 if total else 100.0
         self._set_progress(percent, f"AI {index}/{total} · {'已有草稿' if ok else '需手填'}")
-        self._set_status(f"AI 标引 {index}/{total}：{one_line(name, 80)} · {'草稿已生成' if ok else '未生成，可手填'}")
+        self._set_status(f"AI {index}/{total}：{one_line(name, 60)} · {'已生成' if ok else '需手填'}")
 
     def _on_ai_error(self) -> None:
         self._ai_running = False
@@ -3945,23 +3758,23 @@ class ChuandengUploaderApp:
         self._set_progress(100 if ok_count else 0, "AI 草稿已生成" if ok_count else "需手填")
         lines = []
         if ok_count:
-            lines.append(f"已为 {ok_count} 份资料生成 AI 草稿，其中 {uncertain_count} 份有不确定字段需要你确认。")
+            lines.append(f"已生成 {ok_count} 份草稿" + (f"，{uncertain_count} 份有不确定项需要确认。" if uncertain_count else "。"))
             if cached_count:
-                lines.append(f"其中 {cached_count} 份来自本机已校验的缓存（相同文件、模型和提示词才会复用，未重复消耗 AI 额度）。")
+                lines.append(f"其中 {cached_count} 份来自本机缓存。")
             usage_text = ""
             if prompt_tokens or completion_tokens:
-                usage_text = f"\n本次服务商报告用量约 {prompt_tokens} 输入 / {completion_tokens} 输出 tokens（以账单为准）。"
+                usage_text = f"\n用量：{prompt_tokens} 输入 / {completion_tokens} 输出 tokens。"
                 if cache_hit_tokens:
-                    usage_text += f"\n其中服务端上下文缓存命中约 {cache_hit_tokens} 输入 tokens（是否计费/折扣以服务商账单为准）。"
-            lines.append("点「跳转到上传页并帮你填好链接和标题」，上传页会自动带出这些草稿；请逐项核对，标为不确定的字段要自己选择或留空，确认后才会提交审核。" + usage_text)
+                    usage_text += f"\n服务端缓存命中 {cache_hit_tokens} tokens。"
+            lines.append("点「打开上传页并预填」带出草稿，核对后再提交。" + usage_text)
         if failures:
-            lines.append("以下情况仍需手工填写：")
+            lines.append("需手工填写：")
             lines.extend(f"· {msg}（{count} 份）" for msg, count in list(failures.items())[:6])
         if not saved:
-            lines.append("（草稿已保留在本次窗口，但历史记录未能写入磁盘。）")
-        messagebox.showinfo("AI 辅助填写完成" if ok_count else "AI 未生成草稿",
+            lines.append("草稿未能保存到本机历史。")
+        messagebox.showinfo("AI 草稿已生成" if ok_count else "AI 未生成草稿",
                             "\n".join(lines), parent=self.root)
-        self._set_status("AI 草稿已准备好，请到上传页核对；不会自动提交。" if ok_count else "AI 未生成可用草稿，请继续手填。")
+        self._set_status("AI 草稿已生成，请核对。" if ok_count else "AI 未生成草稿。")
 
     def _open_submit_page(self) -> None:
         """打开上传页，并把「本次上传内容」的链接和标题一起填进去。"""
@@ -3971,9 +3784,7 @@ class ChuandengUploaderApp:
         ]
         if not records:
             self._open_url(SUBMIT_URL)
-            self._set_status(
-                "还没有本次上传内容；已打开上传页，可以自己粘贴链接，"
-                "或到「历史上传记录」里选记录再填。")
+            self._set_status("请先上传资料。")
             return
         self._open_submit_with_records(records)
 
@@ -4082,12 +3893,6 @@ class ChuandengUploaderApp:
         self._cleanup_archive_temps()
         if self._hash_cancel is not None:
             self._hash_cancel.set()
-        if self._copy_reset_id is not None:
-            try:
-                self.root.after_cancel(self._copy_reset_id)
-            except tk.TclError:
-                pass
-            self._copy_reset_id = None
         if self._poll_id is not None:
             try:
                 self.root.after_cancel(self._poll_id)
