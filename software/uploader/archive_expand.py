@@ -81,7 +81,7 @@ def expand_pdf_archive(
     max_pdfs: int = MAX_ARCHIVE_PDFS,
     max_entry_bytes: int = MAX_ARCHIVE_ENTRY_BYTES,
     max_total_bytes: int = MAX_ARCHIVE_TOTAL_BYTES,
-    temp_parent: str | None = None,
+    temp_parent: str | Path | None = None,
 ) -> ArchiveExpansion:
     """检查 ZIP 并在安全时把 PDF 复制到独立临时目录。
 

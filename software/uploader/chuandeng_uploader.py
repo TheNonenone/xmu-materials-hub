@@ -45,6 +45,7 @@ import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
 
 import ai_assist
+import app_temp
 import archive_expand
 import local_ocr
 import preview_image
@@ -2203,7 +2204,7 @@ class ChuandengUploaderApp:
             # 默认整包上传（AI 在本地读取包内摘要写整包元数据）。
             # 只有用户显式勾选“拆成独立资料”时才拆分 ZIP 内的 PDF。
             if path.suffix.lower() == ".zip" and want_split:
-                expansion = archive_expand.expand_pdf_archive(path)
+                expansion = archive_expand.expand_pdf_archive(path, temp_parent=app_temp.app_temp_root())
                 if expansion.members:
                     needed = len(expansion.members) + (1 if expansion.keep_original else 0)
                     if len(self.selected_files) + needed > MAX_BATCH_FILES:
@@ -2615,7 +2616,7 @@ class ChuandengUploaderApp:
 
             results = []
             failures = []
-            preview_root = Path(tempfile.mkdtemp(prefix="chuandeng-preview-"))
+            preview_root = Path(tempfile.mkdtemp(prefix="chuandeng-preview-", dir=str(app_temp.app_temp_root())))
             for index, item in enumerate(items):
                 path = item["path"]
                 asset_name = asset_names[str(path)]

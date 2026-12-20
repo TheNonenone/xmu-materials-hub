@@ -6,7 +6,7 @@ import { writeAudit } from '../db/audit';
 
 const KEY = 'uploader_download_url';
 // 上传助手下载地址复用同一路径；带版本查询串避免 CDN/浏览器继续拿到上一版旧包。
-export const DEFAULT_UPLOADER_URL = '/downloads/chuandeng-uploader.zip?v=20261221-friendly-desc';
+export const DEFAULT_UPLOADER_URL = '/downloads/chuandeng-uploader.zip?v=20261221-d-temp';
 
 interface UploaderLink {
   url: string;

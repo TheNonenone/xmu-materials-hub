@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 import tempfile
@@ -176,7 +177,9 @@ class ArchiveExpandTests(unittest.TestCase):
         app._set_status = lambda *a, **k: None
         app._refresh_file_list = lambda: None
         app._start_prepare = lambda: None
-        with mock.patch.object(uploader.filedialog, "askopenfilenames", return_value=[str(path)]), \
+        isolated_temp = (self.tmp / "app-temp").resolve()
+        with mock.patch.dict(os.environ, {"CHUANDENG_TEMP_DIR": str(isolated_temp)}), \
+                mock.patch.object(uploader.filedialog, "askopenfilenames", return_value=[str(path)]), \
                 mock.patch.object(uploader.messagebox, "showinfo") as info, \
                 mock.patch.object(uploader.messagebox, "showwarning"):
             app._choose_files()
@@ -187,6 +190,8 @@ class ArchiveExpandTests(unittest.TestCase):
             self.assertTrue(all(x["archive_source"] == str(path) for x in app.selected_files))
             self.assertEqual(len(app._archive_temp_dirs), 1)
             self.assertTrue(app._archive_temp_dirs[0].is_dir())
+            self.assertEqual(app._archive_temp_dirs[0].parent, isolated_temp)
+            self.assertTrue(all(isolated_temp in member["path"].parents for member in app.selected_files))
             self.assertTrue(info.called)
             # 再次选同一个纯 PDF 压缩包不会重复加入。
             with mock.patch.object(uploader.filedialog, "askopenfilenames", return_value=[str(path)]):

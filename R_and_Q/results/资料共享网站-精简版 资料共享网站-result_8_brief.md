@@ -32,3 +32,10 @@
 
 - 未用真实有效 AI Key 调用真实模型验证新提示词的输出是否严格按 1～50/20/1～6/1～250 字及换行格式生成；未在冻结 GUI 实际点击「AI 填写资料」接真实模型。提示词、清洗/截断、缓存失效与预填多行由单测/假 transport 验证，冻结包由离线 OCR 自检与 GUI 启动验证。
 - 本轮只更新演示 R2 与该演示 Worker；正式站、正式 R2/D1 未触碰，上传助手 `SUBMIT_URL` 未改。若模型仍输出单行长文，代码会保留为合法草稿，不会伪造换行。
+
+## 同日补充：临时文件优先存 D 盘（取代上方默认下载包）
+
+- 新增 `software/uploader/app_temp.py`：助手自建的 ZIP 拆分副本与预览临时文件优先放 `D:\ChuandengUploader\temp`，不可写时自动回退 `%TEMP%`，可用 `CHUANDENG_TEMP_DIR` 覆盖；单文件 exe 的 `_MEI` 运行目录不在此范围。源码默认根与拆分副本实际落在 D 盘已实测并清理临时目录。
+- Python 测试增至 **72 项运行 OK，skipped=1**；TypeScript 193 项、两端 tsc 仍通过。
+- 最新默认发布包为 `software/releases/chuandeng-uploader-20261221-d-temp.zip`：130,232,308B，SHA-256 `3D2884E9190A163C5B3B5DD5947FD353D12B2DE38151C951BB05A22296DAE9AD`，MD5/ETag `17a1a64437b08345c512c35badee491a`；内含 exe 130,963,806B，SHA-256 `CF0E063F37C6DBCEF4E43C2D44FCB02471875CB08FC0FA05364437A8B36A8B6E`。zip 完整/说明同步、归档含 `app_temp`、冻结包 OCR 自检与 GUI 启动/关闭均通过。
+- 仅更新演示 R2 与演示 Worker：最终版本 **`1ace2f15-dc7f-4b1c-b67a-5f3c523a91d5`**；默认下载 `/downloads/chuandeng-uploader.zip?v=20261221-d-temp`，HEAD 200、长度 130232308、ETag 与本地 MD5 一致、Range 为 ZIP 头；上一版 friendly-desc 包保留。未验证冻结 GUI 实际点击拆分 ZIP 的 D 盘写入路径（应用源码路径、单元测试与归档模块清单已验证）。
