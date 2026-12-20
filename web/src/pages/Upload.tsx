@@ -247,7 +247,7 @@ function RowPreview({ value, onChange }: { value: string | null; onChange: (url:
 export default function Upload() {
   useDocumentTitle('上传');
   const { user, config } = useAuth();
-  const defaultUploaderUrl = '/downloads/chuandeng-uploader.zip?v=20261220-ocr-cache';
+  const defaultUploaderUrl = '/downloads/chuandeng-uploader.zip?v=20261220-eye-care-settings';
   const uploader = useAsync<{ url: string }>(
     () => api.get<{ url: string }>('/api/uploader').catch(() => ({ url: defaultUploaderUrl })),
     [],

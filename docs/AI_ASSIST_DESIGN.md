@@ -1,6 +1,6 @@
 # 传灯 · AI 辅助设计文档索引
 
-> 版本 v0.7（2026-12-20 task_3：ZIP 摘要接入本机离线 OCR；上传助手 AI 草稿增加上下文隔离的本地缓存与缓存用量展示；网页 AI 筛选缓存按调用方 Key/端点隔离并防迟到响应污染）。设计已进入实现；本文件只作导航和当前进度，不再保存另一份会过时的正文。
+> 版本 v0.8（2026-12-20：上传助手界面改为简约护眼配色，右上角统一「⚙ 设置」集中 GitHub/仓库、AI 助手、上传参数全部配置）。此前 v0.7 已接入 ZIP 本机离线 OCR、上传助手 AI 草稿本机缓存与网页 AI 筛选缓存隔离。设计已进入实现；本文件只作导航和当前进度，不再保存另一份会过时的正文。
 >
 > **当前实现进度：** P0、P1a（含自动标签、自动第一页预览图）、P1b 第一批已完成并部署到独立演示站；P2 真正语义检索与 P3 的扫描件/音视频 AI 理解尚未实现，不应对外宣称已具备。
 
@@ -82,6 +82,15 @@
 - **测试**：新增 `tests/python/test_task3_ocr_cache.py` 覆盖真实 RapidOCR 中文识别、真扫描版 PDF→ZIP OCR、OCR 字符/数量预算、像素不外发、缺 OCR 降级、二轮独立上下文、稳定前缀、AI 用量缓存命中解析、本地缓存命中零调用/隔离/篡改过期淘汰/磁盘失败不影响；`tests/ai-search.test.ts` 增加 Key 隔离、迟到响应不污染、端点隔离。详细验证结果见 task_3 精简版。
 
 - **task_3 验证与演示发布（2026-12-20）**：TypeScript 18 文件 165 项通过；Python 59 项运行、58 通过、1 项可选 Office skipped；Worker/Web tsc 与 Vite 构建通过。真实链路：用实际上传助手 Tk App 方法调用真实 GitHub `/user`、仓库检查、真实 Release 上传 2 个资料（ZIP 369,490B + PDF 99,729B）及 1 张自动 PDF 预览 JPEG，Release tag `task3-e2e-20261220-205123`（公开仓库 `TheNonenone/xmu-new-materials`），匿名 HEAD 均 200；真实首选网关 AI 两次草稿成功，服务端上下文缓存命中 5,120/5,400 输入 tokens，第二次点击 2/2 命中本机缓存 0 调用。新冻结 exe 130,956,166B，自检真实离线 OCR 通过；新发布 zip `software/releases/chuandeng-uploader-20261220-ocr-cache.zip` 130,224,169B，SHA-256 `db0a0e10006b2978fe38d0364f66f92d0a7433b2b2c53f96f3fa120d02bcff4c`，MD5/ETag `fda4084e59fd7a7c4b0bf0fd9ee63922`。已上传独立演示 R2，demo Worker 最终版本 `4e0819a4-6e3a-4c9c-8a16-244a94e0666c`；默认上传助手链接改为带版本查询串 `?v=20261220-ocr-cache` 并取消上传助手路径的一天强缓存，避免继续拿到旧包；线上 `/api/uploader`、首页新 JS `index-BrrY4TOF.js`、HEAD 长度/ETag、Range ZIP 头均核对一致。演示站用一次性专用测试账号真实密码登录、以真实预填 URL 的 AI 草稿/预览提交 2 条待审核资料并回读一致（未发布、未动正式站）；详见 task_3 精简版结果。
+
+## v0.8 增补（2026-12-20：上传助手简约护眼界面 + 右上角统一设置）
+
+- **视觉主题**：`configure_fonts_and_styles` 改用 clam 主题与固定低饱和「晨雾绿」色板：灰绿底 `#EAF0EA`、暖白卡片 `#F7FAF5`、深绿灰文字 `#24352D`、墨绿强调 `#3C7A61`、浅绿状态/选中/进度条；去掉刺眼的纯白/纯黑大块与厚重系统分组框。主窗改为品牌标题 + 状态药丸 + 「上传资料」「本次上传内容」两张浅色卡片 + 底部状态条；文件列表有内边距与柔绿边框，按钮区分主操作/浅绿操作/安静操作/工具栏，表格与滚动条统一配色。字体仍微软雅黑 UI 优先并保留 DPI 缩放。
+- **全部配置集中到右上角「⚙ 设置」**：主窗不再常驻显示 GitHub 令牌、仓库名、连接/检查仓库按钮、AI 助手设置、高级设置；这些控件只存在于设置弹窗。设置含三页：**GitHub 与仓库**（令牌、显示/隐藏、连接 GitHub、登录状态、清除本机令牌；仓库名、创建/检查仓库、仓库状态）、**AI 助手**（启用、API 地址、模型、厦大/官方快速填入、API Key、清除已保存 Key、隐私/OCR/缓存说明）、**上传参数**（版本名、GitHub 标题、文件名规则）。底部「保存设置」一次校验并保存非秘密配置、AI Key（DPAPI）、仓库名、上传参数；「取消」/Esc 不保存关闭。未验证的新令牌禁止保存；GitHub 连接或仓库检查进行中不可关闭设置。原 `_open_ai_settings` / `_open_advanced` 仅保留为跳转到对应标签页的兼容入口。主窗口仍保留「使用说明」「本次上传内容」、按次上传选项（ZIP 手动拆分）与全部核心操作。
+- **解耦与安全**：`self.token_entry/repo_entry/verify_button/repo_button` 只在设置打开期间存在，后台回调改用 `_configure_if_exists` / `_focus_if_exists` 并适配弹窗父窗口；关闭设置后状态药丸仍更新。清除本机令牌需确认，删除 `config.json` 中 token/login 并重置账号/仓库状态，不影响历史上传记录与 GitHub 文件。AI Key 与明文配置/预填/日志分离的策略不变。
+- **文档与测试**：`software/README.md`（随发布包打包为使用说明）与 `docs/help/3-上传助手.md` 改写为新的统一设置流程并修正 ZIP OCR 已实现的说明；新增 `tests/python/test_uploader_ui.py`（6 项 Tk 真实控件回归：主题/右上角入口/配置不在主窗、三页与窗口复用、保存仓库+AI+上传参数且明文不含 Key、未验证令牌阻止保存/关闭 AI 可保存、确认后清除本机令牌、模拟 GitHub 成功连接/检查仓库回调）。真实 Tk 预览截图核对空/有内容状态与三页设置；旧版 AI/高级独立弹窗代码已移除。
+
+- **v0.8 验证与演示发布（2026-12-20）**：Python 65 项运行、64 通过、1 项可选 Office COM skipped（新增 UI 6 项）；TypeScript Worker/Web 通过、Vitest 18 文件 165 项通过、Vite 构建通过。真实 Tk 预览截图核对空状态/有内容状态与三页设置（测试数据仅预览用）。新冻结 exe 130,967,880B，SHA-256 `e843f5d0def7ca0814b193b6b8ef70f83e79ded0f23aa78c40913e3fc934f807`；启动窗口标题/响应正常、离线 OCR 自检通过。新发布 zip `software/releases/chuandeng-uploader-20261220-eye-care-settings.zip` 130,235,124B，SHA-256 `33f2d74ca0efe6c789ab6cd8945d40d7348f5f7ba5412e93a31d529262ab9fab`，MD5/ETag `af666e75ff8de1d646706861fd2e3554`，含新 exe 与更新后的使用说明。已上传独立演示 R2，最终演示 Worker 版本 `79d9fc02-8f4b-4dde-bfbf-6d9d15b60023`；默认链接版本查询串更新为 `?v=20261220-eye-care-settings`。线上 `/api/uploader`、首页 `assets/index-BAb6Uffu.js`、带版本 HEAD 长度/ETag、Range ZIP 头、`/api/health` demo/D1/KV ok 均已核对；正式站未触碰。
 
 ## 实现状态（2026-12-17，源码级完成；真实服务效果待有效 API 验证）
 

@@ -4,7 +4,7 @@ import type { Env } from './env';
 const DEV_SIDECAR_KEY = 'dev-sidecar/dev-sidecar-2.3.5-x64.zip';
 const DEV_SIDECAR_NAME = 'dev-sidecar.zip';
 /** 带第一页预览渲染依赖的上传助手较大（超过静态资产单文件上限），可由 R2 托管。 */
-export const UPLOADER_ARCHIVE_KEY = 'uploader/chuandeng-uploader-20261220-ocr-cache.zip';
+export const UPLOADER_ARCHIVE_KEY = 'uploader/chuandeng-uploader-20261220-eye-care-settings.zip';
 
 const DOWNLOADS: Record<string, { key: string; filename: string }> = {
   '/downloads/dev-sidecar.zip': { key: DEV_SIDECAR_KEY, filename: DEV_SIDECAR_NAME },
