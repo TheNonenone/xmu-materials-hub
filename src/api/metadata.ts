@@ -88,7 +88,7 @@ export function parseCollegesFromBody(body: Record<string, unknown>, fallback: s
  * 这里把所有"说不清来源"的情况直接挡在门外。
  */
 export function parseSubmissionMeta(body: Record<string, unknown>): SubmissionMeta {
-  const title = str(body.title, 'title', { min: 2, max: 120 });
+  const title = str(body.title, 'title', { min: 1, max: 120 });
   const description = optionalStr(body.description, 'description', 2000);
   const rawCourseCode = str(body.course_code, 'course_code', { min: 1, max: 64 });
   const course_code = normalizeCourseCode(rawCourseCode);

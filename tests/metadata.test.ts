@@ -20,6 +20,11 @@ describe('提交元数据校验', () => {
     expect(meta.source_type).toBe('self_authored');
   });
 
+  it('标题允许与 AI 建议一致的 1 字标题，空白仍拒绝', () => {
+    expect(parseSubmissionMeta({ ...base, title: '题' }).title).toBe('题');
+    expect(() => parseSubmissionMeta({ ...base, title: '   ' })).toThrow(/title/);
+  });
+
   it('INV-5：来源类型必填，没有 unknown 选项', () => {
     expect(() => parseSubmissionMeta({ ...base, source_type: undefined })).toThrow(/来源类型/);
     expect(() => parseSubmissionMeta({ ...base, source_type: 'unknown' })).toThrow(/来源类型/);

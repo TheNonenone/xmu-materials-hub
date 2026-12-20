@@ -409,7 +409,7 @@ export default function Upload() {
   const filledCount = rowResults.filter((r) => r.filled).length;
   const repoCount = rowResults.filter((r) => r.url && detectLinkForm(r.url) === 'repo').length;
   const linkInputError = rowResults.some((r) => r.error);
-  const missingTitles = validRows.filter((x) => x.row.title.trim().length < 2).length;
+  const missingTitles = validRows.filter((x) => x.row.title.trim().length < 1).length;
   const existingForBatch = rows.filter((row) => row.url.trim() || row.title.trim()).length;
   const batchAvailable = Math.max(0, MAX_LINKS_PER_BATCH - existingForBatch);
   const batchTooMany = batchParsed.links.length > batchAvailable;
@@ -895,7 +895,7 @@ export default function Upload() {
                           className="input"
                           value={row.description}
                           onChange={(e) => updateRow(row.id, { description: e.target.value })}
-                          rows={1}
+                          rows={Math.min(6, Math.max(1, row.description.split('\n').length))}
                           aria-label={`简介 ${index + 1}`}
                         />
                       </Field>
@@ -927,7 +927,7 @@ export default function Upload() {
 
           {missingTitles > 0 ? (
             <div className="notice notice-warn mt-2">
-              <strong>还有 {missingTitles} 个标题未填（至少 2 字）</strong>
+              <strong>还有 {missingTitles} 个标题未填（至少 1 字）</strong>
             </div>
           ) : null}
 

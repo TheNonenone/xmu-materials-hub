@@ -78,7 +78,7 @@ export async function applyEditableMetadata(
   actor: Actor,
   opts: { resetReview: boolean; editorLabel: string },
 ): Promise<{ changed: string[]; title: string }> {
-  const title = body.title !== undefined ? str(body.title, 'title', { min: 2, max: 120 }) : row.title;
+  const title = body.title !== undefined ? str(body.title, 'title', { min: 1, max: 120 }) : row.title;
 
   let materialType = row.material_type as MaterialType;
   if (body.material_type !== undefined) {

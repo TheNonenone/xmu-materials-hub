@@ -443,7 +443,7 @@ export async function patch(c: ApiContext): Promise<Response> {
   }
 
   const body = await readJson<Record<string, unknown>>(c.request);
-  const title = str(body.title, 'title', { min: 2, max: 120 });
+  const title = str(body.title, 'title', { min: 1, max: 120 });
   const materialType = String(body.material_type ?? '');
   if (!(MATERIAL_TYPE_VALUES as readonly string[]).includes(materialType)) {
     fail(400, 'BAD_REQUEST', '请选择类型：笔记 / 试卷 / 课件');

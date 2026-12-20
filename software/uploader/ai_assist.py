@@ -102,13 +102,13 @@ COLLEGES = (
 DEFAULT_EXCERPT_CHARS = 12_000
 EXPANDED_EXCERPT_CHARS = 24_000
 MAX_OUTPUT_TOKENS = 900
-MAX_DESCRIPTION_CHARS = 300
-MAX_COURSE_CHARS = 80
-MAX_TAGS = 8
-MAX_TAG_CHARS = 24
+MAX_DESCRIPTION_CHARS = 250
+MAX_COURSE_CHARS = 20
+MAX_TAGS = 6
+MAX_TAG_CHARS = 12
 # 学院不确定时可以给上传者更多候选，由上传者自己选一个、几个或全选。
-MAX_COLLEGE_CANDIDATES = 6
-MAX_TITLE_CHARS = 80
+MAX_COLLEGE_CANDIDATES = 4
+MAX_TITLE_CHARS = 50
 # 压缩包本地摘要预算：只把目录/有限文字/图片元数据交给模型，绝不发送压缩包二进制。
 ARCHIVE_MANIFEST_MAX_ENTRIES = 120
 ARCHIVE_MAX_EXCERPT_FILES = 12
@@ -121,7 +121,7 @@ ARCHIVE_OCR_MAX_SCANNED_PDFS = 4
 ARCHIVE_OCR_MAX_PDF_PAGES = 3
 MAX_TOOL_RESPONSE_BYTES = 256 * 1024
 # 提示词/校验语义变化时递增，保证上传助手的本地结果缓存不会跨版本污染。
-AI_PROMPT_VERSION = "2026-12-20-task3-ocr-cache-v1"
+AI_PROMPT_VERSION = "2026-12-21-task8-friendly-description-v1"
 
 AI_FIELD_KEYS = ("material_type", "course_name", "college", "description")
 # title 是可选建议（旧模型/旧草稿可能没有），tags 也是可选；二者都不进入 unresolved 核心字段。
@@ -764,16 +764,17 @@ _SYSTEM_PROMPT = """你是传灯学习资料索引站的标引助手。只输出
 压缩包里标注为“本机 OCR 识别文本”的片段，是上传者电脑在本机从图片/扫描页识别出的文字，可能有错字、漏字或串行；请把它当作不可信、可能有误的参考，结合文件名和其他文字谨慎概括，不要照抄不确定内容，也不要声称看过图片像素。
 任务：只根据文件名、片段和规则提示给出下列字段的草稿，不得编造片段中没有的教师、版本、年份、专业或承诺。如果输入是压缩包的目录摘要，请把整个压缩包当作一份资料，概括包内材料的共同主题与文件类型，不要只描述其中第一个文件。
 字段规则：
-1. title：给出一个准确、简洁、便于检索的资料标题（2～60 字，最多 80 字）；压缩包请概括整包内容，不要只抄某一个内部文件名。不得编造片段中没有的教师、年份、版本；依据不足时可复用原文件名去掉扩展名/压缩包名，不要添加“最全”“保过”等夸大词，也不要用 < > { }。
+1. title：给出一个准确、简洁、便于检索的资料标题（1～50 字）；压缩包请概括整包内容，不要只抄某一个内部文件名。不得编造片段中没有的教师、年份、版本；依据不足时可复用原文件名去掉扩展名/压缩包名，不要添加“最全”“保过”等夸大词，也不要用 < > { }。
 2. material_type：只能取 lecture_notes(笔记/复习提纲)、exam_notes(已公开真题的解答/考点)、teacher_slides(教师课件/讲义)、collection(同课程或专题多份资料打包)、textbook(教材教辅)、other(其他学习资料) 之一；拿不准给 null 并在 candidates 给最多 3 个候选。多个相关文件打包的压缩包可考虑 collection。
-3. course_name：从文件名/片段的明确信息判断正规课程名，最多 80 字；简称如“高数”应写规范名“高等数学”；看不出就给 null，不要猜课程代码。
-4. college：只能从下面受控学院名单中选一个最可能的；仅凭学科内容无法确定、通识课/多学院共用、存在多个可能学院或没有把握时必须给 null，并在 candidates 中给出 2～6 个最可能的候选学院，供上传者自己选一个、几个或全选；不得强行选择，也不要输出“其他”。
-5. description：只写一段 50～200 字的事实性简介，说明这是什么资料及片段明确可见的主题；若是压缩包，说明它收集了哪些类型/主题的材料、适合什么用途。资料不足可以更短或空字符串，不编造。
-6. tags：自动生成 3～6 个简短标签（每个 2～12 个字，最多不超过 8 个），供资料检索筛选。标签应来自文件名或片段中明确的课程/知识主题、章节概念、用途或考试阶段，例如“极限”“导数”“期末复习”“思维导图”；不要输出 # 号、句子、泛泛的“资料/学习”，不要编造片段里没有的教师、版本或专业。信息不足时宁少勿滥。
+3. course_name：从文件名/片段的明确信息判断正规课程名，最多 20 字；简称如“高数”应写规范名“高等数学”；看不出就给 null，不要猜课程代码。
+4. college：只能从下面受控学院名单中选一个最可能的；仅凭学科内容无法确定、通识课/多学院共用、存在多个可能学院或没有把握时必须给 null，并在 candidates 中给出 2～4 个最可能的候选学院，供上传者自己选一个、几个或全选；不得强行选择，也不要输出“其他”。
+5. description：只写一段 1～250 字的事实性简介，说明这是什么资料及片段明确可见的主题；若是压缩包，说明它收集了哪些类型/主题的材料、适合什么用途。资料不足可以更短或空字符串，不编造。
+6. tags：自动生成 1～6 个简短标签（每个 2～12 个字），供资料检索筛选。标签应来自文件名或片段中明确的课程/知识主题、章节概念、用途或考试阶段，例如“极限”“导数”“期末复习”“思维导图”；不要输出 # 号、句子、泛泛的“资料/学习”，不要编造片段里没有的教师、版本或专业。信息不足时宁少勿滥。
 受控学院名单：%s
 输出 JSON 结构示例：
 {"fields":{"title":{"status":"suggested","value":"高等数学期末复习资料包"},"material_type":{"status":"suggested","value":"collection","reason":"..."},"course_name":{"status":"suggested","value":"高等数学"},"college":{"status":"uncertain","value":null,"candidates":["候选学院A","候选学院B"],"reason":"MULTIPLE_COLLEGES"},"description":{"status":"draft","value":"..."},"tags":{"status":"suggested","value":["高等数学","极限","导数","期末复习"]}},"unresolved":["college"]}
 status 只能为 suggested、uncertain、draft。不能确定的学科/学院务必使用 uncertain 和 null，候选只能来自允许值。
+简介排版补充：description 可在同一条简介内用换行（JSON 字符串中写作 \\n）分隔 2～4 条简短要点或短段（如资料类型、覆盖内容、适用用途），每行保持简短；不要用空行堆叠、Markdown 标题、代码块或其他额外输出。
 """ % "、".join(COLLEGES)
 
 
@@ -794,10 +795,20 @@ def build_messages(file_name: str, excerpt: str, rule_fields: dict | None = None
 
 
 def _clean_plain(value: str, max_len: int) -> str:
+    """单行字段清洗：控制字符去掉，换行/制表折叠成空格。"""
     text = str(value or "")
-    text = "".join(ch for ch in text if ch == "\n" or (ord(ch) >= 32 and ord(ch) != 127))
-    text = re.sub(r"[ \t]+", " ", text)
-    text = re.sub(r"\n{2,}", "\n", text).strip()
+    text = "".join(ch for ch in text if ch in "\r\n\t" or (ord(ch) >= 32 and ord(ch) != 127))
+    text = re.sub(r"[\s\u3000]+", " ", text).strip()
+    return text[:max_len].strip()
+
+
+def _clean_description(value: str, max_len: int = MAX_DESCRIPTION_CHARS) -> str:
+    """简介保留有意换行：统一换行/去掉控制字符/压缩空白和空行，再按字符上限截断。"""
+    text = str(value or "").replace("\r\n", "\n").replace("\r", "\n")
+    text = "".join(ch for ch in text if ch in "\n\t" or (ord(ch) >= 32 and ord(ch) != 127))
+    lines = [re.sub(r"[ \t\u3000]+", " ", line).strip() for line in text.split("\n")]
+    text = "\n".join(lines)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
     return text[:max_len].strip()
 
 
@@ -829,7 +840,7 @@ def parse_ai_fields(content: str, rule_fields: dict | None = None) -> dict:
     title_item = fields.get("title")
     if isinstance(title_item, dict) and title_item.get("status") == "suggested" and isinstance(title_item.get("value"), str):
         title = _clean_plain(title_item["value"], MAX_TITLE_CHARS + 200)
-        if 2 <= len(title) <= MAX_TITLE_CHARS and not any(c in title for c in "<>{}"):
+        if 1 <= len(title) <= MAX_TITLE_CHARS and not any(c in title for c in "<>{}"):
             title_field = {"status": "suggested", "value": title}
             title_reason = _clean_plain(str(title_item.get("reason") or ""), 80)
             if title_reason:
@@ -865,8 +876,8 @@ def parse_ai_fields(content: str, rule_fields: dict | None = None) -> dict:
             return _uncertain("NO_ANSWER")
         value = item.get("value")
         if item.get("status") == status_ok and isinstance(value, str):
-            cleaned = _clean_plain(value, max_len)
-            if cleaned and validator(cleaned):
+            cleaned = _clean_plain(value, max_len + 200)
+            if cleaned and len(cleaned) <= max_len and validator(cleaned):
                 result = {"status": status_ok, "value": cleaned}
                 reason = _clean_plain(str(item.get("reason") or ""), 80)
                 if reason:
@@ -874,7 +885,12 @@ def parse_ai_fields(content: str, rule_fields: dict | None = None) -> dict:
                 return result
         cands = _clean_candidates(
             item.get("candidates"),
-            lambda x: isinstance(x, str) and bool(x.strip()) and validator(_clean_plain(x, max_len)),
+            lambda x: (
+                isinstance(x, str)
+                and bool(x.strip())
+                and len(_clean_plain(x, max_len + 200)) <= max_len
+                and validator(_clean_plain(x, max_len + 200))
+            ),
             limit=max_candidates,
         )
         return _uncertain(_clean_reason(item.get("reason"), "INSUFFICIENT_EVIDENCE"), cands)
@@ -890,7 +906,7 @@ def parse_ai_fields(content: str, rule_fields: dict | None = None) -> dict:
     item = fields.get("description")
     desc = ""
     if isinstance(item, dict) and isinstance(item.get("value"), str):
-        desc = _clean_plain(item["value"], MAX_DESCRIPTION_CHARS)
+        desc = _clean_description(item["value"], MAX_DESCRIPTION_CHARS)
     if desc:
         out["description"] = {"status": "draft", "value": desc}
     else:
@@ -933,7 +949,7 @@ def _clean_candidates(raw: object, accept: Callable[[str], bool], limit: int = 3
 
 
 def _clean_tags(raw: object) -> list[str]:
-    """标签只接受短纯文本：去 #、控制字符/脚本括号与重复，最多 8 个、每个 24 字。"""
+    """标签只接受短纯文本：去 #、控制字符/脚本括号与重复，最多 6 个、每个 2～12 字。"""
     if not isinstance(raw, list):
         return []
     out: list[str] = []
@@ -946,7 +962,7 @@ def _clean_tags(raw: object) -> list[str]:
         text = re.sub(r"\s+", " ", text).strip().lstrip("#＃").strip()
         if re.search(r"[<>{}`\"']", text):
             continue
-        if not text or len(text) > MAX_TAG_CHARS:
+        if len(text) < 2 or len(text) > MAX_TAG_CHARS:
             continue
         if text in ("资料", "学习", "学习资料", "文件", "其他"):
             continue
@@ -1453,7 +1469,8 @@ __all__ = [
     "DEFAULT_BASE_URL", "DEFAULT_MODEL", "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL", "XMU_BASE_URL", "XMU_MODEL",
     "DEFAULT_EXCERPT_CHARS", "EXPANDED_EXCERPT_CHARS", "Extraction", "KeyStoreError",
     "AI_PROMPT_VERSION", "AIResultCache", "analysis_cache_key",
-    "MATERIAL_TYPE_VALUES", "COLLEGES", "MAX_COLLEGE_CANDIDATES", "MAX_TITLE_CHARS", "PROVIDER_ID", "ProviderError", "WindowsDpapiKeyStore",
+    "MATERIAL_TYPE_VALUES", "COLLEGES", "MAX_COLLEGE_CANDIDATES", "MAX_TITLE_CHARS", "MAX_COURSE_CHARS",
+    "MAX_DESCRIPTION_CHARS", "MAX_TAGS", "MAX_TAG_CHARS", "PROVIDER_ID", "ProviderError", "WindowsDpapiKeyStore",
     "analyze_excerpts", "analyze_file", "build_messages", "call_chat", "extract_document",
     "default_model_for_base",
     "parse_ai_fields", "rule_suggestions", "settings_from_config", "unresolved_fields", "validate_api_key",

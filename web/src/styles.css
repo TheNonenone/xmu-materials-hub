@@ -4261,7 +4261,8 @@ html[data-theme='dark'] .seg button.active {
 .upload-page .upload-description textarea {
   width: 100%;
   min-height: 40px;
-  height: 40px;
+  height: auto;
+  max-height: 180px;
   padding-top: 5px;
   padding-bottom: 5px;
   resize: vertical;

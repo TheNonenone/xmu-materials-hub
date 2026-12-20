@@ -376,7 +376,7 @@ describe('前端页面冒烟测试', () => {
             material_type: { status: 'suggested', value: 'lecture_notes', reason: 'RULE_FILENAME_KEYWORD' },
             course_name: { status: 'suggested', value: '高等数学' },
             college: { status: 'uncertain', value: null, candidates: ['信息学院', '数学科学学院'], reason: 'MULTIPLE_COLLEGES' },
-            description: { status: 'draft', value: '围绕极限与导数整理的复习提纲。' },
+            description: { status: 'draft', value: '资料类型：复习提纲\n覆盖内容：极限与导数\n适用：期末复习' },
             tags: { status: 'suggested', value: ['极限', '导数', '期末复习'] },
           } },
           preview_url: 'https://github.com/demo/xmu-materials/releases/download/v1/preview-a.jpg',
@@ -399,7 +399,9 @@ describe('前端页面冒烟测试', () => {
     // 不确定的学院不能被当作建议值预填。
     expect((screen.getByRole('combobox', { name: '学院' }) as HTMLInputElement).value).toBe('');
     expect(screen.queryAllByRole('button', { name: /^移除学院 / })).toHaveLength(0);
-    expect((screen.getByRole('textbox', { name: '简介 1' }) as HTMLTextAreaElement).value).toContain('围绕极限');
+    const aiDescriptionBox = screen.getByRole('textbox', { name: '简介 1' }) as HTMLTextAreaElement;
+    expect(aiDescriptionBox.value).toBe('资料类型：复习提纲\n覆盖内容：极限与导数\n适用：期末复习');
+    expect(aiDescriptionBox.getAttribute('rows')).toBe('3');
     expect((screen.getByRole('textbox', { name: '标签 1' }) as HTMLInputElement).value).toBe('极限 导数 期末复习');
     const previewImg = screen.getByAltText('预览') as HTMLImageElement;
     expect(previewImg.getAttribute('src')).toBe('https://github.com/demo/xmu-materials/releases/download/v1/preview-a.jpg');

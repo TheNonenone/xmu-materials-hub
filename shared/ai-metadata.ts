@@ -50,15 +50,41 @@ export const AI_COLLEGE_VALUES = [
 ] as const;
 
 export const ASSIST_FIELD_KEYS: readonly AssistFieldKey[] = ['material_type', 'course_name', 'college', 'description'];
-/** 与 software/uploader/ai_assist.py 的 MAX_COLLEGE_CANDIDATES 保持一致。 */
-export const MAX_AI_COLLEGE_CANDIDATES = 6;
-/** 与 software/uploader/ai_assist.py 的 MAX_TITLE_CHARS 保持一致。 */
-export const MAX_AI_TITLE_CHARS = 80;
+/** 以下限制与 software/uploader/ai_assist.py 的常量/提示词保持一致。 */
+export const MAX_AI_COLLEGE_CANDIDATES = 4;
+export const MAX_AI_TITLE_CHARS = 50;
+export const MAX_AI_COURSE_CHARS = 20;
+export const MAX_AI_DESCRIPTION_CHARS = 250;
+export const MAX_AI_TAGS = 6;
+export const MAX_AI_TAG_CHARS = 12;
 
+const CONTROL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+
+/** 单行字段：换行/制表等折叠为空格，去掉控制字符。 */
 function cleanText(raw: unknown, max: number): string {
   if (typeof raw !== 'string') return '';
-  // 控制字符不进表单；其余按纯文本显示（React 自动转义）。
-  return raw.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').replace(/[ \t]+/g, ' ').trim().slice(0, max).trim();
+  return raw
+    .replace(/\r\n?|\n|\t/g, ' ')
+    .replace(CONTROL_RE, '')
+    .replace(/[ \u3000]+/g, ' ')
+    .trim()
+    .slice(0, max)
+    .trim();
+}
+
+/** AI 简介保留有意换行，统一换行符、去控制字符、压缩行内空白和多余空行。 */
+function cleanDescription(raw: unknown, max: number): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/\r\n?/g, '\n')
+    .replace(CONTROL_RE, '')
+    .split('\n')
+    .map((line) => line.replace(/[ \t\u3000]+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, max)
+    .trim();
 }
 
 function cleanReason(raw: unknown): string | undefined {
@@ -74,18 +100,18 @@ function fieldValue(key: AssistFieldKey, raw: unknown): string | null {
   }
   if (key === 'title') {
     const cleaned = cleanText(raw, MAX_AI_TITLE_CHARS + 200);
-    if (cleaned.length < 2 || cleaned.length > MAX_AI_TITLE_CHARS || /[<>{}]/.test(cleaned)) return null;
+    if (cleaned.length < 1 || cleaned.length > MAX_AI_TITLE_CHARS || /[<>{}]/.test(cleaned)) return null;
     return cleaned;
   }
   if (key === 'college') {
     return (AI_COLLEGE_VALUES as readonly string[]).includes(raw) ? raw : null;
   }
   if (key === 'course_name') {
-    const cleaned = cleanText(raw, 80);
-    if (cleaned.length < 2 || /[<>{}]/.test(cleaned)) return null;
+    const cleaned = cleanText(raw, MAX_AI_COURSE_CHARS + 200);
+    if (cleaned.length < 2 || cleaned.length > MAX_AI_COURSE_CHARS || /[<>{}]/.test(cleaned)) return null;
     return cleaned;
   }
-  return cleanText(raw, 300) || null;
+  return cleanDescription(raw, MAX_AI_DESCRIPTION_CHARS) || null;
 }
 
 /** 校验从预填/本机草稿读出的 AI 字段；返回 undefined 表示这份没有可用的 AI 草稿。 */
@@ -146,12 +172,13 @@ export function sanitizeAssistDraft(raw: unknown): AssistDraft | undefined {
     for (const item of sourceTags.value) {
       if (typeof item !== 'string') continue;
       if (/[<>{}`"']/.test(item)) continue;
-      const cleaned = cleanText(item, 80).replace(/^[#＃]+/, '').trim();
-      if (!cleaned || [...cleaned].length > 24) continue;
+      const cleaned = cleanText(item, MAX_AI_TAG_CHARS + 20).replace(/^[#＃]+/, '').trim();
+      const length = [...cleaned].length;
+      if (length < 2 || length > MAX_AI_TAG_CHARS) continue;
       if (['资料', '学习', '学习资料', '文件', '其他'].includes(cleaned)) continue;
       if (tags.some((t) => t.toLowerCase() === cleaned.toLowerCase())) continue;
       tags.push(cleaned);
-      if (tags.length >= 8) break;
+      if (tags.length >= MAX_AI_TAGS) break;
     }
   }
   if (Object.keys(fields).length === 0 && tags.length === 0) return undefined;

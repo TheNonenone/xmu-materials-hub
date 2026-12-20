@@ -93,7 +93,7 @@ function currentTerm(now: number): string {
 }
 
 function parseLinkMeta(body: Record<string, unknown>): LinkMeta {
-  const title = str(body.title, 'title', { min: 2, max: 120 });
+  const title = str(body.title, 'title', { min: 1, max: 120 });
   const materialType = String(body.material_type ?? '');
   if (!(MATERIAL_TYPE_VALUES as readonly string[]).includes(materialType)) {
     fail(400, 'BAD_REQUEST', '请选择资料类型');

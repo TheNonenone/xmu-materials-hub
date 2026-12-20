@@ -5,6 +5,14 @@ import {
   setPendingPrefill,
   takePendingPrefill,
 } from '../web/src/lib/uploader-prefill';
+import {
+  MAX_AI_COLLEGE_CANDIDATES,
+  MAX_AI_COURSE_CHARS,
+  MAX_AI_DESCRIPTION_CHARS,
+  MAX_AI_TAG_CHARS,
+  MAX_AI_TAGS,
+  MAX_AI_TITLE_CHARS,
+} from '../shared/ai-metadata';
 
 const URL_A = 'https://github.com/TheNonenone/xmu-materials/releases/download/v1.0/20261129-213114-1.pdf';
 const URL_B = 'https://github.com/TheNonenone/xmu-materials/releases/download/v1.0/20261129-213114-2.zip';
@@ -173,10 +181,33 @@ describe('上传助手预填 v2：只接受白名单 AI 草稿', () => {
     const assist = result.rows[0]!.assist;
     expect(assist?.fields.material_type).toBeUndefined();
     expect(assist?.fields.college).toBeUndefined();
-    expect(assist?.fields.description?.value?.length).toBeLessThanOrEqual(300);
+    expect(assist?.fields.description?.value?.length).toBeLessThanOrEqual(250);
+    expect(MAX_AI_DESCRIPTION_CHARS).toBe(250);
   });
 
-  it('学院不确定时最多保留 6 个受控候选供上传者多选或全选', async () => {
+  it('AI 多行简介保留换行并统一 CRLF/空白；单行字段的换行折叠为空格，课程上限 20 字', async () => {
+    const raw = JSON.stringify({
+      v: 2,
+      rows: [[URL_A, '笔记.pdf', { assist: { fields: {
+        title: { status: 'suggested', value: '高等数学\n期末复习' },
+        course_name: { status: 'suggested', value: '高等数学' },
+        description: { status: 'draft', value: '  资料类型：课堂笔记  \r\n覆盖内容：极限、导数\r\n\r\n\r\n适用：期末复习\t优先  \u0000 ' },
+      } } }]],
+    });
+    const row = (await decodePrefillPayload(`j:${encodeBase64Url(new TextEncoder().encode(raw))}`, 100)).rows[0]!;
+    expect(row.assist?.fields.description?.value).toBe('资料类型：课堂笔记\n覆盖内容：极限、导数\n\n适用：期末复习 优先');
+    expect(row.assist?.fields.title?.value).toBe('高等数学 期末复习');
+    const courseOk = '课'.repeat(20);
+    const okRaw = JSON.stringify({ v: 2, rows: [[URL_A, '笔记.pdf', { assist: { fields: { course_name: { status: 'suggested', value: courseOk } } } }]] });
+    const ok = (await decodePrefillPayload(`j:${encodeBase64Url(new TextEncoder().encode(okRaw))}`, 100)).rows[0]!;
+    expect(ok.assist?.fields.course_name?.value).toBe(courseOk);
+    const longRaw = JSON.stringify({ v: 2, rows: [[URL_A, '笔记.pdf', { assist: { fields: { course_name: { status: 'suggested', value: '课'.repeat(21) } } } }]] });
+    const tooLong = (await decodePrefillPayload(`j:${encodeBase64Url(new TextEncoder().encode(longRaw))}`, 100)).rows[0]!;
+    expect(tooLong.assist).toBeUndefined();
+    expect(MAX_AI_COURSE_CHARS).toBe(20);
+  });
+
+  it('学院不确定时最多保留 4 个受控候选供上传者多选或全选', async () => {
     const candidates = ['信息学院', '数学科学学院', '外文学院', '法学院', '经济学院', '管理学院', '医学院', '坏学院'];
     const raw = JSON.stringify({
       v: 2,
@@ -185,9 +216,10 @@ describe('上传助手预填 v2：只接受白名单 AI 草稿', () => {
     const result = await decodePrefillPayload(`j:${encodeBase64Url(new TextEncoder().encode(raw))}`, 100);
     expect(result.rows[0]!.assist?.fields.college).toEqual({
       status: 'uncertain',
-      candidates: candidates.slice(0, 6),
+      candidates: candidates.slice(0, 4),
       reason: 'MULTIPLE_COLLEGES',
     });
+    expect(MAX_AI_COLLEGE_CANDIDATES).toBe(4);
   });
 
   it('AI 标题建议是可选白名单字段：旧草稿没有也兼容，合法建议保留，非法建议忽略', async () => {
@@ -198,15 +230,20 @@ describe('上传助手预填 v2：只接受白名单 AI 草稿', () => {
     const okRow = await decode({ title: { status: 'suggested', value: '  线性代数期末复习资料包  ' }, course_name: { status: 'suggested', value: '线性代数' } });
     expect(okRow.assist?.fields.title).toEqual({ status: 'suggested', value: '线性代数期末复习资料包' });
     expect(okRow.assist?.unresolved).not.toContain('title');
+    const oneChar = await decode({ title: { status: 'suggested', value: '题' }, course_name: { status: 'suggested', value: '线性代数' } });
+    expect(oneChar.assist?.fields.title).toEqual({ status: 'suggested', value: '题' });
+    const joined = await decode({ title: { status: 'suggested', value: '高数\n期末 复习' } });
+    expect(joined.assist?.fields.title?.value).toBe('高数 期末 复习');
     const legacy = await decode({ course_name: { status: 'suggested', value: '高等数学' } });
     expect(legacy.assist?.fields.title).toBeUndefined();
-    for (const bad of ['', '短', '<script>alert(1)</script>', '题'.repeat(81)]) {
+    for (const bad of ['', '   ', '<script>alert(1)</script>', '题'.repeat(MAX_AI_TITLE_CHARS + 1)]) {
       const row = await decode({ title: { status: 'suggested', value: bad }, course_name: { status: 'suggested', value: '高等数学' } });
       expect(row.assist?.fields.title).toBeUndefined();
       expect(row.assist?.fields.course_name?.value).toBe('高等数学');
     }
     const wrongStatus = await decode({ title: { status: 'uncertain', value: '线性代数复习资料' } });
     expect(wrongStatus.assist?.fields.title).toBeUndefined();
+    expect(MAX_AI_TITLE_CHARS).toBe(50);
   });
 
   it('v1 不接受夹带的第三项草稿；未知版本仍拒绝', async () => {
@@ -224,14 +261,20 @@ describe('上传助手预填 v2：只接受白名单 AI 草稿', () => {
         assist: {
           fields: {
             material_type: { status: 'suggested', value: 'lecture_notes' },
-            tags: { status: 'suggested', value: ['#极限', '极限', '导数', '资料', '<script>', '这是一条明显超过二十四个字符限制的标签不应该被保留下来', '期末复习'] },
+            tags: { status: 'suggested', value: [
+              '#极限', '极限', '导数', '资料', '<script>', '这是一条明显超过十二个字符限制的标签不应该被保留下来', '期末复习',
+              '矩阵', '行列式', '特征值', '概率论', '单', '标'.repeat(13),
+            ] },
           },
         },
         preview_url: 'https://github.com/demo/xmu-materials/releases/download/v1/preview-timestamp.jpg',
       }]],
     });
     const result = await decodePrefillPayload(`j:${encodeBase64Url(new TextEncoder().encode(raw))}`, 100);
-    expect(result.rows[0]!.assist?.tags).toEqual(['极限', '导数', '期末复习']);
+    expect(result.rows[0]!.assist?.tags).toEqual(['极限', '导数', '期末复习', '矩阵', '行列式', '特征值']);
+    expect(result.rows[0]!.assist?.tags?.every((t) => [...t].length >= 2 && [...t].length <= MAX_AI_TAG_CHARS)).toBe(true);
+    expect(MAX_AI_TAGS).toBe(6);
+    expect(MAX_AI_TAG_CHARS).toBe(12);
     expect(result.rows[0]!.preview_url).toBe('https://github.com/demo/xmu-materials/releases/download/v1/preview-timestamp.jpg');
   });
 
