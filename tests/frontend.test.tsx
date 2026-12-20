@@ -180,6 +180,7 @@ function route(url: URL): Response {
     });
   if (p === '/api/courses') return json({ items: [] });
   if (p === '/api/materials') return json({ items: [{ ...material, preview_url: listPreviewUrl }], total: 1, page: 1, size: 20 });
+  if (p === '/api/materials/ai-screen/cache') return json({ result: null });
   if (/^\/api\/materials\/[^/]+$/.test(p)) return json({ item: materialOverride ?? material });
   if (p === '/api/submissions/mine') return json({ items: [] });
   if (p === '/api/review/queue') return json({ items: [], total: 0 });
@@ -257,11 +258,16 @@ describe('前端页面冒烟测试', () => {
     expect(screen.getByPlaceholderText('资料名、课程、教师等')).toBeTruthy();
     expect(screen.getByRole('option', { name: '下载量' })).toBeTruthy();
     expect(screen.getByRole('option', { name: '点赞量' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '教材' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '其他' })).toBeTruthy();
-    const formGroup = screen.getByRole('group', { name: '链接形式' });
-    expect(within(formGroup).getByRole('button', { name: '仓库' })).toBeTruthy();
-    expect(within(formGroup).getByRole('button', { name: '其他链接' })).toBeTruthy();
+    // task_9：资料分类按钮与链接形式按钮整体不再显示；卡片上的类型/链接徽标仍保留。
+    expect(screen.queryByRole('tablist', { name: '资料类型' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: '教材' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: '其他' })).toBeNull();
+    expect(screen.queryByRole('group', { name: '链接形式' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '仓库' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '其他链接' })).toBeNull();
+    expect(screen.queryByText('链接形式')).toBeNull();
+    expect(screen.getAllByText('笔记').length).toBeGreaterThan(0);
+    expect(screen.getByRole('combobox', { name: '排序' })).toBeTruthy();
     expect(screen.queryByText(/学期/)).toBeNull();
   });
 
@@ -469,13 +475,15 @@ describe('前端页面冒烟测试', () => {
     expect(urls).not.toContain('/api/materials/related');
   });
 
-  it('DeepSeek 主通道：搜索后显示「原词搜索」「AI智筛」两个按钮并切换结果，清除 Key 后恢复原词视图', async () => {
+  it('DeepSeek 主通道：搜索后显示「原词搜索」「AI智筛」两个按钮并切换结果，成功结果回存；清除 Key 后仍可查看此前结果', async () => {
     const aiCalls: { url: string; init?: RequestInit }[] = [];
     const candidateBodies: Record<string, unknown>[] = [];
+    const cacheSaveBodies: Record<string, unknown>[] = [];
     const paths: string[] = [];
     const fakeKey = 'sk-browser-test-only';
     const aiHit = { ...material, id: 'm-ai', title: 'AI 判定命中的微积分资料' };
     const aiMiss = { ...material, id: 'm-no', title: '不相关的线性代数试卷' };
+    const baseGeneratedAt = Math.floor(new Date('2026-12-21T03:45:00+08:00').getTime() / 1000);
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (raw.startsWith('https://api.deepseek.com/')) {
@@ -486,6 +494,25 @@ describe('前端页面冒烟测试', () => {
       paths.push(url.pathname);
       const bodyText = typeof init?.body === 'string' ? init.body : '';
       expect(bodyText).not.toContain(fakeKey);
+      if (url.pathname === '/api/materials/ai-screen/cache') {
+        if ((init?.method ?? 'GET') === 'GET') return json({ result: null });
+        const saveBody = JSON.parse(bodyText || '{}') as Record<string, unknown>;
+        cacheSaveBodies.push(saveBody);
+        const saveNo = cacheSaveBodies.length;
+        return json({
+          result: {
+            items: [{ ref: 'c1', item: aiHit, reason: '标题与简介符合微积分复习需求' }],
+            total: saveBody.total,
+            eligible: saveBody.eligible,
+            recalled: saveBody.recalled,
+            limit: 80,
+            model: 'deepseek-flash',
+            mode: 'ai_screening',
+            provider: 'deepseek',
+            generated_at: baseGeneratedAt + (saveNo - 1) * 60,
+          },
+        });
+      }
       if (url.pathname === '/api/materials/ai-candidates') {
         candidateBodies.push(JSON.parse(bodyText || '{}') as Record<string, unknown>);
         return json({
@@ -525,6 +552,9 @@ describe('前端页面冒烟测试', () => {
     expect(screen.queryByText('不相关的线性代数试卷')).toBeNull();
     expect(screen.getByText(/依据：.*标题与简介符合微积分复习需求/)).toBeTruthy();
     expect(screen.getByText('从 2 条候选中筛出 1 条，可能漏选或误判。')).toBeTruthy();
+    expect(screen.getByText(/结果生成于 2026-12-21 03:45（北京时间）/)).toBeTruthy();
+    expect(screen.queryByText('此前结果')).toBeNull();
+    expect(screen.getByRole('button', { name: '重新 AI 智筛' })).toBeTruthy();
     expect(screen.queryByText('高数 A 期末复习提纲')).toBeNull();
     expect((screen.getByRole('button', { name: 'AI智筛' }) as HTMLButtonElement).getAttribute('aria-pressed')).toBe('true');
     // 点回原词搜索，原词结果与分页照旧，不与 AI 结果混在一起。
@@ -537,6 +567,31 @@ describe('前端页面冒烟测试', () => {
     expect(candidateBodies[0]!.q).toBe('高数');
     expect('college' in candidateBodies[0]!).toBe(false);
     expect(JSON.stringify(candidateBodies)).not.toContain(fakeKey);
+    expect(cacheSaveBodies).toHaveLength(1);
+    expect(cacheSaveBodies[0]).toMatchObject({
+      q: '高数',
+      type: '',
+      form: '',
+      items: [{ id: 'm-ai', reason: '标题与简介符合微积分复习需求' }],
+      total: 2,
+      eligible: 200,
+      recalled: 2,
+    });
+    expect(Object.keys((cacheSaveBodies[0]!.items as Record<string, unknown>[])[0]!).sort()).toEqual(['id', 'reason']);
+    expect(JSON.stringify(cacheSaveBodies)).not.toContain(fakeKey);
+    // 用户明确点击“重新 AI 智筛”：绕过本页 10 分钟内存缓存，真实再次请求模型并覆盖共享缓存。
+    fireEvent.click(screen.getByRole('button', { name: 'AI智筛' }));
+    fireEvent.click(screen.getByRole('button', { name: '重新 AI 智筛' }));
+    await waitFor(() => expect(aiCalls).toHaveLength(2));
+    await waitFor(() => expect(screen.getByText(/结果生成于 2026-12-21 03:46（北京时间）/)).toBeTruthy());
+    expect(candidateBodies).toHaveLength(2);
+    expect(cacheSaveBodies).toHaveLength(2);
+    expect(cacheSaveBodies[1]).toMatchObject({
+      q: '高数',
+      items: [{ id: 'm-ai', reason: '标题与简介符合微积分复习需求' }],
+    });
+    expect(screen.getByText('AI 判定命中的微积分资料')).toBeTruthy();
+    expect(screen.queryByText('此前结果')).toBeNull();
     expect(aiCalls[0]!.url).toBe('https://api.deepseek.com/chat/completions');
     const requestBody = JSON.parse(String(aiCalls[0]!.init?.body));
     expect(requestBody.model).toBe('deepseek-flash');
@@ -548,11 +603,19 @@ describe('前端页面冒烟测试', () => {
     expect(new Headers(aiCalls[0]!.init?.headers).get('authorization')).toBe(`Bearer ${fakeKey}`);
     expect(String(aiCalls[0]!.init?.body)).not.toContain(fakeKey);
     expect(document.body.textContent).not.toContain(fakeKey);
-    // 清除 Key 后停用 AI，两个按钮与旧 AI 结果消失，原词搜索仍在。
+    // 清除 Key 后仅停用再次调用 AI 的能力；刚生成的共享缓存结果仍可查看，并标为“此前结果”。
     fireEvent.click(screen.getByRole('button', { name: '清除 Key' }));
     await waitFor(() => expect(screen.getByText('未配置')).toBeTruthy());
-    expect(screen.queryByRole('button', { name: 'AI智筛' })).toBeNull();
+    expect(screen.getByRole('button', { name: '原词搜索' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'AI智筛' })).toBeTruthy();
+    expect(screen.getByText('AI 判定命中的微积分资料')).toBeTruthy();
+    expect(screen.getByText('此前结果')).toBeTruthy();
+    expect(screen.getByText(/结果生成于 2026-12-21 03:46（北京时间）/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '重新 AI 智筛' })).toBeTruthy();
+    expect(aiCalls).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: '原词搜索' }));
     expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: /AI 智筛结果/ })).toBeNull();
   });
 
   it('只填写 Key 不点保存，直接搜索会自动启用，出现两个按钮并可切到 AI智筛（计网场景）', async () => {
@@ -610,11 +673,12 @@ describe('前端页面冒烟测试', () => {
     expect(document.body.textContent).not.toContain(fakeKey);
   });
 
-  it('免费通道已换成 Worker AI：选择后自动启用、无需 Key，只请求同源 /api/materials/ai-screen，切回主通道恢复未配置', async () => {
+  it('Worker AI 免费通道：缓存未命中时自动同源精排；切回主通道停用后仍保留此前结果供查看', async () => {
     const workerCalls: { url: string; init?: RequestInit }[] = [];
     const paths: string[] = [];
     const deepCalls: string[] = [];
     const workerHit = { ...material, id: 'm-worker', title: 'Worker AI 精排命中的高数资料' };
+    const generatedAt = Math.floor(new Date('2026-12-21T04:10:00+08:00').getTime() / 1000);
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (raw.startsWith('https://api.deepseek.com/')) {
@@ -633,6 +697,9 @@ describe('前端页面冒烟测试', () => {
           limit: 80,
           model: 'GLM-4.7-Flash',
           mode: 'worker_ai_rerank',
+          provider: 'worker-ai',
+          generated_at: generatedAt,
+          cached: false,
         });
       }
       return route(url);
@@ -656,23 +723,221 @@ describe('前端页面冒烟测试', () => {
     expect(screen.getByText(/用完自动停用/)).toBeTruthy();
     const workerBody = JSON.parse(String(workerCalls[0]!.init?.body));
     expect(workerBody).toMatchObject({ q: '高数', type: '', form: '' });
+    expect('refresh' in workerBody).toBe(false);
     expect(deepCalls).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'AI智筛' }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 智筛结果（1 条）' })).toBeTruthy());
     expect(screen.getByText('Worker AI 精排命中的高数资料')).toBeTruthy();
     expect(screen.getByText('依据：期末复习资料与高数目标匹配')).toBeTruthy();
     expect(screen.getByText('从 34 条候选中筛出 1 条，可能漏选或误判。')).toBeTruthy();
+    expect(screen.getByText(/结果生成于 2026-12-21 04:10（北京时间）/)).toBeTruthy();
+    expect(screen.queryByText('此前结果')).toBeNull();
+    expect(screen.getByRole('button', { name: '重新 AI 智筛' })).toBeTruthy();
     expect(paths).toContain('/api/materials/ai-screen');
     expect(paths).not.toContain('/api/materials/ai-candidates');
     expect(paths).not.toContain('/api/materials/related');
     expect(document.body.textContent).not.toContain('硅基流动');
     expect(document.body.textContent).not.toContain('Qwen3-8B');
-    // 切回主通道：Worker 结果消失、AI 停用，等待重新填自己的 DeepSeek Key。
+    // 切回主通道：AI 停用、等待重新填 DeepSeek Key；成功结果已在共享缓存，仍可查看并显示此前产生日期。
     fireEvent.click(deepRadio);
     await waitFor(() => expect(screen.getByLabelText('DeepSeek API Key')).toBeTruthy());
-    expect(screen.queryByText('Worker AI 精排命中的高数资料')).toBeNull();
+    expect(screen.getByText('Worker AI 精排命中的高数资料')).toBeTruthy();
+    expect(screen.getByText('此前结果')).toBeTruthy();
+    expect(screen.getByText(/结果生成于 2026-12-21 04:10（北京时间）/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '原词搜索' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'AI智筛' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '重新 AI 智筛' })).toBeTruthy();
     expect(screen.queryByRole('checkbox', { name: '启用 AI 智筛' })).toBeNull();
     expect(deepCalls).toHaveLength(0);
+    expect(workerCalls).toHaveLength(1);
+  });
+
+  it('未启用 AI 的 B 搜索同一关键词也直接看到共享缓存与产生日期；点重筛只提示启用，不调用模型', async () => {
+    const cachedAt = Math.floor(new Date('2026-12-21T02:05:00+08:00').getTime() / 1000);
+    const sharedHit = { ...material, id: 'm-shared', title: 'A 用 AI 智筛留下的大物结果' };
+    const cached = {
+      items: [{ ref: 'c1', item: sharedHit, reason: 'A 此前确认符合大物复习目标' }],
+      total: 34,
+      eligible: 34,
+      recalled: 34,
+      limit: 80,
+      model: 'GLM-4.7-Flash',
+      mode: 'worker_ai_rerank',
+      provider: 'worker-ai',
+      generated_at: cachedAt,
+    };
+    const apiCalls: { method: string; path: string }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (raw.startsWith('https://api.deepseek.com/')) throw new Error('未启用 AI 不应调用外部模型');
+      const url = new URL(raw, 'http://127.0.0.1:8787');
+      const method = init?.method ?? 'GET';
+      apiCalls.push({ method, path: url.pathname });
+      if (url.pathname === '/api/materials/ai-screen/cache') {
+        expect(method).toBe('GET');
+        return json({ result: cached });
+      }
+      return route(url);
+    }));
+    renderAt('/search?q=大物');
+    await waitFor(() => expect(screen.getByText('A 用 AI 智筛留下的大物结果')).toBeTruthy());
+    expect(screen.getByRole('heading', { name: 'AI 智筛结果（1 条）' })).toBeTruthy();
+    expect(screen.getByText('此前结果')).toBeTruthy();
+    expect(screen.getByText(/结果生成于 2026-12-21 02:05（北京时间）/)).toBeTruthy();
+    expect(screen.getByText(/依据：.*A 此前确认符合大物复习目标/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '原词搜索' }).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: 'AI智筛' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByText('高数 A 期末复习提纲')).toBeNull();
+    expect(apiCalls.some((c) => c.method === 'POST' && c.path.startsWith('/api/materials/ai-screen'))).toBe(false);
+    expect(screen.queryByRole('radio')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '重新 AI 智筛' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '收起 AI 智筛设置' })).toBeTruthy());
+    expect(screen.getByText(/重新筛选需先启用 AI：填写 DeepSeek API Key，或切换到 Worker AI 免费通道/)).toBeTruthy();
+    expect(screen.getByText('A 用 AI 智筛留下的大物结果')).toBeTruthy();
+    expect(screen.getByText(/结果生成于 2026-12-21 02:05（北京时间）/)).toBeTruthy();
+    expect(apiCalls.some((c) => c.method === 'POST' && c.path.startsWith('/api/materials/ai-screen'))).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: '原词搜索' }));
+    expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
+    expect(screen.getByText('原词结果 · 共 1 条')).toBeTruthy();
+  });
+
+  it('B 开启 Worker AI 且存在共享缓存时先显示旧结果不自动重筛；点击重新 AI 智筛才带 refresh:true 调用并覆盖', async () => {
+    const firstAt = Math.floor(new Date('2026-12-21T03:45:00+08:00').getTime() / 1000);
+    const secondAt = Math.floor(new Date('2026-12-21T04:20:00+08:00').getTime() / 1000);
+    const oldHit = { ...material, id: 'm-old-ai', title: 'A 之前筛出的旧结果' };
+    const newHit = { ...material, id: 'm-new-ai', title: 'B 重筛后的新结果' };
+    const cached = {
+      items: [{ ref: 'c1', item: oldHit, reason: 'A 当时给出的旧依据' }],
+      total: 34,
+      eligible: 34,
+      recalled: 34,
+      limit: 80,
+      model: 'GLM-4.7-Flash',
+      mode: 'worker_ai_rerank',
+      provider: 'worker-ai',
+      generated_at: firstAt,
+    };
+    const fresh = {
+      ...cached,
+      items: [{ ref: 'c1', item: newHit, reason: 'B 重筛后的新依据' }],
+      generated_at: secondAt,
+      cached: false,
+    };
+    const screenPosts: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (raw.startsWith('https://api.deepseek.com/')) throw new Error('Worker AI 不应调用 DeepSeek');
+      const url = new URL(raw, 'http://127.0.0.1:8787');
+      if (url.pathname === '/api/materials/ai-screen/cache') {
+        expect(init?.method ?? 'GET').toBe('GET');
+        return json({ result: cached });
+      }
+      if (url.pathname === '/api/materials/ai-screen') {
+        const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as Record<string, unknown>;
+        screenPosts.push(body);
+        return json(fresh);
+      }
+      return route(url);
+    }));
+    renderAt('/search?q=大物');
+    await waitFor(() => expect(screen.getByText('A 之前筛出的旧结果')).toBeTruthy());
+    expect(screen.getByText('此前结果')).toBeTruthy();
+    expect(screen.getByText(/结果生成于 2026-12-21 03:45（北京时间）/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'AI智筛' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('checkbox', { name: '启用 AI 智筛' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'AI 智筛设置' }));
+    fireEvent.click(screen.getByRole('radio', { name: /Worker AI/ }));
+    await waitFor(() => expect((screen.getByRole('checkbox', { name: '启用 AI 智筛' }) as HTMLInputElement).checked).toBe(true));
+    // 已开启 AI 但命中缓存：不自动重新精排，仍优先展示旧结果与旧日期。
+    expect(screenPosts).toHaveLength(0);
+    expect(screen.getByText('A 之前筛出的旧结果')).toBeTruthy();
+    expect(screen.getByText('此前结果')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '重新 AI 智筛' }));
+    await waitFor(() => expect(screen.getByText('B 重筛后的新结果')).toBeTruthy());
+    expect(screenPosts).toHaveLength(1);
+    expect(screenPosts[0]).toMatchObject({ q: '大物', type: '', form: '', refresh: true });
+    expect(screen.queryByText('A 之前筛出的旧结果')).toBeNull();
+    expect(screen.getByText(/依据：B 重筛后的新依据/)).toBeTruthy();
+    expect(screen.getByText(/结果生成于 2026-12-21 04:20（北京时间）/)).toBeTruthy();
+    expect(screen.queryByText('此前结果')).toBeNull();
+  });
+
+  it('DeepSeek 已启用且命中缓存时先显示旧结果、不请求模型；主动重筛失败后保留旧结果并提示', async () => {
+    const cachedAt = Math.floor(new Date('2026-12-21T02:30:00+08:00').getTime() / 1000);
+    const oldHit = { ...material, id: 'm-cached-physics', title: '此前缓存的物理复习提纲' };
+    const cached = {
+      items: [{ ref: 'c1', item: oldHit, reason: 'A 之前用 DeepSeek 筛出的依据' }],
+      total: 34,
+      eligible: 34,
+      recalled: 34,
+      limit: 80,
+      model: 'deepseek-flash',
+      mode: 'ai_screening',
+      provider: 'deepseek',
+      generated_at: cachedAt,
+    };
+    const fakeKey = 'sk-browser-test-only';
+    const aiCalls: RequestInit[] = [];
+    const candidatePosts: Record<string, unknown>[] = [];
+    const cacheSaves: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (raw.startsWith('https://api.deepseek.com/')) {
+        aiCalls.push(init ?? {});
+        return json({ error: { message: 'temporary upstream outage' } }, 503);
+      }
+      const url = new URL(raw, 'http://127.0.0.1:8787');
+      const bodyText = typeof init?.body === 'string' ? init.body : '';
+      expect(bodyText).not.toContain(fakeKey);
+      if (url.pathname === '/api/materials/ai-screen/cache') {
+        if ((init?.method ?? 'GET') === 'GET') return json({ result: cached });
+        cacheSaves.push(JSON.parse(bodyText || '{}') as Record<string, unknown>);
+        throw new Error('重筛失败不应回存覆盖');
+      }
+      if (url.pathname === '/api/materials/ai-candidates') {
+        candidatePosts.push(JSON.parse(bodyText || '{}') as Record<string, unknown>);
+        return json({
+          candidates: [{
+            ref: 'c1',
+            item: oldHit,
+            profile: { ref: 'c1', title: oldHit.title, type: '笔记', course: '大学物理 · phys101', college: '物理科学与技术学院', tags: ['物理'], description: '大学物理复习。' },
+          }],
+          total: 34, eligible: 34, recalled: 1, limit: 80, mode: 'ai_screening',
+        });
+      }
+      return route(url);
+    }));
+    renderAt('/search?q=大物');
+    await waitFor(() => expect(screen.getByText('此前缓存的物理复习提纲')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'AI 智筛设置' }));
+    fireEvent.change(screen.getByLabelText('DeepSeek API Key'), { target: { value: fakeKey } });
+    fireEvent.click(screen.getByRole('button', { name: '保存并启用' }));
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: '启用 AI 智筛' })).toBeTruthy());
+    // 已启用 DeepSeek 但命中共享缓存：不自动调用候选接口或 DeepSeek，继续展示旧结果。
+    expect(screen.getByText('此前缓存的物理复习提纲')).toBeTruthy();
+    expect(screen.getByText('此前结果')).toBeTruthy();
+    expect(screen.getByText(/结果生成于 2026-12-21 02:30（北京时间）/)).toBeTruthy();
+    expect(aiCalls).toHaveLength(0);
+    expect(candidatePosts).toHaveLength(0);
+    expect(document.body.textContent).not.toContain(fakeKey);
+
+    fireEvent.click(screen.getByRole('button', { name: '重新 AI 智筛' }));
+    await waitFor(() => expect(screen.getByText(/重新筛选未成功：.*已保留此前结果/)).toBeTruthy());
+    expect(aiCalls).toHaveLength(1);
+    expect(candidatePosts).toHaveLength(1);
+    expect(candidatePosts[0]).toMatchObject({ q: '大物', type: '', form: '' });
+    expect(cacheSaves).toHaveLength(0);
+    expect(screen.getByRole('heading', { name: 'AI 智筛结果（1 条）' })).toBeTruthy();
+    expect(screen.getByText('此前缓存的物理复习提纲')).toBeTruthy();
+    expect(screen.getByText('此前结果')).toBeTruthy();
+    expect(screen.getByText(/结果生成于 2026-12-21 02:30（北京时间）/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '重新 AI 智筛' })).toBeTruthy();
+    expect(document.body.textContent).not.toContain(fakeKey);
+    expect(document.body.textContent).not.toContain('temporary upstream outage');
   });
 
   it('AI 智筛失败只提示原因，原词结果仍可切回查看', async () => {

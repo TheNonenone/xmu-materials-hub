@@ -117,19 +117,55 @@ export interface AiScreenedItem {
   reason: string;
 }
 
-/** Worker AI 服务端精排结果：前端只渲染，不接触平台 Key。 */
-export interface AiWorkerScreenResponse {
+/** AI 智筛的一条完整结果：可来自刚刚的筛选，也可来自共享缓存。 */
+export interface AiScreenResult {
   items: AiScreenedItem[];
   total: number;
   eligible: number;
   recalled: number;
   limit: number;
   model: string;
-  mode: 'worker_ai_rerank';
+  mode: 'ai_screening' | 'worker_ai_rerank';
+  provider: SearchAiProviderId;
+  /** 产生时间（Unix 秒），由服务端在成功产出／写入缓存时记录。 */
+  generated_at: number;
+}
+
+/** Worker AI 服务端精排结果：前端只渲染，不接触平台 Key。 */
+export interface AiWorkerScreenResponse extends AiScreenResult {
+  /** true 表示本次请求直接返回了此前保存的结果，没有重新调用模型。 */
+  cached?: boolean;
+}
+
+/** 共享缓存查询结果；没有缓存时为 null（不是错误）。 */
+export interface AiScreenCacheResponse {
+  result: AiScreenResult | null;
+}
+
+/** DeepSeek BYOK 成功筛选后回存的只有白名单条目的 id 与清洗后的理由，不含 Key。 */
+export interface AiScreenCacheSaveItem {
+  id: string;
+  reason: string;
+}
+
+export interface AiScreenCacheSaveResponse {
+  result: AiScreenResult;
 }
 
 const INVISIBLE_RE = /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g;
 const CONTROL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
+
+/** AI 检索目标的规范化（也用于共享缓存的查询键）：全半角统一、去不可见/控制字符、合并空白。 */
+export function normalizeAiSearchQuery(raw: unknown): string {
+  return typeof raw === 'string'
+    ? raw.normalize('NFKC').replace(INVISIBLE_RE, '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300).trim()
+    : '';
+}
+
+/** 单条 AI 依据的安全文本：去标签尖括号/控制字符，合并空白并限长。 */
+export function sanitizeAiReason(raw: unknown): string {
+  return typeof raw === 'string' ? cleanPlain(raw, AI_REASON_MAX_CHARS, true) : '';
+}
 
 /** 去掉控制/零宽字符、合并空白并限长；不执行/解释其中的任何标记。 */
 function cleanPlain(raw: unknown, max: number, stripAngles = false): string {
@@ -216,9 +252,7 @@ export function buildAiScreeningMessages(
   query: unknown,
   candidates: readonly AiCandidateProfile[],
 ): Array<{ role: 'system' | 'user'; content: string }> {
-  const goal = typeof query === 'string'
-    ? query.normalize('NFKC').replace(INVISIBLE_RE, '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300)
-    : '';
+  const goal = normalizeAiSearchQuery(query);
   const safeCandidates = candidates.slice(0, MAX_AI_CANDIDATES).map((c) => ({
     ref: cleanPlain(c.ref, 16, true),
     title: prepareTitleForAI(c.title),
@@ -281,9 +315,7 @@ export function parseAiScreeningContent(content: unknown, allowedRefs: Iterable<
     if (!allowed.has(ref) || seen.has(ref)) continue;
     seen.add(ref);
     const rawReason = (item as { reason?: unknown }).reason;
-    const reason = typeof rawReason === 'string'
-      ? cleanPlain(rawReason, AI_REASON_MAX_CHARS, true)
-      : '';
+    const reason = sanitizeAiReason(rawReason);
     out.push({ ref, reason });
     if (out.length >= MAX_AI_MATCHES) break;
   }

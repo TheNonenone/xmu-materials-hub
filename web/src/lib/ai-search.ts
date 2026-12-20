@@ -72,6 +72,8 @@ export interface ScreenQueryOptions {
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
   now?: () => number;
+  /** 用户主动“重新 AI 智筛”时绕过本页内存缓存，真实重新请求模型。 */
+  bypassCache?: boolean;
 }
 
 /**
@@ -103,9 +105,11 @@ export async function screenSearchCandidates(
   // 键包含实际发送的端点、模型、系统提示词、当前查询和清洗后的候选画像；
   // 候选/提示词/端点变化都会重新请求，不把旧上下文或旧结果串到新问题里。
   const cacheKey = JSON.stringify({ model, baseUrl, messages });
-  const hit = screeningCache.get(cacheKey);
-  if (hit && hit.expires > now()) return hit.matches.map((m) => ({ ...m }));
-  if (hit) screeningCache.delete(cacheKey);
+  if (!options.bypassCache) {
+    const hit = screeningCache.get(cacheKey);
+    if (hit && hit.expires > now()) return hit.matches.map((m) => ({ ...m }));
+    if (hit) screeningCache.delete(cacheKey);
+  }
 
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? 25_000;

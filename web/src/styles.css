@@ -4344,7 +4344,36 @@ html[data-theme='dark'] .seg button.active {
 }
 
 .ai-result-tabs {
+  display: flex;
+  width: 100%;
   margin-bottom: 12px;
+  border-radius: 12px;
+  box-sizing: border-box;
+}
+
+.ai-result-tabs button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 16px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.ai-result-panel .page-head {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}
+
+.ai-result-generated {
+  margin-top: 4px;
+}
+
+.ai-rerun-btn {
+  flex: 0 0 auto;
 }
 
 .ai-result-panel .page-head::after {

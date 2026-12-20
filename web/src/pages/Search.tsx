@@ -7,7 +7,7 @@ import { isReloadNavigation } from '../lib/navigation';
 import { addRecentSearch, clearRecentSearches, readRecentSearches } from '../lib/recent';
 import { Card, Empty, ErrorBox, Loading, Pager, ZoomableImage, formatBytes } from '../ui';
 import { PublicSummaryPanel } from '../PublicSummary';
-import { LINK_FORM_META, linkFormLabel } from '../../../shared/link-form';
+import { linkFormLabel } from '../../../shared/link-form';
 import { MATERIAL_TYPES, type MaterialListItem, type Paginated } from '../../../shared/types';
 import { courseLabel } from '../../../shared/naming';
 import { collegeDisplay } from '../../../shared/colleges';
@@ -18,25 +18,42 @@ import {
   SEARCH_AI_PROVIDER_LIST,
   selectAiCandidates,
   type AiCandidatesResponse,
-  type AiScreenedItem,
+  type AiScreenCacheResponse,
+  type AiScreenCacheSaveResponse,
+  type AiScreenResult,
   type AiWorkerScreenResponse,
   type SearchAiProviderId,
 } from '../../../shared/ai-screening';
+import { aiScreenCacheKey, parseAiScreenScope, type AiScreenScope } from '../../../shared/ai-screen-cache';
 
 const PAGE_SIZE = 24;
 
-interface AiScreenState {
-  loading: boolean;
-  done: boolean;
-  items: AiScreenedItem[];
-  total: number;
-  recalled: number;
+interface AiRunState {
+  scopeKey: string;
+  status: 'idle' | 'loading' | 'success' | 'error';
+  entry: AiScreenResult | null;
   error: string | null;
+  /** Worker 接口在并发下直接返回了别人刚写入的结果。 */
+  fromCache: boolean;
 }
 
-const EMPTY_AI_SCREEN: AiScreenState = { loading: false, done: false, items: [], total: 0, recalled: 0, error: null };
+const EMPTY_AI_RUN: AiRunState = { scopeKey: '', status: 'idle', entry: null, error: null, fromCache: false };
+
+interface AiCacheState {
+  scopeKey: string;
+  status: 'loading' | 'ready';
+  result: AiScreenResult | null;
+}
 
 type AiTab = 'original' | 'ai';
+
+/** 结果产生日期固定按北京时间展示，与浏览器所在时区无关。 */
+function formatGeneratedAt(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '';
+  const d = new Date((seconds + 8 * 60 * 60) * 1000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+}
 
 export default function Search() {
   useDocumentTitle('找资料');
@@ -57,9 +74,27 @@ export default function Search() {
   const [aiKey, setAiKey] = useState(() => getSearchAiKey());
   const [aiEnabled, setAiEnabled] = useState(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
-  const [aiTab, setAiTab] = useState<AiTab>('original');
-  const [aiScreen, setAiScreen] = useState<AiScreenState>(EMPTY_AI_SCREEN);
   const aiReady = aiEnabled && (!aiProviderConfig.requiresKey || Boolean(aiKey));
+  const aiScope = parseAiScreenScope({ q, type, form });
+  const aiScopeKey = aiScope.q ? aiScreenCacheKey(aiScope) : '';
+  const [aiTabState, setAiTabState] = useState<{ scopeKey: string; tab: AiTab }>({ scopeKey: '', tab: 'original' });
+  const aiTab: AiTab = aiTabState.scopeKey === aiScopeKey ? aiTabState.tab : 'original';
+  const [aiCache, setAiCache] = useState<AiCacheState>({ scopeKey: '', status: 'ready', result: null });
+  const [aiRun, setAiRun] = useState<AiRunState>(EMPTY_AI_RUN);
+  const aiRunSeq = useRef(0);
+  const aiCacheReady = aiCache.scopeKey === aiScopeKey && aiCache.status === 'ready';
+  const cachedAiResult = aiCacheReady ? aiCache.result : null;
+  // 未启用/已停用 AI 时不再展示本次会话刚生成的“新结果”，但共享缓存里已有的此前结果仍可查看。
+  const liveAi = aiRun.scopeKey === aiScopeKey && aiReady ? aiRun : EMPTY_AI_RUN;
+  const aiLoading = liveAi.status === 'loading';
+  const aiError = liveAi.status === 'error' ? liveAi.error : null;
+  const aiResult: AiScreenResult | null = liveAi.status === 'success' && liveAi.entry ? liveAi.entry : cachedAiResult;
+  const aiResultIsPrior = Boolean(aiResult) && (liveAi.status !== 'success' || liveAi.fromCache);
+  const showAiTabs = Boolean(user && q && (aiReady || aiResult));
+
+  function selectAiTab(tab: AiTab): void {
+    setAiTabState({ scopeKey: aiScopeKey, tab });
+  }
 
   useEffect(() => setQInput(q), [q]);
   // 退出登录后清除仅存于浏览器内存的 key/扩展缓存，避免共用设备的下一位用户继承。
@@ -71,7 +106,10 @@ export default function Search() {
       setAiKeyInput('');
       setAiEnabled(false);
       setAiNotice(null);
-      setAiTab('original');
+      aiRunSeq.current += 1;
+      setAiTabState({ scopeKey: '', tab: 'original' });
+      setAiCache({ scopeKey: '', status: 'ready', result: null });
+      setAiRun(EMPTY_AI_RUN);
     }
   }, [user]);
 
@@ -96,89 +134,203 @@ export default function Search() {
     [user?.id, q, type, form, sort, page],
   );
 
-  // AI 智筛：DeepSeek 主通道由浏览器直连；Worker AI 免费通道由同源 Worker 做多路召回 + 精排。
+  // 换查询/换账号即作废旧请求；迟到的模型结果不能写回新查询。
   useEffect(() => {
-    let cancelled = false;
-    const query = q.trim();
-    if (!user?.id || !query || !aiReady) {
-      setAiScreen(EMPTY_AI_SCREEN);
+    aiRunSeq.current += 1;
+    setAiRun({ scopeKey: aiScopeKey, status: 'idle', entry: null, error: null, fromCache: false });
+    return () => {
+      aiRunSeq.current += 1;
+    };
+  }, [aiScopeKey, user?.id]);
+
+  // 每次搜索先查共享缓存：未启用 AI 的登录用户也能看到此前结果；缓存本身不含 Key，不消耗 AI 次数。
+  useEffect(() => {
+    const key = aiScopeKey;
+    if (!user?.id || !aiScope.q) {
+      setAiCache({ scopeKey: key, status: 'ready', result: null });
       return;
     }
-    setAiScreen({ ...EMPTY_AI_SCREEN, loading: true });
+    let cancelled = false;
+    setAiCache({ scopeKey: key, status: 'loading', result: null });
     void (async () => {
       try {
-        if (aiProvider === 'worker-ai') {
-          const res = await api.post<AiWorkerScreenResponse>('/api/materials/ai-screen', {
-            q: query,
-            type,
-            form,
-          });
-          if (cancelled) return;
-          setAiScreen({
-            loading: false,
-            done: true,
-            items: res.items,
-            total: res.total,
-            recalled: res.recalled,
-            error: null,
-          });
-          return;
-        }
-        const res = await api.post<AiCandidatesResponse>('/api/materials/ai-candidates', {
-          q: query,
-          type,
-          form,
-        });
-        if (cancelled) return;
-        if (res.candidates.length === 0) {
-          setAiScreen({ loading: false, done: true, items: [], total: res.total, recalled: 0, error: null });
-          return;
-        }
-        const matches = await screenSearchCandidates(
-          query,
-          res.candidates.map((c) => c.profile),
-          { apiKey: aiKey },
+        const res = await api.get<AiScreenCacheResponse>(
+          `/api/materials/ai-screen/cache${qs({ q: aiScope.q, type: aiScope.type, form: aiScope.form })}`,
         );
         if (cancelled) return;
-        const selected = selectAiCandidates(
-          res.candidates.map((c) => ({ ref: c.ref, item: c.item })),
-          matches,
-        );
-        setAiScreen({
-          loading: false,
-          done: true,
-          items: selected.map(({ candidate, reason }) => ({ ref: candidate.ref, item: candidate.item, reason })),
-          total: res.total,
-          recalled: res.candidates.length,
-          error: null,
-        });
-      } catch (err) {
+        setAiCache({ scopeKey: key, status: 'ready', result: res.result ?? null });
+        // 命中此前结果时优先展示它，不自动消耗 AI 次数；是否重新筛选由用户决定。
+        if (res.result) setAiTabState({ scopeKey: key, tab: 'ai' });
+      } catch {
         if (cancelled) return;
-        setAiScreen({
-          ...EMPTY_AI_SCREEN,
-          error: err instanceof Error ? err.message : 'AI 智筛暂不可用',
-        });
+        // 缓存查询失败按未命中处理，已启用 AI 时仍可正常实时筛选。
+        setAiCache({ scopeKey: key, status: 'ready', result: null });
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [user?.id, q, type, form, aiReady, aiKey, aiProvider]);
+  }, [user?.id, aiScopeKey]);
 
+  // 只有缓存未命中且 AI 已就绪才自动运行；命中时等用户点击“重新 AI 智筛”。
   useEffect(() => {
-    if (!aiReady) setAiTab('original');
-  }, [aiReady]);
+    if (!user?.id || !aiScope.q || !aiReady || !aiCacheReady || cachedAiResult) return;
+    void runAiScreen(aiScope, aiScopeKey, false);
+    return () => {
+      aiRunSeq.current += 1;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, aiScopeKey, aiReady, aiCacheReady, cachedAiResult, aiProvider, aiKey]);
 
-  /** 切换通道：清除 DeepSeek 内存 Key 与旧结果；切到 Worker AI 时直接启用免费通道。 */
+  /**
+   * 实际运行一次 AI 智筛并回存共享缓存。
+   * DeepSeek 主通道由浏览器直连自家模型；Worker AI 免费通道由同源 Worker 多路召回 + 精排。
+   * refresh=true 时是用户主动重筛：Worker 带 refresh 绕过缓存，DeepSeek 绕过本页内存缓存并重新请求模型。
+   */
+  async function runAiScreen(
+    scope: AiScreenScope,
+    key: string,
+    refresh: boolean,
+    options: { provider?: SearchAiProviderId; apiKey?: string } = {},
+  ): Promise<void> {
+    const provider = options.provider ?? aiProvider;
+    const apiKey = options.apiKey ?? aiKey;
+    const seq = ++aiRunSeq.current;
+    setAiRun({ scopeKey: key, status: 'loading', entry: null, error: null, fromCache: false });
+    try {
+      if (provider === 'worker-ai') {
+        const body: Record<string, unknown> = { q: scope.q, type: scope.type, form: scope.form };
+        if (refresh) body.refresh = true;
+        const res = await api.post<AiWorkerScreenResponse>('/api/materials/ai-screen', body);
+        if (seq !== aiRunSeq.current) return;
+        const entry: AiScreenResult = res;
+        setAiRun({ scopeKey: key, status: 'success', entry, error: null, fromCache: res.cached === true });
+        setAiCache({ scopeKey: key, status: 'ready', result: entry });
+        return;
+      }
+      if (!apiKey) throw new Error('还没有填写自己的 AI API Key');
+      const res = await api.post<AiCandidatesResponse>('/api/materials/ai-candidates', {
+        q: scope.q,
+        type: scope.type,
+        form: scope.form,
+      });
+      if (seq !== aiRunSeq.current) return;
+      let entry: AiScreenResult;
+      if (res.candidates.length === 0) {
+        entry = {
+          items: [],
+          total: res.total,
+          eligible: res.eligible,
+          recalled: 0,
+          limit: res.limit,
+          model: SEARCH_AI_PROVIDERS.deepseek.model,
+          mode: 'ai_screening',
+          provider: 'deepseek',
+          generated_at: Math.floor(Date.now() / 1000),
+        };
+      } else {
+        const matches = await screenSearchCandidates(
+          scope.q,
+          res.candidates.map((c) => c.profile),
+          { apiKey, bypassCache: refresh },
+        );
+        if (seq !== aiRunSeq.current) return;
+        const selected = selectAiCandidates(
+          res.candidates.map((c) => ({ ref: c.ref, item: c.item })),
+          matches,
+        );
+        entry = {
+          items: selected.map(({ candidate, reason }) => ({ ref: candidate.ref, item: candidate.item, reason })),
+          total: res.total,
+          eligible: res.eligible,
+          recalled: res.candidates.length,
+          limit: res.limit,
+          model: SEARCH_AI_PROVIDERS.deepseek.model,
+          mode: 'ai_screening',
+          provider: 'deepseek',
+          generated_at: Math.floor(Date.now() / 1000),
+        };
+      }
+      if (seq !== aiRunSeq.current) return;
+      // 成功（包括合法空结果）才回存；只交 id/理由/计数，不交 Key 或资料快照。
+      try {
+        const saved = await api.post<AiScreenCacheSaveResponse>('/api/materials/ai-screen/cache', {
+          q: scope.q,
+          type: scope.type,
+          form: scope.form,
+          items: entry.items.map(({ item, reason }) => ({ id: item.id, reason })),
+          total: entry.total,
+          eligible: entry.eligible,
+          recalled: entry.recalled,
+        });
+        if (seq !== aiRunSeq.current) return;
+        if (saved?.result) entry = saved.result;
+      } catch {
+        // 共享缓存写入失败不妨碍本次结果展示；刷新后可能只能重新筛选。
+        if (seq !== aiRunSeq.current) return;
+      }
+      setAiRun({ scopeKey: key, status: 'success', entry, error: null, fromCache: false });
+      setAiCache({ scopeKey: key, status: 'ready', result: entry });
+    } catch (err) {
+      if (seq !== aiRunSeq.current) return;
+      setAiRun({
+        scopeKey: key,
+        status: 'error',
+        entry: null,
+        error: err instanceof Error ? err.message : 'AI 智筛暂不可用',
+        fromCache: false,
+      });
+    }
+  }
+
+  /** 用户明确决定重新筛选：按当前通道重跑；未启用时尝试直接启用当前通道，缺 Key 则展开设置。 */
+  function rerunAiScreen(): void {
+    if (!aiScope.q || aiLoading) return;
+    if (aiReady) {
+      void runAiScreen(aiScope, aiScopeKey, true);
+      return;
+    }
+    if (aiProvider === 'worker-ai') {
+      setAiEnabled(true);
+      setAiNotice('Worker AI 免费通道已启用，正在重新筛选。');
+      void runAiScreen(aiScope, aiScopeKey, true, { provider: 'worker-ai' });
+      return;
+    }
+    if (aiKey) {
+      setAiEnabled(true);
+      void runAiScreen(aiScope, aiScopeKey, true, { provider: 'deepseek', apiKey: aiKey });
+      return;
+    }
+    const draft = aiKeyInput.trim();
+    if (draft) {
+      try {
+        const saved = setSearchAiKey(draft);
+        setAiKey(saved);
+        setAiKeyInput('');
+        setAiEnabled(true);
+        setAiNotice('Key 仅保存在本页内存，刷新、退出登录或切换通道后清除。');
+        void runAiScreen(aiScope, aiScopeKey, true, { provider: 'deepseek', apiKey: saved });
+      } catch (err) {
+        setAiOpen(true);
+        setAiNotice(err instanceof Error ? err.message : 'Key 格式有误');
+      }
+      return;
+    }
+    setAiOpen(true);
+    setAiNotice('重新筛选需先启用 AI：填写 DeepSeek API Key，或切换到 Worker AI 免费通道。');
+  }
+
+  /** 切换通道：清除仅存本页的 DeepSeek Key 与本次运行态；共享缓存仍可查看。 */
   function chooseSearchAiProvider(next: SearchAiProviderId) {
     if (next === aiProvider) return;
+    aiRunSeq.current += 1;
     clearSearchAiKey();
     setAiProvider(next);
     setAiKey('');
     setAiKeyInput('');
     setAiEnabled(next === 'worker-ai');
-    setAiScreen(EMPTY_AI_SCREEN);
-    setAiTab('original');
+    setAiRun({ scopeKey: aiScopeKey, status: 'idle', entry: null, error: null, fromCache: false });
+    setAiTabState({ scopeKey: aiScopeKey, tab: cachedAiResult ? 'ai' : 'original' });
     setAiNotice(next === 'worker-ai'
       ? 'Worker AI 免费通道已启用，无需 Key。'
       : '已切换到 DeepSeek 官方，请填写自己的 API Key。');
@@ -206,11 +358,21 @@ export default function Search() {
   }
 
   function forgetSearchAiKey() {
+    aiRunSeq.current += 1;
     clearSearchAiKey();
     setAiKey('');
     setAiKeyInput('');
     setAiEnabled(false);
+    setAiRun({ scopeKey: aiScopeKey, status: 'idle', entry: null, error: null, fromCache: false });
     setAiNotice('已清除 Key。');
+  }
+
+  function toggleAiEnabled(checked: boolean) {
+    if (!checked) {
+      aiRunSeq.current += 1;
+      setAiRun({ scopeKey: aiScopeKey, status: 'idle', entry: null, error: null, fromCache: false });
+    }
+    setAiEnabled(checked);
   }
 
   function update(next: Record<string, string>) {
@@ -303,7 +465,7 @@ export default function Search() {
                   <input
                     type="checkbox"
                     checked={aiEnabled}
-                    onChange={(e) => setAiEnabled(e.target.checked)}
+                    onChange={(e) => toggleAiEnabled(e.target.checked)}
                   />
                   <span className="small">启用 AI 智筛</span>
                 </label>
@@ -315,7 +477,7 @@ export default function Search() {
                   <input
                     type="checkbox"
                     checked={aiEnabled}
-                    onChange={(e) => setAiEnabled(e.target.checked)}
+                    onChange={(e) => toggleAiEnabled(e.target.checked)}
                   />
                   <span className="small">启用 AI 智筛</span>
                 </label>
@@ -412,52 +574,6 @@ export default function Search() {
             </div>
           ) : null}
         </div>
-        <div className="type-tabs" role="tablist" aria-label="资料类型">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={!type}
-            className={!type ? 'active' : ''}
-            onClick={() => update({ type: '', page: '1' })}
-          >
-            全部
-          </button>
-          {MATERIAL_TYPES.map((t) => (
-            <button
-              key={t.value}
-              type="button"
-              role="tab"
-              aria-selected={type === t.value}
-              className={type === t.value ? 'active' : ''}
-              onClick={() => update({ type: t.value, page: '1' })}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-        <div className="form-tabs" role="group" aria-label="链接形式">
-          <span className="tiny muted">链接形式</span>
-          <button
-            type="button"
-            className={`chip ${!form ? 'active' : ''}`}
-            aria-pressed={!form}
-            onClick={() => update({ form: '', page: '1' })}
-          >
-            全部
-          </button>
-          {LINK_FORM_META.map((f) => (
-            <button
-              key={f.value}
-              type="button"
-              className={`chip ${form === f.value ? 'active' : ''}`}
-              aria-pressed={form === f.value}
-              title={f.hint}
-              onClick={() => update({ form: f.value, page: '1' })}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
       </Card>
 
       {!hasFilter && recent.length > 0 ? (
@@ -483,13 +599,13 @@ export default function Search() {
         </div>
       ) : null}
 
-      {q && aiReady ? (
+      {showAiTabs ? (
         <div className="seg ai-result-tabs" role="group" aria-label="搜索结果视图">
           <button
             type="button"
             className={aiTab === 'original' ? 'active' : ''}
             aria-pressed={aiTab === 'original'}
-            onClick={() => setAiTab('original')}
+            onClick={() => selectAiTab('original')}
           >
             原词搜索
           </button>
@@ -497,14 +613,14 @@ export default function Search() {
             type="button"
             className={aiTab === 'ai' ? 'active' : ''}
             aria-pressed={aiTab === 'ai'}
-            onClick={() => setAiTab('ai')}
+            onClick={() => selectAiTab('ai')}
           >
             AI智筛
           </button>
         </div>
       ) : null}
 
-      {!aiReady || aiTab === 'original' ? (
+      {!showAiTabs || aiTab === 'original' ? (
       <div className="mt-2">
         {q ? (
           <p className="tiny muted" style={{ marginBottom: 6 }}>
@@ -569,31 +685,56 @@ export default function Search() {
       </div>
       ) : null}
 
-      {q && aiReady && aiTab === 'ai' ? (
+      {showAiTabs && aiTab === 'ai' ? (
         <section className="mt-2 ai-result-panel" aria-label="AI 智筛结果" aria-live="polite">
           <div className="page-head" style={{ marginBottom: 8 }}>
             <div>
               <h2 style={{ fontSize: 18, margin: 0 }}>
-                {aiScreen.loading
+                {aiLoading
                   ? 'AI 正在精排…'
-                  : aiScreen.error
-                    ? 'AI 智筛暂不可用'
-                    : `AI 智筛结果（${aiScreen.items.length} 条）`}
+                  : aiResult
+                    ? `AI 智筛结果（${aiResult.items.length} 条）`
+                    : 'AI 智筛暂不可用'}
               </h2>
-              {!aiScreen.loading && !aiScreen.error ? (
-                <p className="tiny muted">从 {aiScreen.recalled} 条候选中筛出 {aiScreen.items.length} 条，可能漏选或误判。</p>
+              {!aiLoading && aiResult ? (
+                <>
+                  <p className="tiny muted ai-result-generated">
+                    {aiResultIsPrior ? <span className="badge badge-lamp">此前结果</span> : null}
+                    {aiResultIsPrior ? ' ' : ''}
+                    {formatGeneratedAt(aiResult.generated_at)
+                      ? `结果生成于 ${formatGeneratedAt(aiResult.generated_at)}（北京时间）`
+                      : '结果来自共享缓存'}
+                    {' · '}
+                    {SEARCH_AI_PROVIDERS[aiResult.provider]?.label ?? aiResult.provider}
+                  </p>
+                  <p className="tiny muted">从 {aiResult.recalled} 条候选中筛出 {aiResult.items.length} 条，可能漏选或误判。</p>
+                </>
               ) : null}
             </div>
+            {!aiLoading && aiResult ? (
+              <button type="button" className="btn btn-ghost btn-sm ai-rerun-btn" onClick={rerunAiScreen}>
+                重新 AI 智筛
+              </button>
+            ) : null}
           </div>
-          {aiScreen.loading ? <Loading /> : null}
-          {!aiScreen.loading && aiScreen.error ? (
+          {aiLoading ? <Loading /> : null}
+          {!aiLoading && aiError ? (
             <div className="notice notice-warn" role="status">
-              <p className="tiny">AI 智筛暂不可用：{aiScreen.error}。原词搜索不受影响。</p>
+              <p className="tiny">
+                {aiResult
+                  ? `重新筛选未成功：${aiError}。已保留此前结果。`
+                  : `AI 智筛暂不可用：${aiError}。原词搜索不受影响。`}
+              </p>
+              {!aiResult ? (
+                <button type="button" className="btn btn-ghost btn-sm mt-1" onClick={rerunAiScreen}>
+                  重新 AI 智筛
+                </button>
+              ) : null}
             </div>
           ) : null}
-          {!aiScreen.loading && !aiScreen.error && aiScreen.items.length > 0 ? (
+          {!aiLoading && aiResult && aiResult.items.length > 0 ? (
             <div className="mat-grid">
-              {aiScreen.items.map(({ ref, item, reason }) => (
+              {aiResult.items.map(({ ref, item, reason }) => (
                 <div className="mat-card" key={ref}>
                   {item.preview_url ? (
                     <ZoomableImage
@@ -631,7 +772,7 @@ export default function Search() {
               ))}
             </div>
           ) : null}
-          {!aiScreen.loading && !aiScreen.error && aiScreen.done && aiScreen.items.length === 0 ? (
+          {!aiLoading && !aiError && aiResult && aiResult.items.length === 0 ? (
             <p className="tiny muted">AI 暂未筛出匹配资料，可切换到「原词搜索」查看。</p>
           ) : null}
         </section>

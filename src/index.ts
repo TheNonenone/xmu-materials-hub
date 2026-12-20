@@ -60,6 +60,8 @@ const routes: Route[] = [
   { method: 'GET', path: '/api/materials', handler: materials.listMaterials },
   { method: 'POST', path: '/api/materials/ai-candidates', handler: materials.listAiCandidates },
   { method: 'POST', path: '/api/materials/ai-screen', handler: materials.screenWithWorkersAi },
+  { method: 'GET', path: '/api/materials/ai-screen/cache', handler: materials.getAiScreenCache },
+  { method: 'POST', path: '/api/materials/ai-screen/cache', handler: materials.saveAiScreenCache },
   { method: 'GET', path: '/api/courses', handler: materials.courseSuggest },
   { method: 'GET', path: '/api/courses/:code', handler: materials.coursePage },
   { method: 'GET', path: '/api/me/stats', handler: userStats.myStats },
