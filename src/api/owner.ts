@@ -183,8 +183,50 @@ export async function setUserProbation(c: ApiContext): Promise<Response> {
  * 不需要两位审核员，也不受仲裁标记限制；写入审计日志（INV-9）。
  * 已下架（removed）是终态，不再允许翻转。
  */
-export async function verdict(c: ApiContext): Promise<Response> {
+/** 批量一票通过：只处理 pending 条目，逐条写审计；最多 100 条。 */
+export async function bulkVerdict(c: ApiContext): Promise<Response> {
   const owner = await requireOwner(c.env, c.request);
+  const body = await readJson<{ ids?: unknown; notes?: unknown }>(c.request);
+  const notes = optionalStr(body.notes, 'notes', 1000);
+  if (!notes) fail(400, 'BAD_REQUEST', '批量通过也要写一句理由');
+  if (!Array.isArray(body.ids)) fail(400, 'BAD_REQUEST', 'ids 必须是数组');
+  const ids = [...new Set(body.ids.filter((x): x is string => typeof x === 'string').map((x) => x.trim()).filter(Boolean))];
+  if (ids.length === 0) fail(400, 'BAD_REQUEST', '请至少选择一条资料');
+  if (ids.length > 100) fail(400, 'BAD_REQUEST', '一次最多批量通过 100 条');
+
+  const now = nowSec();
+  const approved: string[] = [];
+  const skipped: { id: string; reason: string }[] = [];
+  for (const id of ids) {
+    const row = await findSubmissionById(c.env.DB, id);
+    if (!row) {
+      skipped.push({ id, reason: '资料不存在' });
+      continue;
+    }
+    if (row.status !== 'pending') {
+      skipped.push({ id, reason: `当前状态是「${row.status}」，只处理待审资料` });
+      continue;
+    }
+    await setSubmissionStatus(c.env.DB, row.id, 'published', now, { publishedAt: now });
+    await c.env.DB.prepare(
+      'UPDATE submissions SET needs_arbitration = 0, arbitrated_at = ?, arbitrated_by = ? WHERE id = ?',
+    )
+      .bind(now, owner.id, row.id)
+      .run();
+    await writeAudit(c.env.DB, {
+      actorId: owner.id,
+      action: 'owner_veto_publish',
+      targetType: 'submission',
+      targetId: row.id,
+      payload: { notes, from_status: 'pending', to_status: 'published', via: 'bulk_one_vote' },
+      now,
+    });
+    approved.push(id);
+  }
+  return json({ ok: true, approved, skipped });
+}
+
+export async function verdict(c: ApiContext): Promise<Response> {  const owner = await requireOwner(c.env, c.request);
   const row = await findSubmissionById(c.env.DB, c.params.id ?? '');
   if (!row) fail(404, 'NOT_FOUND');
   if (row.status === 'removed') fail(400, 'BAD_REQUEST', '已下架的条目不能再用一票权翻转');

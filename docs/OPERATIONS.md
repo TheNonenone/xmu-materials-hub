@@ -2,6 +2,8 @@
 
 > 给接手这个项目的人。读完应该能在本地跑起来、能部署、出事了知道先做什么。
 > 阅读顺序建议：本文 → `AGENTS.md` §1（12 条约束）→ `DESIGN.md` §14（运维）。
+>
+> **2026-12-20 task_2 状态：** 榜单已从前端与后端整体下线（`/rank`、`/api/rankings`、相关类型/样式/测试不再存在）。下文涉及榜单的条目是历史运维记录，不再代表当前接口；下载/点赞计数与审计表仍保留。网页 AI 搜索已由“生成扩展词”替换为“候选检索 + AI 白名单筛选”，最新状态见 `AI_ASSIST_DESIGN.md` v0.5。
 
 ---
 
@@ -212,7 +214,7 @@ pnpm exec wrangler d1 export chuandeng --remote --output backup-$(date +%F).sql
 
 ### 3.9 v2 功能（2026-11-27）
 
-- 上传：链接粘在一个方框里、一行一个（最多 100 个），同一行多个链接会提示「链接格式有误」；类型只有 笔记/试卷/课件/合集。
+- 上传：链接粘在一个方框里、一行一个（最多 100 个），同一行多个链接会提示「链接格式有误」；类型有 笔记/试卷/课件/合集/教材/其他。
 - 榜：类型 × 下载/点赞 × 总榜/院榜。
 - 课程页 `/c/:code`：聚合与「复制全部下载链接」。
 - 站内信息：管理员后台「站内信息」发广播；用户导航「信息」看未读。仅所有者可发。
@@ -235,7 +237,7 @@ src/
   quiz.ts           判卷纯函数（全部答对才通过）
 shared/             前后端共享：类型、分类定义、命名规范
 web/                React + Vite 前端（产物由 Workers Static Assets 托管）
-migrations/         D1 SQL（0001 初始化、0002 临时身份/owner/题库、0003 资料/链接/榜单、0004 类型/信息/失效、0006 下载额度、0007 定向消息、0008 测试账号/建议、0009 测试账号哈希、0010 首页公告、0011 合集类型）
+migrations/         D1 SQL（0001 初始化、0002 临时身份/owner/题库、0003 资料/链接/榜单、0004 类型/信息/失效、0006 下载额度、0007 定向消息、0008 测试账号/建议、0009 测试账号哈希、0010 首页公告、0011 合集类型、0012 用户名回填、0013 链接形式、0014 教材类型、0015 其他类型）
 scripts/            seed / grant-role / e2e / dev（本地启动器）
 tests/              单元测试 + 页面冒烟测试
 ```
@@ -437,3 +439,28 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
 - 院榜学院下拉补「全部学院」。
 - 找资料搜索框改为「资料名/学院」，`q` 新增 `college LIKE`。
 - 排序新增 `downloads` / `likes`，分别按下载量、点赞量倒序。
+
+### 3.28 站内下载文件（Cloudflare R2）
+
+- `/downloads/dev-sidecar.zip` 由 Worker 从 R2 流式返回，不放入 Workers 静态资源（132MB 超过静态文件限制）。
+- Bucket：`chuandeng-downloads`；Binding：`DOWNLOADS`（见 `wrangler.jsonc` / `wrangler.dev.jsonc`）。
+- Object key：`dev-sidecar/dev-sidecar-2.3.5-x64.zip`；源文件为 dev-sidecar v2.3.5 x64 GitHub Release。
+- 官方 SHA-256：`8b1262e16bcda65a59ca0c91cbdb76e557bef964382d09931d7260b0d5f06e8d`；大小 `132861859` bytes。
+- 路由支持 `HEAD` 与 `Range`（206），带 `Content-Disposition: attachment; filename="dev-sidecar.zip"`，缓存 1 天。
+- 替换版本：先核对 SHA-256，再执行：
+
+```powershell
+wrangler r2 object put "chuandeng-downloads/dev-sidecar/dev-sidecar-2.3.5-x64.zip" `
+  --file ".\DevSidecar-2.3.5-x64.zip" `
+  --content-type "application/zip" `
+  --remote
+```
+
+若文件名或版本变化，同步修改 `src/downloads.ts` 的 `DEV_SIDECAR_KEY` / `DEV_SIDECAR_NAME` 后重新部署。不要把该 zip 放进 `web/public/`。
+
+### 3.29 后台批量一票通过
+
+- 后台新增「批量通过」栏目（仅站点所有者可见）：`/admin/bulk-approve`。
+- 列出最近 100 条 `pending` 资料，支持全选/逐条勾选，一键调用 `POST /api/owner/bulk-verdict`。
+- 只处理仍为 `pending` 的条目；每通过一条写一条 `owner_veto_publish` 审计，payload 标记 `via='bulk_one_vote'`。
+- 一次最多 100 条；已发布、已挂起、已驳回的条目不会被批量接口改动。

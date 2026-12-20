@@ -11,7 +11,6 @@ import Upload from './pages/Upload';
 import Me from './pages/Me';
 import EditSubmission from './pages/EditSubmission';
 import Rights from './pages/Rights';
-import Rank from './pages/Rank';
 import Help from './pages/Help';
 import Course from './pages/Course';
 import Messages from './pages/Messages';
@@ -38,7 +37,6 @@ export default function App() {
       <Route element={<Layout />}>
         <Route index element={<Home />} />
         <Route path="search" element={<Search />} />
-        <Route path="rank" element={<Rank />} />
         <Route path="c/:code" element={<Course />} />
         <Route path="m/:id" element={<Detail />} />
         <Route path="login" element={<Login />} />

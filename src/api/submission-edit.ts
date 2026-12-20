@@ -3,6 +3,7 @@ import { fail, json, optionalStr, readJson, str } from '../lib/http';
 import { nowSec } from '../lib/time';
 import { requireAdmin, requireReviewer } from '../auth/guard';
 import { MATERIAL_TYPE_VALUES, type MaterialType } from '../../shared/types';
+import { normalizeCollegeList } from '../../shared/colleges';
 import { deriveCourseCode } from '../../shared/naming';
 import { ensureCourse, getCourse } from '../db/courses';
 import { deleteReviews } from '../db/reviews';
@@ -13,6 +14,7 @@ import {
 } from '../db/submissions';
 import { writeAudit } from '../db/audit';
 import { notifyUser } from './messages';
+import { parseCollegesFromBody } from './metadata';
 
 const FIELD_LABELS: Record<string, string> = {
   title: '标题',
@@ -91,8 +93,9 @@ export async function applyEditableMetadata(
     body.course_name !== undefined
       ? optionalStr(body.course_name, 'course_name', 80)
       : row.course_name;
-  const college =
-    body.college !== undefined ? optionalStr(body.college, 'college', 60) : row.college;
+  const rowColleges = normalizeCollegeList(row.colleges, row.college);
+  const colleges = parseCollegesFromBody(body, rowColleges);
+  const college = colleges[0] ?? null;
   const department =
     body.department !== undefined ? optionalStr(body.department, 'department', 60) : row.department;
   const description =
@@ -127,7 +130,7 @@ export async function applyEditableMetadata(
   if ((courseName ?? null) !== (row.course_name ?? null) || courseCode !== row.course_code) {
     changed.push('course_name');
   }
-  if ((college ?? null) !== (row.college ?? null)) changed.push('college');
+  if (JSON.stringify(colleges) !== JSON.stringify(rowColleges)) changed.push('college');
   if ((department ?? null) !== (row.department ?? null)) changed.push('department');
   if (JSON.stringify(tags) !== JSON.stringify(tagsOf(row.tags))) changed.push('tags');
   if ((description ?? null) !== (row.description ?? null)) changed.push('description');
@@ -144,6 +147,7 @@ export async function applyEditableMetadata(
     material_type: materialType,
     tags: tags.length ? JSON.stringify(tags) : null,
     college,
+    colleges: colleges.length > 0 ? JSON.stringify(colleges) : null,
     department,
     preview_url: previewUrl,
     updated_at: now,

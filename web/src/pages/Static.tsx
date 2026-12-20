@@ -14,10 +14,10 @@ export function Guide() {
         <ol>
           <li>请先把文件放到<strong>你自己的 GitHub 仓库或网盘</strong>，本站不保存任何文件。</li>
           <li>
-            一个链接一个方框，每个链接<strong>单独填标题</strong>；多个链接可以点「批量上传」一次拆成多个方框。每批最多 100 个，贴公开可下载的 https 链接，不要贴网盘提取页。
+            一个链接一个方框，每个链接<strong>单独填标题和资料信息</strong>；多个链接可以点「批量上传」一次拆成多个方框。每批最多 100 个，贴公开可下载的 https 链接，不要贴网盘提取页。
           </li>
-          <li>请选择<strong>类型</strong>（笔记 / 试卷 / 课件 / 合集），并尽量填写课程与学院；这些信息用于检索和院榜。</li>
-          <li>链接会自动标记为「仓库 / Release / 直链」；仓库首页需要能访问 GitHub，建议优先贴 Release 直链。</li>
+          <li>请选择<strong>类型</strong>（笔记 / 试卷 / 课件 / 合集 / 教材 / 其他），并尽量填写课程与学院；这些信息用于检索和院榜。</li>
+          <li>链接会自动标记为「仓库 / Release / 其他链接」；仓库首页需要能访问 GitHub，建议优先贴 Release 资产链接。</li>
           <li>
             <strong>绝对不要上传</strong>：任何正在售卖的资料、从他人店铺或网站爬取的内容、含他人个人信息的材料。
           </li>
@@ -36,7 +36,7 @@ export function Guide() {
         <li>该资料不含任何正在售卖的内容、他人隐私或违法信息；</li>
         <li>因本人提交引发的任何权利纠纷，由本人承担全部责任，必要时需赔偿本站因此遭受的损失。</li>
       </ol>
-      <p className="tiny muted mt-2">类型分为 笔记 / 试卷 / 课件 / 合集 四类。</p>
+      <p className="tiny muted mt-2">类型分为 笔记 / 试卷 / 课件 / 合集 / 教材 / 其他 六类。</p>
     </div>
   );
 }
@@ -60,7 +60,7 @@ export function Disclaimer() {
 
       <h2>数据与隐私</h2>
       <ul>
-        <li>仅收集：学校邮箱、学号（从邮箱前缀解析，<strong>仅服务端</strong>）、GitHub 用户名、提交记录，以及你自愿填写的昵称与头像。</li>
+        <li>仅收集：学校邮箱、学号（从邮箱前缀解析）、GitHub 用户名、提交记录，以及你自愿填写的昵称与头像。</li>
         <li>学号、IP 等不进入任何公开字段：公开页面只展示你设置的昵称（或 GitHub 用户名）与头像。</li>
         <li>不收集：手机号、真实姓名、身份证、位置。</li>
         <li>日志留存 180 天。</li>
@@ -86,14 +86,6 @@ export function Disclaimer() {
           <tr>
             <td className="nowrap">不代理下载</td>
             <td>一代理，我们就从「索引者」变成「传播者」</td>
-          </tr>
-          <tr>
-            <td className="nowrap">不做聊天、评论与用户间私信</td>
-            <td>站内「信息」只用于站长发布通知，用户之间不能互相发消息</td>
-          </tr>
-          <tr>
-            <td className="nowrap">不自动抓取、不自动收录</td>
-            <td>所有条目都来自用户主动提交</td>
           </tr>
           </tbody>
         </table>

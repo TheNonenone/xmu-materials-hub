@@ -1528,6 +1528,33 @@ table.data tr:hover td {
   margin-bottom: 4px;
 }
 
+.download-box-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.download-box-head h3 {
+  margin-bottom: 4px;
+}
+.download-box-head .link-btn {
+  flex: none;
+  white-space: nowrap;
+  color: var(--lamp);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.download-box-head .link-btn:hover {
+  color: var(--ink-block-fg);
+}
+.download-help p {
+  margin: 0;
+}
+.download-help .btn {
+  display: inline-block;
+  margin-top: 2px;
+}
+
 .download-box p {
   color: var(--ink-block-muted);
   font-size: 12.8px;
@@ -1966,6 +1993,17 @@ html[data-theme='dark'] .muted {
   gap: 8px;
 }
 
+.mat-ai-reason {
+  display: block;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--lamp-soft);
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .mat-foot {
   margin-top: auto;
   display: flex;
@@ -2031,15 +2069,7 @@ html[data-theme='dark'] .muted {
   padding: 3px 10px;
 }
 
-/* 排行榜 */
-.rank-head {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
-  margin-bottom: 14px;
-}
-
+/* 分段切换（课程页等使用） */
 .seg {
   display: inline-flex;
   border: 1px solid var(--line-strong);
@@ -2065,81 +2095,6 @@ html[data-theme='dark'] .muted {
 html[data-theme='dark'] .seg button.active {
   background: var(--lamp);
   color: #141414;
-}
-
-.rank-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.rank-item {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: 10px 14px;
-}
-
-.rank-num {
-  width: 26px;
-  text-align: center;
-  font-family: var(--serif);
-  font-size: 18px;
-  color: var(--muted);
-  flex: none;
-}
-
-.rank-num.top {
-  color: var(--lamp-deep);
-  font-weight: 700;
-}
-
-.rank-main {
-  flex: 1;
-  min-width: 0;
-}
-
-.rank-main b {
-  display: block;
-  font-size: 14.5px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.rank-main span {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.college-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.college-list button {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  border: none;
-  background: transparent;
-  color: var(--ink-soft);
-  padding: 6px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 13px;
-  font-family: var(--sans);
-  text-align: left;
-}
-
-.college-list button:hover,
-.college-list button.active {
-  background: var(--paper-deep);
 }
 
 /* 帮助页 */
@@ -2402,7 +2357,7 @@ body {
 .home-quote {
   position: relative;
   margin: 0;
-  color: var(--ink-soft);
+  color: var(--lamp-deep);
   font-family: var(--serif);
   font-size: 14.5px;
   letter-spacing: 0.02em;
@@ -2411,8 +2366,8 @@ body {
 .home-quote cite {
   margin-left: 5px;
   font-style: normal;
-  font-size: 12.5px;
-  color: var(--lamp-deep);
+  font-size: 10px;
+  color: rgb(83, 81, 81);
   opacity: 0.8;
 }
 
@@ -2749,6 +2704,80 @@ body {
   padding: 8px 10px;
   color: var(--muted);
   font-size: 12px;
+}
+/* 可能学院多选：已选标签 + 输入框 + 可继续添加的下拉 */
+.college-multi-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 40px;
+  padding: 5px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: text;
+}
+.college-multi-box:focus-within {
+  border-color: var(--lamp);
+  box-shadow: 0 0 0 3px var(--lamp-soft);
+}
+.college-multi-box .college-multi-input {
+  flex: 1 1 96px;
+  width: auto;
+  min-width: 88px;
+  min-height: 28px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+.college-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  padding: 3px 5px 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--lamp-soft);
+  color: var(--lamp-deep);
+  font-size: 12px;
+  line-height: 1.4;
+  word-break: break-all;
+}
+.college-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.college-chip-remove:hover {
+  background: rgba(0, 0, 0, 0.08);
+}
+.ai-college-candidates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+.ai-college-candidates .btn[aria-pressed='true'] {
+  border-color: var(--lamp);
+  background: var(--lamp-soft);
+  color: var(--lamp-deep);
 }
 
 /* 后台用户表：压缩成四列，桌面端无需横向拖动 */
@@ -3145,6 +3174,7 @@ textarea.input {
   padding-bottom: 16px;
   margin-bottom: 18px;
   border-bottom: 1px solid var(--line);
+  
 }
 
 .form-section-head h2 {
@@ -3608,6 +3638,101 @@ html[data-theme='dark'] .type-tabs button.active {
   margin-top: 10px;
 }
 
+.upload-fields-row {
+  display: grid;
+  align-items: start;
+  gap: 12px;
+}
+.upload-fields-primary {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 3fr) 76px;
+}
+.upload-fields-meta {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+.upload-fields-row .field + .field {
+  margin-top: 0;
+}
+.upload-description {
+  margin-top: 12px;
+}
+.upload-description textarea {
+  min-height: 54px;
+  height: 54px;
+  resize: vertical;
+}
+.preview-inline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+
+.bulk-college {
+  margin-top: 16px;
+  padding: 13px 14px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.bulk-college-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+.bulk-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.bulk-row {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+}
+.bulk-label {
+  padding-top: 9px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.bulk-row .college-picker,
+.bulk-row .input {
+  width: 100%;
+  min-width: 0;
+}
+textarea.bulk-description-input {
+  min-height: 44px;
+  height: 44px;
+  resize: vertical;
+}
+
+@media (max-width: 720px) {
+  .bulk-row {
+    grid-template-columns: 1fr;
+  }
+  .bulk-label {
+    padding-top: 0;
+  }
+  .bulk-row .btn {
+    justify-self: start;
+  }
+}
+
+@media (max-width: 720px) {
+  .upload-fields-primary,
+  .upload-fields-meta {
+    grid-template-columns: 1fr;
+  }
+  .preview-inline {
+    flex-wrap: wrap;
+  }
+}
+
 @media (max-width: 720px) {
   .upload-tools .tiny {
     margin-left: 0;
@@ -3676,13 +3801,6 @@ html[data-theme='dark'] .type-tabs button.active {
   margin-top: 10px;
 }
 
-/* 榜单页签上的数量 */
-.rank-tab-count {
-  margin-left: 6px;
-  font-size: 11px;
-  opacity: 0.7;
-}
-
 /* ==========================================================================
    视觉微调（2026-11）：只调整配色、间距与悬停反馈，不改页面结构
    ========================================================================== */
@@ -3731,7 +3849,7 @@ html[data-theme='dark'] .type-tabs button.active {
   border-color: var(--line-strong);
 }
 
-/* 排行榜：选中态用灯火色，条目悬停有轻微位移 */
+/* 分段切换：选中态用灯火色 */
 .seg {
   background: var(--surface);
 }
@@ -3743,15 +3861,6 @@ html[data-theme='dark'] .seg button.active {
   background: var(--lamp);
   color: #141414;
 }
-.rank-item {
-  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
-}
-.rank-item:hover {
-  transform: translateX(2px);
-  border-color: var(--line-strong);
-  background: var(--hover-bg);
-}
-
 /* 搜索筛选区：与结果卡片拉开层次 */
 .filter-card {
   background: var(--paper);
@@ -3771,4 +3880,8 @@ html[data-theme='dark'] .seg button.active {
 .footer a:hover,
 .footer .link-btn:hover {
   color: var(--lamp-deep);
+}
+.item-between{
+  display:flex;
+  justify-content:space-between;
 }

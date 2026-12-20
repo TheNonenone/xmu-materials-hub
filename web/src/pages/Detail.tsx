@@ -3,10 +3,11 @@ import { Link, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
-import { Card, Empty, ErrorBox, Loading, LoginGate, StatusPill, formatBytes, formatDate } from '../ui';
+import { Card, Empty, ErrorBox, Loading, LoginGate, Modal, StatusPill, formatBytes, formatDate } from '../ui';
 import { MATERIAL_TYPES, STATUS_LABELS, type MaterialDetail, type QuotaInfo } from '../../../shared/types';
 import { linkFormLabel } from '../../../shared/link-form';
 import { courseLabel } from '../../../shared/naming';
+import { collegeDisplay } from '../../../shared/colleges';
 
 function displaySource(item: MaterialDetail): string {
   if (item.content_kind === 'github' && item.repo_owner && item.repo_name) {
@@ -42,6 +43,7 @@ export default function Detail() {
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [reporting, setReporting] = useState(false);
   const [reportMsg, setReportMsg] = useState<string | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   const quotaState = useAsync<{ quota: QuotaInfo } | null>(
     () => (user ? api.get<{ quota: QuotaInfo }>('/api/me/quota') : Promise.resolve(null)),
     [user?.id],
@@ -69,6 +71,19 @@ export default function Detail() {
   const typeMeta = MATERIAL_TYPES.find((t) => t.value === item.material_type);
   const unavailable = item.status !== 'published';
   const isRepo = item.content_kind === 'link' && item.link_form === 'repo';
+  const isReleaseLink = item.content_kind === 'link' && item.link_form === 'release';
+  const boxTitle = isRepo
+    ? '打开 GitHub 仓库'
+    : item.content_kind === 'link'
+      ? (isReleaseLink ? '去 GitHub 下载' : '打开其他链接')
+      : '去 GitHub 下载';
+  const boxDesc = isRepo
+    ? '这是 GitHub 仓库首页，点击后会跳转到仓库；需要能访问 GitHub。'
+    : item.content_kind === 'link'
+      ? (isReleaseLink
+          ? '这是 GitHub Release 链接，点击后会先进入一个空白页，然后通常20秒内会开始下载。'
+          : '这是其他外部链接，点击后打开对应的页面或文件。')
+      : '这是GitHub仓库，点击后会先进入空白页，然后一般20秒内会跳转至仓库。';
   const sourceHref = displaySource(item);
   const host = (() => {
     try {
@@ -186,7 +201,7 @@ export default function Detail() {
               {courseLabel(item.course_code, item.course_name)}
             </Link>
           ) : null}
-          {item.college ? <span className="badge">{item.college}{item.department ? ` · ${item.department}` : ''}</span> : null}
+          {collegeDisplay(item) ? <span className="badge">{collegeDisplay(item)}{item.department ? ` · ${item.department}` : ''}</span> : null}
           {item.teacher_authorized ? <span className="badge badge-green">已获教师授权</span> : null}
           {item.content_kind === 'link' ? (
             <span className={`badge ${isRepo ? 'badge-blue' : ''}`}>{linkFormLabel(item.link_form)}</span>
@@ -280,17 +295,13 @@ export default function Detail() {
 
       <div>
         <div className="download-box">
-          <h3>{isRepo ? '打开 GitHub 仓库' : item.content_kind === 'link' ? '打开源文件' : '去 GitHub 下载'}</h3>
-          <p>
-            {isRepo
-              ? '这是仓库首页，不是单个文件；页面需要能访问 GitHub。'
-              : '文件托管在github上，本站只做跳转。'}
-          </p>
-          {isRepo ? (
-            <p className="small muted" style={{ marginTop: 8 }}>
-              如果打不开，建议让上传者补充 Release 直链或备用镜像。
-            </p>
-          ) : null}
+          <div className="download-box-head">
+            <h3>{boxTitle}</h3>
+            <button type="button" className="link-btn small" onClick={() => setHelpOpen(true)}>
+              点击后是空白页？
+            </button>
+          </div>
+          <p>{boxDesc}</p>
           {item.status === 'published' ? (
             <button
               className="btn btn-primary btn-block"
@@ -319,20 +330,49 @@ export default function Detail() {
           ) : null}
           {downloadError ? <p style={{ marginTop: 8, color: '#ffd0c8' }}>{downloadError}</p> : null}
           {downloaded ? (
-            <p style={{ marginTop: 8 }}>点击后是空白页?   请上网搜索如何访问github</p>
+            <p style={{ marginTop: 8 }}>如果一直空白，点右上角「点击后是空白页？」。</p>
           ) : null}
         </div>
 
+        {helpOpen ? (
+          <Modal title="点击后是空白页？" onClose={() => setHelpOpen(false)} wide>
+            <div className="stack download-help">
+              <p>
+                如果是 <b>Release</b>，一般 20 秒内会开始下载；
+              </p>
+              <p>
+                如果是 <b>仓库链接</b>，一般 20秒内也会跳转到对应的仓库。
+              </p>
+              <p>
+                如果 20 秒后还是空白页，通常是你当前的网络暂时无法连接到 GitHub。
+                
+              </p>
+              <p>
+                Windows用户可以试试下面的工具：
+              </p>
+              <p>
+                <a className="btn btn-ghost btn-sm" href="/downloads/dev-sidecar.zip" download>
+                  点击下载压缩包 dev-sidecar.zip
+                </a>
+              </p>
+              <p className="tiny muted">
+                文件约 127MB，Windows 用户下载后解压运行。第三方工具，请自行判断。
+                <br />
+                项目原地址：
+                <a href="https://github.com/docmirror/dev-sidecar" target="_blank" rel="noreferrer noopener">
+                  github.com/docmirror/dev-sidecar
+                </a>
+                。
+              </p>
+              <p>
+                如果你有很好、很便捷的方法，
+                也欢迎通过页脚「提建议」告诉我，我会分享给大家。
+              </p>
+            </div>
+          </Modal>
+        ) : null}
+
         <Card className="mt-2">
-          <p className="small muted">点击后是空白页或没有反应？</p>
-          <a
-            className="btn btn-ghost btn-sm mt-1"
-            href="https://www.bing.com/search?q=github+%E6%97%A0%E6%B3%95%E8%AE%BF%E9%97%AE"
-            target="_blank"
-            rel="noreferrer noopener"
-          >
-            上网查询如何访问 GitHub
-          </a>
           <p className="small muted">内容与标题不符，或你有异议？</p>
           <Link className="btn btn-ghost btn-sm mt-1" to={`/rights?submission=${item.id}`}>
             权利通道

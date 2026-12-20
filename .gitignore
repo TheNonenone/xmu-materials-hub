@@ -10,3 +10,7 @@ __pycache__/
 .DS_Store
 Thumbs.db
 software/release/
+# 敏感/本机内容永不提交：账号资料、任务单（可能含明文凭据）、R_and_Q 工具运行状态。
+账号/
+R_and_Q/tasks/
+R_and_Q/.rq/

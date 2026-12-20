@@ -36,6 +36,22 @@ export const MATERIAL_TYPES = [
     forbid: '不要收录与学习无关的杂项',
     extraFields: [] as const,
   },
+  {
+    value: 'textbook',
+    label: '教材',
+    short: '教材、教辅与配套资料',
+    definition: '教材、教辅与配套资料',
+    forbid: '不要收录正在售卖的资料',
+    extraFields: [] as const,
+  },
+  {
+    value: 'other',
+    label: '其他',
+    short: '其他学习资料',
+    definition: '不属于上述分类的其他学习资料',
+    forbid: '不要收录与学习无关的内容',
+    extraFields: [] as const,
+  },
 ] as const;
 
 export type MaterialType = (typeof MATERIAL_TYPES)[number]['value'];
@@ -170,7 +186,7 @@ export function reasonLabel(code: string): string {
 export const REVIEW_CHECKLIST = [
   '文件能打开，内容可用',
   '内容与所选课程 / 类型匹配',
-  '类型选择正确：笔记 / 试卷 / 课件 / 合集',
+  '类型选择正确：笔记 / 试卷 / 课件 / 合集 / 教材 / 其他',
   '没有版权问题：非售卖、非爬取、无他人隐私',
 ] as const;
 
@@ -223,7 +239,10 @@ export interface MaterialListItem {
   source_type: SourceType;
   content_kind: 'github' | 'link';
   link_form: LinkForm;
+  /** 首个可能学院，兼容旧客户端；完整集合见 colleges。 */
   college: string | null;
+  /** 所有“可能学院”（上传者可选一个、几个或全选）。 */
+  colleges: string[];
   department: string | null;
   preview_url: string | null;
   download_count: number;
@@ -247,31 +266,6 @@ export interface MaterialDetail extends MaterialListItem {
   liked_by_me: boolean;
   downloaded_by_me: boolean;
   submitter_badge?: { key: string; name: string } | null;
-}
-
-export interface RankItem {
-  id: string;
-  title: string;
-  course_code: string;
-  course_name: string | null;
-  teacher: string | null;
-  material_type: MaterialType;
-  college: string | null;
-  preview_url: string | null;
-  download_count: number;
-  like_count: number;
-  submitter_name: string | null;
-}
-
-export interface RankingResponse {
-  metric: 'downloads' | 'likes';
-  scope: 'all' | 'college';
-  type: MaterialType;
-  college: string | null;
-  items: RankItem[];
-  colleges: { college: string; total: number; count: number }[];
-  /** 各分类的已发布数量（受 scope/college 影响），用于页签角标与空分类自动切换 */
-  type_counts: Record<MaterialType, number>;
 }
 
 export interface QuotaInfo {

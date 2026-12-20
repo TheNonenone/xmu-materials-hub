@@ -123,8 +123,8 @@ const submissions = data.submissions ?? [];for (const s of submissions) {
   if (!s.asset_name || !/^[a-z0-9][a-z0-9.-]{0,198}\.[a-z0-9]{1,10}$/.test(s.asset_name)) {
     problems.push(`资产名不符合规范: ${s.asset_name}`);
   }
-  if (!['lecture_notes', 'textbook_notes', 'exam_notes', 'teacher_slides'].includes(s.material_type)) {
-    problems.push('material_type 必须是四类之一');
+  if (!['lecture_notes', 'textbook_notes', 'exam_notes', 'teacher_slides', 'textbook', 'other'].includes(s.material_type)) {
+    problems.push('material_type 必须是六类之一');
   }
   if (!['self_authored', 'public_license', 'teacher_authorized', 'third_party_permission'].includes(s.source_type)) {
     problems.push('source_type 必须显式给出');

@@ -1,0 +1,53 @@
+{
+  // 演示环境专用配置：独立 Worker / D1 / KV，只绑定 chuangdeng.xyz。
+  // 不要用本文件部署到 chuandeng.xyz，也不要把它和 wrangler.jsonc 合并。
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "chuangdeng-demo",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  },
+  "observability": {
+    "enabled": true
+  },
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "APP_ORIGIN": "https://chuangdeng.xyz",
+    "ENVIRONMENT": "demo",
+    "RESEND_FROM": "传灯演示 <no-reply@chuangdeng.xyz>"
+    // 演示不配置 Turnstile 和邮件密钥：只提供种子演示账号的密码登录，不发送真实邮件。
+    // SESSION_SECRET 用 `wrangler secret put SESSION_SECRET -c wrangler.demo.jsonc` 单独设置。
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "chuwang-demo-db",
+      "database_id": "2aa02945-1ebf-42b7-911f-04c7a336a9ef",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "KV",
+      "id": "d703d4c767804ca3bf35d7624b986d2a"
+    }
+  ],
+  "r2_buckets": [
+    {
+      // 演示专用大文件桶：托管带预览渲染组件的上传助手 zip，避免静态资产单文件大小上限。
+      "binding": "DOWNLOADS",
+      "bucket_name": "chuangdeng-demo-downloads"
+    }
+  ],
+  // 该域名在 Cloudflare 账号内已有代理 DNS 记录；不删除/不改写现有 DNS，只用 Worker Route 接管 HTTP。
+  // custom_domain 会尝试新建 A/CNAME 并因此报冲突，所以这里用 zone route。
+  "routes": [
+    { "pattern": "chuangdeng.xyz/*", "zone_name": "chuangdeng.xyz" }
+  ]
+}

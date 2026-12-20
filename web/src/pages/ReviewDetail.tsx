@@ -13,6 +13,7 @@ import {
   type MaterialType,
 } from '../../../shared/types';
 import { courseLabel } from '../../../shared/naming';
+import { collegeDisplay } from '../../../shared/colleges';
 
 interface ReviewItem {
   id: string;
@@ -44,6 +45,7 @@ interface ReviewItem {
   content_kind: 'github' | 'link';
   source_url: string | null;
   college: string | null;
+  colleges?: string[];
   department: string | null;
   preview_url: string | null;
   is_mine: boolean;
@@ -168,11 +170,11 @@ export default function ReviewDetail() {
                   {item.content_kind === 'link' ? '链接上传' : 'GitHub Release'}
                 </span>
               </dd>
-              {item.college ? (
+              {collegeDisplay(item) ? (
                 <>
                   <dt>学院 / 系别</dt>
                   <dd>
-                    {item.college}
+                    {collegeDisplay(item)}
                     {item.department ? ` · ${item.department}` : ''}
                   </dd>
                 </>

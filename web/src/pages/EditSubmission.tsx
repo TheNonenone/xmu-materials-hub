@@ -5,6 +5,8 @@ import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { Card, ErrorBox, Field, Loading } from '../ui';
 import { MATERIAL_TYPES, type MaterialType } from '../../../shared/types';
+import { normalizeCollegeList } from '../../../shared/colleges';
+import CollegeMultiPicker from '../CollegeMultiPicker';
 
 interface MineItem {
   id: string;
@@ -16,6 +18,7 @@ interface MineItem {
   description: string | null;
   tags: string[];
   college: string | null;
+  colleges?: string[];
   department: string | null;
   needs_arbitration: number;
 }
@@ -34,7 +37,7 @@ export default function EditSubmission() {
     title: '',
     course_name: '',
     material_type: 'lecture_notes' as MaterialType,
-    college: '',
+    colleges: [] as string[],
     department: '',
     description: '',
     tags: '',
@@ -48,7 +51,7 @@ export default function EditSubmission() {
       title: item.title,
       course_name: item.course_name ?? '',
       material_type: item.material_type,
-      college: item.college ?? '',
+      colleges: normalizeCollegeList(item.colleges, item.college),
       department: item.department ?? '',
       description: item.description ?? '',
       tags: item.tags.join(' '),
@@ -65,7 +68,8 @@ export default function EditSubmission() {
         title: form.title,
         course_name: form.course_name || undefined,
         material_type: form.material_type,
-        college: form.college || undefined,
+        colleges: form.colleges,
+        college: form.colleges[0] || undefined,
         department: form.department || undefined,
         description: form.description || undefined,
         tags: form.tags.split(/[,，\s]+/).filter(Boolean),
@@ -137,10 +141,11 @@ export default function EditSubmission() {
               />
             </Field>
             <Field label="学院">
-              <input
-                className="input"
-                value={form.college}
-                onChange={(e) => setForm({ ...form, college: e.target.value })}
+              <CollegeMultiPicker
+                values={form.colleges}
+                onChange={(values) => setForm({ ...form, colleges: values })}
+                placeholder="可多选；留空则不标注学院"
+                ariaLabel="学院"
               />
             </Field>
             <Field label="系别">

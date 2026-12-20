@@ -2,6 +2,8 @@ export interface Env {
   DB: D1Database;
   KV: KVNamespace;
   ASSETS: Fetcher;
+  /** 站内可下载文件（R2），如 dev-sidecar.zip；未配置时下载路由返回 404。 */
+  DOWNLOADS?: R2Bucket;
 
   ENVIRONMENT?: string;
   APP_ORIGIN?: string;

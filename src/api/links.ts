@@ -8,7 +8,7 @@ import { sha256Hex } from '../lib/crypto';
 import { deriveCourseCode, slugify } from '../../shared/naming';
 import { detectLinkForm } from '../../shared/link-form';
 import { DEFAULT_COLLEGE, MATERIAL_TYPE_VALUES, type MaterialType } from '../../shared/types';
-import { parseCommitments } from './metadata';
+import { parseCollegesFromBody, parseCommitments } from './metadata';
 import { scanText } from '../db/blocklist';
 import { ensureCourse } from '../db/courses';
 import { findSubmissionBySourceUrl, findSubmissionBySha, insertSubmission } from '../db/submissions';
@@ -20,6 +20,7 @@ const MAX_LINKS = 100;
 interface LinkRow {
   url: string;
   title: string | null;
+  meta: LinkMeta;
 }
 
 interface LinkMeta {
@@ -27,13 +28,14 @@ interface LinkMeta {
   courseName: string | null;
   materialType: MaterialType;
   college: string | null;
+  colleges: string[];
   department: string | null;
   description: string | null;
   tags: string[];
   previewUrl: string | null;
 }
 
-function normalizeLink(raw: unknown): LinkRow | null {
+function normalizeLink(raw: unknown): { url: string; title: string | null } | null {
   if (typeof raw === 'string') raw = { url: raw };
   if (!raw || typeof raw !== 'object') return null;
   const o = raw as { url?: unknown; title?: unknown };
@@ -94,7 +96,7 @@ function parseLinkMeta(body: Record<string, unknown>): LinkMeta {
   const title = str(body.title, 'title', { min: 2, max: 120 });
   const materialType = String(body.material_type ?? '');
   if (!(MATERIAL_TYPE_VALUES as readonly string[]).includes(materialType)) {
-    fail(400, 'BAD_REQUEST', '请选择类型：笔记 / 试卷 / 课件');
+    fail(400, 'BAD_REQUEST', '请选择资料类型');
   }
   const tagsRaw = body.tags;
   const tags: string[] = [];
@@ -110,11 +112,14 @@ function parseLinkMeta(body: Record<string, unknown>): LinkMeta {
   if (previewUrl && !/^https?:\/\//i.test(previewUrl) && !previewUrl.startsWith('/api/images/preview_')) {
     fail(400, 'BAD_REQUEST', '预览图地址不合法');
   }
+  const parsedColleges = parseCollegesFromBody(body);
+  const colleges = parsedColleges.length > 0 ? parsedColleges : [DEFAULT_COLLEGE];
   return {
     title,
     courseName: optionalStr(body.course_name, 'course_name', 80),
     materialType: materialType as MaterialType,
-    college: optionalStr(body.college, 'college', 60) ?? DEFAULT_COLLEGE,
+    college: colleges[0] ?? DEFAULT_COLLEGE,
+    colleges,
     department: optionalStr(body.department, 'department', 60),
     description: optionalStr(body.description, 'description', 2000),
     tags,
@@ -135,7 +140,7 @@ async function assertCanSubmit(env: ApiContext['env'], userId: string): Promise<
 
 /**
  * 批量链接提交：只登记链接，不接收文件字节。
- * v2：不再要求课程代码 / 学期 / 来源；类型只有 笔记 / 试卷 / 课件。
+ * 每条链接可带自己的类型 / 课程 / 学院 / 系别 / 标签 / 简介 / 预览图；顶层字段作为兜底。
  */
 export async function createLinks(c: ApiContext): Promise<Response> {
   const user = await requireUser(c.env, c.request);
@@ -171,7 +176,13 @@ export async function createLinks(c: ApiContext): Promise<Response> {
       skipped.push({ url: link.url, reason: '本批次内重复' });
       continue;
     }
-    normalized.push(link);
+    const rawMeta = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    const linkMeta = parseLinkMeta({
+      ...body,
+      ...rawMeta,
+      title: link.title ?? meta.title,
+    });
+    normalized.push({ ...link, meta: linkMeta });
   }
   if (normalized.length === 0) {
     return json({ ok: false, created: [], skipped }, 400);
@@ -195,7 +206,12 @@ export async function createLinks(c: ApiContext): Promise<Response> {
 
   const hit = await scanText(
     c.env.DB,
-    [meta.title, meta.description, meta.courseName, ...normalized.map((l) => l.url)].filter(Boolean).join(' '),
+    [
+      ...normalized.flatMap((l) => [l.meta.title, l.meta.description, l.meta.courseName]),
+      ...normalized.map((l) => l.url),
+    ]
+      .filter(Boolean)
+      .join(' '),
     user.github_login,
   );
   if (hit) {
@@ -212,32 +228,39 @@ export async function createLinks(c: ApiContext): Promise<Response> {
 
   const now = nowSec();
   const term = currentTerm(now);
-  let courseCode = 'general';
-  if (meta.courseName) {
-    const existing = await c.env.DB.prepare('SELECT code FROM courses WHERE name = ? LIMIT 1')
-      .bind(meta.courseName)
-      .first<{ code: string }>();
-    courseCode = existing?.code ?? deriveCourseCode(meta.courseName);
-    await ensureCourse(c.env.DB, courseCode, meta.courseName, meta.college, now);
-  } else {
-    await ensureCourse(c.env.DB, 'general', '未分类', null, now);
-  }
-
   const batchId = crypto.randomUUID();
   const created: { id: string; title: string; url: string }[] = [];
+  const courseCache = new Map<string, string>();
+  let generalEnsured = false;
 
-  for (let i = 0; i < normalized.length; i += 1) {
-    const link = normalized[i]!;
+  for (const link of normalized) {
     const exists = await findSubmissionBySourceUrl(c.env.DB, link.url);
     if (exists) {
       skipped.push({ url: link.url, reason: '这个链接已经被收录过' });
       continue;
     }
-    const title = link.title || (normalized.length === 1 ? meta.title : `${meta.title} · ${i + 1}`);
+    const title = link.title || link.meta.title;
     const syntheticSha = await sha256Hex(`link:${link.url}`);
     if (await findSubmissionBySha(c.env.DB, syntheticSha)) {
       skipped.push({ url: link.url, reason: '这个链接已经被收录过' });
       continue;
+    }
+    let courseCode = 'general';
+    if (link.meta.courseName) {
+      const cached = courseCache.get(link.meta.courseName);
+      if (cached) {
+        courseCode = cached;
+      } else {
+        const existing = await c.env.DB.prepare('SELECT code FROM courses WHERE name = ? LIMIT 1')
+          .bind(link.meta.courseName)
+          .first<{ code: string }>();
+        courseCode = existing?.code ?? deriveCourseCode(link.meta.courseName);
+        await ensureCourse(c.env.DB, courseCode, link.meta.courseName, link.meta.college, now);
+        courseCache.set(link.meta.courseName, courseCode);
+      }
+    } else if (!generalEnsured) {
+      await ensureCourse(c.env.DB, 'general', '未分类', null, now);
+      generalEnsured = true;
     }
     const host = new URL(link.url).hostname.toLowerCase().replace(/[^a-z0-9.-]/g, '').slice(0, 80) || 'link';
     const ext = guessExt(link.url, title);
@@ -257,14 +280,14 @@ export async function createLinks(c: ApiContext): Promise<Response> {
         sha256: syntheticSha,
         download_url: link.url,
         title,
-        description: meta.description,
+        description: link.meta.description,
         course_code: courseCode,
-        course_name: meta.courseName,
+        course_name: link.meta.courseName,
         teacher: null,
         term,
-        material_type: meta.materialType,
+        material_type: link.meta.materialType,
         quoted_sources: null,
-        tags: meta.tags.length ? JSON.stringify(meta.tags) : null,
+        tags: link.meta.tags.length ? JSON.stringify(link.meta.tags) : null,
         source_type: 'self_authored',
         evidence_url: null,
         license_declared: 1,
@@ -282,9 +305,10 @@ export async function createLinks(c: ApiContext): Promise<Response> {
         content_kind: 'link',
         link_form: detectLinkForm(link.url),
         source_url: link.url,
-        college: meta.college,
-        department: meta.department,
-        preview_url: meta.previewUrl,
+        college: link.meta.college,
+        colleges: JSON.stringify(link.meta.colleges),
+        department: link.meta.department,
+        preview_url: link.meta.previewUrl,
         download_count: 0,
         like_count: 0,
         batch_id: batchId,
@@ -312,8 +336,8 @@ export async function createLinks(c: ApiContext): Promise<Response> {
       count: created.length,
       skipped: skipped.length,
       batch_id: batchId,
-      material_type: meta.materialType,
-      college: meta.college,
+      material_types: [...new Set(normalized.map((l) => l.meta.materialType))],
+      colleges: [...new Set(normalized.flatMap((l) => l.meta.colleges).filter(Boolean))],
     },
     now,
   });

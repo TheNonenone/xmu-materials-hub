@@ -8,6 +8,7 @@ import { Card, Empty, ErrorBox, Field, Loading, StatusPill, formatDate } from '.
 import { MATERIAL_TYPES, STATUS_HINTS, type MaterialType, type SubmissionStatus } from '../../../shared/types';
 import { linkFormLabel, type LinkForm } from '../../../shared/link-form';
 import { courseLabel } from '../../../shared/naming';
+import { collegeDisplay } from '../../../shared/colleges';
 
 interface MineItem {
   id: string;
@@ -23,6 +24,7 @@ interface MineItem {
   source_url: string | null;
   preview_url: string | null;
   college: string | null;
+  colleges?: string[];
   download_count: number;
   like_count: number;
   reject_reasons: { reason_codes: string[]; notes: string | null; created_at: number }[];
@@ -250,7 +252,7 @@ export default function Me() {
                     {courseLabel(item.course_code, item.course_name) ? (
                       <span>{courseLabel(item.course_code, item.course_name)}</span>
                     ) : null}
-                    {item.college ? <span>{item.college}</span> : null}
+                    {collegeDisplay(item) ? <span>{collegeDisplay(item)}</span> : null}
                     <span>{formatDate(item.created_at)}</span>
                     <span>♥ {item.like_count}</span>
                     <span>↓ {item.download_count}</span>

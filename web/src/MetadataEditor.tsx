@@ -3,6 +3,8 @@ import { api } from './api';
 import { readImageAsDataUrl } from './lib/files';
 import { ErrorBox, Field, Modal } from './ui';
 import { MATERIAL_TYPES, type MaterialType } from '../../shared/types';
+import { normalizeCollegeList } from '../../shared/colleges';
+import CollegeMultiPicker from './CollegeMultiPicker';
 
 export interface EditableMeta {
   id: string;
@@ -10,6 +12,7 @@ export interface EditableMeta {
   material_type: MaterialType;
   course_name: string | null;
   college: string | null;
+  colleges?: string[];
   department: string | null;
   tags: string[];
   description: string | null;
@@ -34,7 +37,7 @@ export function MetadataEditor({
     title: item.title,
     material_type: item.material_type,
     course_name: item.course_name ?? '',
-    college: item.college ?? '',
+    colleges: normalizeCollegeList(item.colleges, item.college),
     department: item.department ?? '',
     tags: item.tags.join(' '),
     description: item.description ?? '',
@@ -49,7 +52,7 @@ export function MetadataEditor({
       title: item.title,
       material_type: item.material_type,
       course_name: item.course_name ?? '',
-      college: item.college ?? '',
+      colleges: normalizeCollegeList(item.colleges, item.college),
       department: item.department ?? '',
       tags: item.tags.join(' '),
       description: item.description ?? '',
@@ -82,7 +85,8 @@ export function MetadataEditor({
         title: form.title,
         material_type: form.material_type,
         course_name: form.course_name,
-        college: form.college,
+        colleges: form.colleges,
+        college: form.colleges[0] ?? '',
         department: form.department,
         tags: form.tags.split(/[,，\s]+/).filter(Boolean),
         description: form.description,
@@ -139,10 +143,11 @@ export function MetadataEditor({
           />
         </Field>
         <Field label="学院">
-          <input
-            className="input"
-            value={form.college}
-            onChange={(e) => setForm({ ...form, college: e.target.value })}
+          <CollegeMultiPicker
+            values={form.colleges}
+            onChange={(values) => setForm({ ...form, colleges: values })}
+            placeholder="可多选；留空则清除学院"
+            ariaLabel="学院"
           />
         </Field>
         <Field label="系别">

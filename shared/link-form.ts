@@ -1,8 +1,8 @@
-/** 链接形式：Release 资产 / GitHub 仓库首页 / 其他直链。与资料类型分开，不混在一起。 */
+/** 链接形式：Release 资产 / GitHub 仓库首页 / 其他链接。与资料类型分开，不混在一起。 */
 export const LINK_FORM_META = [
   { value: 'release', label: 'Release', hint: '可直接下载的 Release 资产' },
   { value: 'repo', label: '仓库', hint: 'GitHub 仓库首页，需要进入仓库' },
-  { value: 'direct', label: '直链', hint: '其他可直接打开或下载的链接' },
+  { value: 'direct', label: '其他链接', hint: '其他可直接打开或下载的链接' },
 ] as const;
 
 export type LinkForm = (typeof LINK_FORM_META)[number]['value'];

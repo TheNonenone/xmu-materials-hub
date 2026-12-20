@@ -64,9 +64,6 @@ export default function Layout() {
             <NavLink to={probating ? '/quiz' : '/submit'} className={({ isActive }) => (isActive ? 'active' : '')}>
               {probating ? '答题转正' : '上传'}
             </NavLink>
-            <NavLink to="/rank" className={({ isActive }) => (isActive ? 'active' : '')}>
-              榜单
-            </NavLink>
             {user ? (
               <NavLink to="/messages" className={({ isActive }) => (isActive ? 'active' : '')}>
                 信息

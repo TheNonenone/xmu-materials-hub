@@ -17,7 +17,6 @@ import * as owner from './api/owner';
 import * as profile from './api/profile';
 import * as links from './api/links';
 import * as engagement from './api/engagement';
-import * as rankings from './api/rankings';
 import * as messages from './api/messages';
 import * as broken from './api/broken';
 import * as userStats from './api/user-stats';
@@ -28,6 +27,7 @@ import * as announcement from './api/announcement';
 import * as uploader from './api/uploader';
 import * as linkLimits from './api/link-limits';
 import * as downloadQuota from './api/download-quota';
+import { serveDownload, UPLOADER_ARCHIVE_KEY } from './downloads';
 
 const routes: Route[] = [
   // 健康检查 / 配置 / 统计
@@ -58,6 +58,8 @@ const routes: Route[] = [
 
   // 浏览
   { method: 'GET', path: '/api/materials', handler: materials.listMaterials },
+  { method: 'POST', path: '/api/materials/related', handler: materials.listRelatedMaterials },
+  { method: 'POST', path: '/api/materials/ai-candidates', handler: materials.listAiCandidates },
   { method: 'GET', path: '/api/courses', handler: materials.courseSuggest },
   { method: 'GET', path: '/api/courses/:code', handler: materials.coursePage },
   { method: 'GET', path: '/api/me/stats', handler: userStats.myStats },
@@ -68,7 +70,6 @@ const routes: Route[] = [
   { method: 'POST', path: '/api/materials/:id/broken', handler: broken.reportBroken },
   { method: 'GET', path: '/api/materials/:id/download', handler: engagement.download },
   { method: 'POST', path: '/api/materials/:id/like', handler: engagement.toggleLike },
-  { method: 'GET', path: '/api/rankings', handler: rankings.rankings },
   { method: 'GET', path: '/api/materials/:id', handler: materials.materialDetail },
 
   // 提交
@@ -126,6 +127,7 @@ const routes: Route[] = [
   { method: 'GET', path: '/api/owner/quiz/attempts', handler: owner.attempts },
   { method: 'POST', path: '/api/owner/users/:id/probation', handler: owner.setUserProbation },
   { method: 'POST', path: '/api/owner/verdict/:id', handler: owner.verdict },
+  { method: 'POST', path: '/api/owner/bulk-verdict', handler: owner.bulkVerdict },
   { method: 'POST', path: '/api/owner/messages', handler: messages.createMessage },
   { method: 'POST', path: '/api/owner/announcement', handler: announcement.setAnnouncement },
   { method: 'DELETE', path: '/api/owner/announcement', handler: announcement.clearAnnouncement },
@@ -146,8 +148,10 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self' https://challenges.cloudflare.com",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "connect-src 'self' https://challenges.cloudflare.com",
+  // 预览图可由上传助手上传到分享者自己的 GitHub Release；只允许 GitHub 图片域。
+  "img-src 'self' data: https://github.com https://*.githubusercontent.com",
+  // 只有官方 DeepSeek 端点可由浏览器直连（用户自带 Key）；其他 AI 请求不经本站代理。
+  "connect-src 'self' https://challenges.cloudflare.com https://api.deepseek.com",
   "frame-src https://challenges.cloudflare.com",
   "font-src 'self'",
   "base-uri 'self'",
@@ -218,6 +222,21 @@ export default {
 
     const canonical = canonicalHostRedirect(url, env.APP_ORIGIN);
     if (canonical) return withHeaders(canonical, url);
+
+    // 站内静态下载：R2 大文件直出（dev-sidecar.zip）
+    if (url.pathname === '/downloads/dev-sidecar.zip') {
+      return withHeaders(await serveDownload(request, env, url.pathname), url);
+    }
+    // 上传助手带预览渲染组件后超过静态资产大小上限：R2 有新版时由 R2 直出；否则继续走静态旧包/自定义外链兜底。
+    if (url.pathname === '/downloads/chuandeng-uploader.zip' && env.DOWNLOADS) {
+      try {
+        if (await env.DOWNLOADS.head(UPLOADER_ARCHIVE_KEY)) {
+          return withHeaders(await serveDownload(request, env, url.pathname), url);
+        }
+      } catch {
+        // R2 临时不可用时退回静态资产，不阻塞下载页。
+      }
+    }
 
     if (url.pathname.startsWith('/api/')) {
       if (request.method === 'OPTIONS') {

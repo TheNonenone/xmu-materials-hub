@@ -1,5 +1,5 @@
 import type { ApiContext } from '../env';
-import { fail, json } from '../lib/http';
+import { fail, json, readJson } from '../lib/http';
 import { nowSec } from '../lib/time';
 import { requireUser } from '../auth/guard';
 import { countPublished, listPublished, findSubmissionJoined } from '../db/submissions';
@@ -8,11 +8,23 @@ import { LINK_FORM_VALUES, type LinkForm } from '../../shared/link-form';
 import { getCourse, searchCourses } from '../db/courses';
 import { publicStats } from '../db/stats';
 import { submitterStats } from './user-stats';
+import { listRelatedPublished } from '../db/related-search';
+import { curatedAliasTerms, pickAiCandidateRows } from '../../shared/search-assist';
+import { MAX_AI_CANDIDATES, buildAiCandidateProfile } from '../../shared/ai-screening';
+import { MATERIAL_TYPE_VALUES } from '../../shared/types';
+
+const AI_RETRIEVAL_POOL = 400;
 
 function intParam(v: string | null, def: number, min: number, max: number): number {
   const n = Number(v ?? '');
   if (!Number.isFinite(n)) return def;
   return Math.min(max, Math.max(min, Math.floor(n)));
+}
+
+function optionalText(v: unknown, max: number): string | null {
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  return s ? s.slice(0, max) : null;
 }
 
 export async function listMaterials(c: ApiContext): Promise<Response> {
@@ -35,6 +47,85 @@ export async function listMaterials(c: ApiContext): Promise<Response> {
     size,
   });
   return json({ items: items.map(toListItem), total, page, size });
+}
+
+/**
+ * 受控别名补充：只按人工维护的校园简称/别名表，在公开资料中额外做字面匹配。
+ * 不再接受/生成 AI 扩展词；独立于原词分页与硬筛选。
+ */
+export async function listRelatedMaterials(c: ApiContext): Promise<Response> {
+  await requireUser(c.env, c.request);
+  const body = await readJson<Record<string, unknown>>(c.request);
+  const q = typeof body.q === 'string' ? body.q.trim().slice(0, 100) : '';
+  if (!q) fail(400, 'BAD_REQUEST', '缺少原查询词');
+  const aliases = curatedAliasTerms(q);
+  const termSources = { aliases, used: aliases };
+  if (termSources.used.length === 0) {
+    return json({ items: [], total: 0, terms: termSources, mode: 'none' });
+  }
+
+  const rawType = optionalText(body.type, 32);
+  const type = rawType && (MATERIAL_TYPE_VALUES as readonly string[]).includes(rawType) ? rawType : null;
+  const rawForm = optionalText(body.form, 32);
+  const form = rawForm && (LINK_FORM_VALUES as readonly string[]).includes(rawForm) ? (rawForm as LinkForm) : null;
+  const { items, total } = await listRelatedPublished(c.env.DB, {
+    q,
+    terms: termSources.used,
+    course: optionalText(body.course, 64),
+    term: optionalText(body.term, 16),
+    type,
+    tag: optionalText(body.tag, 24),
+    college: optionalText(body.college, 60),
+    form,
+  });
+  return json({
+    items: items.map(toListItem),
+    total,
+    terms: termSources,
+    mode: 'curated_aliases',
+  });
+}
+
+/**
+ * AI 智能筛选的候选阶段（BYOK：Worker 不接触 Key、不调用模型）。
+ * 先对已登录用户可见的“已发布 + 硬筛选”资料做确定性候选选择，返回清洗过的公开画像；
+ * 浏览器再把这些候选交给你自己的模型判断哪些匹配，并把白名单内 ref 映射回来。
+ */
+export async function listAiCandidates(c: ApiContext): Promise<Response> {
+  await requireUser(c.env, c.request);
+  const body = await readJson<Record<string, unknown>>(c.request);
+  const q = typeof body.q === 'string' ? body.q.trim().slice(0, 300) : '';
+  if (!q) fail(400, 'BAD_REQUEST', '缺少查询目标');
+  const rawType = optionalText(body.type, 32);
+  const type = rawType && (MATERIAL_TYPE_VALUES as readonly string[]).includes(rawType) ? rawType : null;
+  const rawForm = optionalText(body.form, 32);
+  const form = rawForm && (LINK_FORM_VALUES as readonly string[]).includes(rawForm) ? (rawForm as LinkForm) : null;
+  // 不把原始关键词直接当 WHERE 条件：否则只会把原词已命中的资料交给 AI，无法发现语义相关但字面不同的条目。
+  const { items, total } = await listPublished(c.env.DB, {
+    q: null,
+    course: optionalText(body.course, 64),
+    term: optionalText(body.term, 16),
+    type,
+    tag: optionalText(body.tag, 24),
+    college: optionalText(body.college, 60),
+    form,
+    sort: null,
+    page: 1,
+    size: AI_RETRIEVAL_POOL,
+  });
+  const picked = pickAiCandidateRows(items, q, MAX_AI_CANDIDATES);
+  const candidates = picked.map((row, index) => {
+    const ref = `c${index + 1}`;
+    const item = toListItem(row);
+    return { ref, profile: buildAiCandidateProfile(ref, item, row.description), item };
+  });
+  return json({
+    candidates,
+    total,
+    scanned: items.length,
+    limit: MAX_AI_CANDIDATES,
+    mode: 'ai_screening',
+  });
 }
 
 export async function materialDetail(c: ApiContext): Promise<Response> {

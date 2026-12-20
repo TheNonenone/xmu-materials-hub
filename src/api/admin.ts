@@ -23,6 +23,7 @@ import { listUsers, setUserRole, setUserStatus, findUserById } from '../db/users
 import { maskEmail, normalizeCourseCode } from '../../shared/naming';
 import { materialTypeFromDb, parseJsonArray, parseJsonObject } from '../db/map';
 import { STATUSES } from '../../shared/types';
+import { normalizeCollegeList } from '../../shared/colleges';
 import { getQuota, getQuotasForUsers } from '../quota';
 
 function paging(c: ApiContext): { limit: number; offset: number } {
@@ -133,6 +134,7 @@ export async function arbitrationDetail(c: ApiContext): Promise<Response> {
       content_kind: row.content_kind,
       source_url: row.source_url,
       college: row.college,
+      colleges: normalizeCollegeList(row.colleges, row.college),
       department: row.department,
       preview_url: row.preview_url,
     },

@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter } from 'react-router-dom';
 import App from '../web/src/App';
 import { AuthProvider } from '../web/src/auth';
+import { setPendingPrefill } from '../web/src/lib/uploader-prefill';
+import { clearSearchAiKey } from '../web/src/lib/ai-search';
 
 const user = {
   id: 'u1',
@@ -25,6 +27,7 @@ let quizQuestions: { id: string; question: string; options: string[] }[] = [];
 let adminSubmissions: unknown[] = [];
 let announcement: { title: string; body: string; updated_at: number } | null = null;
 let materialOverride: typeof material | null = null;
+let relatedItems: (typeof material)[] = [];
 
 const summary = {
   total: 6,
@@ -70,30 +73,6 @@ const material = {
   download_count: 5,
   like_count: 3,
   liked_by_me: false,
-};
-
-const rankFixture = {
-  metric: 'downloads',
-  scope: 'all',
-  type: 'lecture_notes',
-  college: null,
-  items: [
-    {
-      id: 'm1',
-      title: '高数 A 期末复习提纲',
-      course_code: 'math101',
-      course_name: '高等数学 A',
-      teacher: null,
-      material_type: 'lecture_notes',
-      college: '数学科学学院',
-      preview_url: null,
-      download_count: 42,
-      like_count: 18,
-      submitter_name: '小林',
-    },
-  ],
-  colleges: [{ college: '数学科学学院', total: 42, count: 1 }],
-  type_counts: { lecture_notes: 1, exam_notes: 0, teacher_slides: 0, collection: 0 },
 };
 
 const auditFixture = [
@@ -200,8 +179,15 @@ function route(url: URL): Response {
       },
     });
   if (p === '/api/courses') return json({ items: [] });
-  if (p === '/api/rankings') return json(rankFixture);
   if (p === '/api/materials') return json({ items: [material], total: 1, page: 1, size: 20 });
+  if (p === '/api/materials/related') {
+    return json({
+      items: relatedItems,
+      total: relatedItems.length,
+      terms: { aliases: ['高等数学'], ai: [], used: ['高等数学'] },
+      mode: 'curated_aliases',
+    });
+  }
   if (/^\/api\/materials\/[^/]+$/.test(p)) return json({ item: materialOverride ?? material });
   if (p === '/api/submissions/mine') return json({ items: [] });
   if (p === '/api/review/queue') return json({ items: [], total: 0 });
@@ -213,6 +199,7 @@ function route(url: URL): Response {
   if (p === '/api/admin/whitelist') return json({ items: [], total: 0 });
   if (p === '/api/admin/users') return json({ items: adminUsersFixture, total: adminUsersFixture.length });
   if (p === '/api/admin/audit') return json({ items: auditFixture, total: auditFixture.length });
+  if (p === '/api/owner/bulk-verdict') return json({ ok: true, approved: ['p1'], skipped: [] });
   if (/^\/api\/rights\/target\//.test(p)) return json({ id: 'm1', title: material.title, course_code: 'math101', status: 'published' });
   return json({ error: { code: 'NOT_FOUND', message: 'not found' } }, 404);
 }
@@ -223,6 +210,7 @@ beforeEach(() => {
   adminSubmissions = [];
   announcement = null;
   materialOverride = null;
+  relatedItems = [];
   localStorage.clear();
   vi.stubGlobal(
     'fetch',
@@ -235,6 +223,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  clearSearchAiKey();
   vi.unstubAllGlobals();
   document.documentElement.removeAttribute('data-theme');
 });
@@ -247,6 +236,13 @@ function renderAt(path: string) {
       </AuthProvider>
     </MemoryRouter>,
   );
+}
+
+function encodePrefillForTest(payload: unknown): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  let binary = '';
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return `j:${btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')}`;
 }
 
 describe('前端页面冒烟测试', () => {
@@ -273,9 +269,11 @@ describe('前端页面冒烟测试', () => {
     expect(screen.getByPlaceholderText('资料名/学院')).toBeTruthy();
     expect(screen.getByRole('option', { name: '下载量' })).toBeTruthy();
     expect(screen.getByRole('option', { name: '点赞量' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '教材' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '其他' })).toBeTruthy();
     const formGroup = screen.getByRole('group', { name: '链接形式' });
     expect(within(formGroup).getByRole('button', { name: '仓库' })).toBeTruthy();
-    expect(within(formGroup).getByRole('button', { name: '直链' })).toBeTruthy();
+    expect(within(formGroup).getByRole('button', { name: '其他链接' })).toBeTruthy();
     expect(screen.queryByText(/学期/)).toBeNull();
   });
 
@@ -290,7 +288,26 @@ describe('前端页面冒烟测试', () => {
     renderAt('/m/m1');
     await waitFor(() => expect(screen.getByText('打开 GitHub 仓库')).toBeTruthy());
     expect(screen.getByText('打开仓库')).toBeTruthy();
-    expect(screen.getByText(/这是仓库首页，不是单个文件/)).toBeTruthy();
+    expect(screen.getByText(/这是 GitHub 仓库首页/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '点击后是空白页？' }));
+    expect(screen.getByRole('dialog', { name: '点击后是空白页？' })).toBeTruthy();
+    expect(screen.getByText(/一般 20 秒内会开始下载/)).toBeTruthy();
+    const downloadLink = screen.getByRole('link', { name: /dev-sidecar\.zip/ });
+    expect(downloadLink.getAttribute('href')).toBe('/downloads/dev-sidecar.zip');
+  });
+
+  it('其他链接详情使用对应描述', async () => {
+    materialOverride = {
+      ...material,
+      content_kind: 'link',
+      link_form: 'direct',
+      download_url: 'https://example.com/book.pdf',
+      source_url: 'https://example.com/book.pdf',
+    };
+    renderAt('/m/m1');
+    await waitFor(() => expect(screen.getByText('打开其他链接')).toBeTruthy());
+    expect(screen.getByText(/这是其他外部链接/)).toBeTruthy();
   });
 
   it('资料详情渲染下载入口', async () => {
@@ -342,6 +359,7 @@ describe('前端页面冒烟测试', () => {
       ).toHaveLength(2),
     );
     expect(screen.getAllByPlaceholderText('例如：高数期末复习提纲')).toHaveLength(2);
+    expect(screen.getAllByRole('combobox', { name: /^类型/ })).toHaveLength(2);
   });
 
   it('单个链接框粘贴多个链接会提示格式错误', async () => {
@@ -356,6 +374,203 @@ describe('前端页面冒烟测试', () => {
     });
     await waitFor(() => expect(screen.getByText('链接格式有误')).toBeTruthy());
     expect(screen.getAllByText(/一个方框只能填一个链接/).length).toBeGreaterThan(0);
+  });
+
+  it('上传页带出 AI 建议/草稿但不自动填不确定学院；候选可多选或全选，必须核对确认后才可提交', async () => {
+    const payload = encodePrefillForTest({
+      v: 2,
+      rows: [[
+        'https://github.com/demo/xmu-materials/releases/download/v1/a.pdf',
+        '高数期末复习提纲.pdf',
+        {
+          assist: { provider: 'deepseek', model: 'deepseek-flash', unresolved: ['college'], fields: {
+            title: { status: 'suggested', value: '高数期末复习提纲（函数与极限）' },
+            material_type: { status: 'suggested', value: 'lecture_notes', reason: 'RULE_FILENAME_KEYWORD' },
+            course_name: { status: 'suggested', value: '高等数学' },
+            college: { status: 'uncertain', value: null, candidates: ['信息学院', '数学科学学院'], reason: 'MULTIPLE_COLLEGES' },
+            description: { status: 'draft', value: '围绕极限与导数整理的复习提纲。' },
+            tags: { status: 'suggested', value: ['极限', '导数', '期末复习'] },
+          } },
+          preview_url: 'https://github.com/demo/xmu-materials/releases/download/v1/preview-a.jpg',
+        },
+      ]],
+    });
+    setPendingPrefill(payload);
+    renderAt('/submit');
+    await waitFor(() => expect(screen.getByText(/其中 1 条带 AI 草稿/)).toBeTruthy());
+    const titleInput = screen.getByRole('textbox', { name: '标题' }) as HTMLInputElement;
+    // AI 给出的标题建议会预填并标记，用户可直接改；修改后不再标 AI。
+    expect(titleInput.value).toBe('高数期末复习提纲（函数与极限）');
+    expect(screen.getByText('AI 建议标题，需你确认；可直接修改')).toBeTruthy();
+    fireEvent.change(titleInput, { target: { value: '高数期末复习：函数与极限' } });
+    expect(titleInput.value).toBe('高数期末复习：函数与极限');
+    expect([...document.querySelectorAll('.field-hint')].some((el) => el.textContent?.includes('AI 建议标题'))).toBe(false);
+    expect((screen.getByRole('combobox', { name: '类型 1' }) as HTMLSelectElement).value).toBe('lecture_notes');
+    expect((screen.getByRole('textbox', { name: '课程 1' }) as HTMLInputElement).value).toBe('高等数学');
+    // 不确定的学院不能被当作建议值预填。
+    expect((screen.getByRole('combobox', { name: '学院' }) as HTMLInputElement).value).toBe('');
+    expect((screen.getByRole('textbox', { name: '简介 1' }) as HTMLTextAreaElement).value).toContain('围绕极限');
+    expect((screen.getByRole('textbox', { name: '标签 1' }) as HTMLInputElement).value).toBe('极限 导数 期末复习');
+    const previewImg = screen.getByAltText('预览') as HTMLImageElement;
+    expect(previewImg.getAttribute('src')).toBe('https://github.com/demo/xmu-materials/releases/download/v1/preview-a.jpg');
+    expect(screen.getByText(/AI 不确定学院/)).toBeTruthy();
+    const submit = screen.getByRole('button', { name: '提交 1 条' }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '采用：信息学院' }));
+    expect((screen.getByRole('combobox', { name: '学院' }) as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('button', { name: '移除学院 信息学院' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /采用：信息学院/ }).getAttribute('aria-pressed')).toBe('true');
+    // 可继续选第二个候选，也可一键全选；都只是可能学院，不产生重复。
+    fireEvent.click(screen.getByRole('button', { name: '采用：数学科学学院' }));
+    expect(screen.getByRole('button', { name: '移除学院 数学科学学院' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '全选候选' }));
+    expect(screen.getAllByRole('button', { name: /^移除学院 / })).toHaveLength(2);
+    // 再点一次已选候选可取消该可能学院。
+    fireEvent.click(screen.getByRole('button', { name: /采用：数学科学学院/ }));
+    expect(screen.queryByRole('button', { name: '移除学院 数学科学学院' })).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: /不含正在售卖/ }));
+    // 仍未确认 AI 草稿：即使勾了承诺也保持禁用。
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: /我已核对以上 AI 草稿/ }));
+    expect(submit.disabled).toBe(false);
+  });
+
+  it('AI 不确定资料类型时必须亲自选，不能借默认值或全局勾选绕过', async () => {
+    setPendingPrefill(encodePrefillForTest({
+      v: 2,
+      rows: [[
+        'https://github.com/demo/xmu-materials/releases/download/v1/b.pdf',
+        '待判断资料.pdf',
+        { assist: { fields: {
+          material_type: { status: 'uncertain', value: null, candidates: ['exam_notes'], reason: 'INSUFFICIENT_EVIDENCE' },
+          description: { status: 'draft', value: '一份数学复习资料草稿。' },
+        } } },
+      ]],
+    }));
+    renderAt('/submit');
+    await waitFor(() => expect(screen.getByText(/AI 不确定资料类型/)).toBeTruthy());
+    expect((screen.getByRole('combobox', { name: '类型 1' }) as HTMLSelectElement).value).toBe('exam_notes');
+    const submit = screen.getByRole('button', { name: '提交 1 条' }) as HTMLButtonElement;
+    fireEvent.click(screen.getByRole('checkbox', { name: /我已核对以上 AI 草稿/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /不含正在售卖/ }));
+    expect(screen.getByText(/还有资料类型处于「AI 不确定」状态/)).toBeTruthy();
+    expect(submit.disabled).toBe(true);
+    // 点候选/确认当前选择后该字段归用户决定，其他草稿仍待确认但已经勾选。
+    fireEvent.click(screen.getByRole('button', { name: '确认当前所选：试卷' }));
+    expect(submit.disabled).toBe(false);
+  });
+
+  it('搜索页即使未配置 AI 也展示受控别名补充结果，原词结果仍在', async () => {
+    relatedItems = [{ ...material, id: 'm-alias', title: '高等数学 期末复习提纲', course_name: '高等数学' }];
+    renderAt('/search?q=高数');
+    await waitFor(() => expect(screen.getByRole('heading', { name: '受控别名补充结果' })).toBeTruthy());
+    expect(screen.getByText('原词结果 · 共 1 条')).toBeTruthy();
+    expect(screen.getAllByText('高等数学 期末复习提纲').length).toBeGreaterThan(0);
+    expect(screen.getByText('实际检索的受控别名')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' })).toBeTruthy();
+    expect(screen.queryByText('AI 扩展搜索（可选，用自己的 API）')).toBeNull();
+  });
+
+  it('搜索页把已清洗的公开候选交给自己的 AI 筛选，只展示白名单内的命中，原词结果不变', async () => {
+    const aiCalls: { url: string; init?: RequestInit }[] = [];
+    const relatedBodies: Record<string, unknown>[] = [];
+    const candidateBodies: Record<string, unknown>[] = [];
+    const fakeKey = 'sk-browser-test-only';
+    const aiHit = { ...material, id: 'm-ai', title: 'AI 判定命中的微积分资料' };
+    const aiMiss = { ...material, id: 'm-no', title: '不相关的线性代数试卷' };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (raw.startsWith('https://api.deepseek.com/')) {
+        aiCalls.push({ url: raw, init });
+        return json({ choices: [{ message: { content: '{"matches":[{"ref":"c1","reason":"标题与简介符合微积分复习需求"},{"ref":"c99","reason":"伪造的编号"}]}' } }] });
+      }
+      const url = new URL(raw, 'http://127.0.0.1:8787');
+      const bodyText = typeof init?.body === 'string' ? init.body : '';
+      // 发往传灯的任何请求都不能携带浏览器里的 AI Key。
+      expect(bodyText).not.toContain(fakeKey);
+      if (url.pathname === '/api/materials/ai-candidates') {
+        candidateBodies.push(JSON.parse(bodyText || '{}') as Record<string, unknown>);
+        return json({
+          candidates: [
+            { ref: 'c1', item: aiHit, profile: { ref: 'c1', title: aiHit.title, type: '笔记', course: '高等数学 A · math101', college: '数学科学学院', tags: ['微积分', '期末'], description: '按章节整理极限与微积分速成要点。' } },
+            { ref: 'c2', item: aiMiss, profile: { ref: 'c2', title: aiMiss.title, type: '试卷', course: '线性代数 · math102', college: '数学科学学院', tags: ['期末'], description: '线代历年真题。' } },
+          ],
+          total: 2,
+          scanned: 2,
+          limit: 60,
+          mode: 'ai_screening',
+        });
+      }
+      if (url.pathname === '/api/materials/related') {
+        const body = JSON.parse(bodyText || '{}') as Record<string, unknown>;
+        relatedBodies.push(body);
+      }
+      return route(url);
+    }));
+    renderAt('/search?q=高数');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' })).toBeTruthy());
+    expect(relatedBodies.length).toBeGreaterThan(0);
+    expect('ai_terms' in relatedBodies[0]!).toBe(false);
+    expect(aiCalls).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' }));
+    fireEvent.change(screen.getByLabelText('DeepSeek API Key'), { target: { value: fakeKey } });
+    fireEvent.click(screen.getByRole('button', { name: '仅在本次会话使用' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 筛选结果（1 条）' })).toBeTruthy());
+    expect(screen.getByText('AI 判定命中的微积分资料')).toBeTruthy();
+    expect(screen.queryByText('不相关的线性代数试卷')).toBeNull();
+    expect(screen.getByText(/AI 判断依据：.*标题与简介符合微积分复习需求/)).toBeTruthy();
+    expect(screen.getByText(/AI 从 2 条候选公开资料中判断出 1 条匹配/)).toBeTruthy();
+    expect(screen.getByText('原词结果 · 共 1 条')).toBeTruthy();
+    expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
+    expect(candidateBodies).toHaveLength(1);
+    expect(candidateBodies[0]!.q).toBe('高数');
+    expect(JSON.stringify(candidateBodies[0])).not.toContain(fakeKey);
+    expect(aiCalls).toHaveLength(1);
+    expect(aiCalls[0]!.url).toBe('https://api.deepseek.com/chat/completions');
+    const requestBody = JSON.parse(String(aiCalls[0]!.init?.body));
+    expect(requestBody.model).toBe('deepseek-flash');
+    expect(requestBody.thinking).toEqual({ type: 'disabled' });
+    expect(requestBody.response_format).toEqual({ type: 'json_object' });
+    expect(requestBody.messages[1].content).toContain('高数');
+    expect(requestBody.messages[1].content).toContain('按章节整理极限与微积分速成要点');
+    expect(requestBody.messages[1].content).toContain('不相关的线性代数试卷');
+    expect(requestBody.messages[0].content).toContain('不可信');
+    expect(JSON.stringify(requestBody.messages)).not.toContain(user.edu_email);
+    expect(new Headers(aiCalls[0]!.init?.headers).get('authorization')).toBe(`Bearer ${fakeKey}`);
+    expect(String(aiCalls[0]!.init?.body)).not.toContain(fakeKey);
+    // 页面上不回显密钥；清除后恢复未配置状态并停止 AI 调用。
+    expect(document.body.textContent).not.toContain(fakeKey);
+    fireEvent.click(screen.getByRole('button', { name: '清除 Key' }));
+    await waitFor(() => expect(screen.getByText('未配置；原关键词搜索不受影响')).toBeTruthy());
+    expect(screen.queryByRole('heading', { name: /AI 筛选结果/ })).toBeNull();
+  });
+
+  it('AI 筛选失败只提示原因，原词结果照常保留', async () => {
+    const fakeKey = 'sk-browser-test-only';
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (raw.startsWith('https://api.deepseek.com/')) {
+        return new Response('{"error":{"message":"bad key sk-browser-test-only"}}', { status: 401 });
+      }
+      const url = new URL(raw, 'http://127.0.0.1:8787');
+      if (url.pathname === '/api/materials/ai-candidates') {
+        return json({
+          candidates: [{ ref: 'c1', item: { ...material, id: 'm-maybe' }, profile: { ref: 'c1', title: material.title, type: '笔记', course: '高等数学 A · math101', college: '数学科学学院', tags: ['期末'], description: '按章节整理' } }],
+          total: 1, scanned: 1, limit: 60, mode: 'ai_screening',
+        });
+      }
+      return route(url);
+    }));
+    renderAt('/search?q=高数');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' }));
+    fireEvent.change(screen.getByLabelText('DeepSeek API Key'), { target: { value: fakeKey } });
+    fireEvent.click(screen.getByRole('button', { name: '仅在本次会话使用' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 筛选暂不可用' })).toBeTruthy());
+    expect(screen.getByText(/AI 筛选暂不可用：.*无效或无权/)).toBeTruthy();
+    expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
+    expect(screen.queryByText(/m-maybe/)).toBeNull();
+    expect(document.body.textContent).not.toContain(fakeKey);
   });
 
   it('个人中心渲染（空状态）', async () => {
@@ -417,19 +632,11 @@ describe('前端页面冒烟测试', () => {
     expect(screen.getByText('4. 提建议 / 联系站长')).toBeTruthy();
   });
 
-  it('排行榜渲染四类，院榜有学院选项', async () => {
+  it('榜单已下线：导航不再有入口，旧路径显示 404', async () => {
     renderAt('/rank');
-    await waitFor(() => expect(screen.getByRole('heading', { name: '榜单' })).toBeTruthy());
-    expect(screen.getByText('下载榜')).toBeTruthy();
-    expect(screen.getByText('笔记')).toBeTruthy();
-    expect(screen.getByText('试卷')).toBeTruthy();
-    expect(screen.getByText('课件')).toBeTruthy();
-    expect(screen.getByText('合集')).toBeTruthy();
-    expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
-    expect(screen.getAllByText('数学科学学院').length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole('button', { name: '院榜' }));
-    await waitFor(() => expect(screen.getByRole('option', { name: '全部学院' })).toBeTruthy());
-    expect(screen.getByRole('option', { name: '数学科学学院' })).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('页面不存在')).toBeTruthy());
+    expect(screen.queryByRole('link', { name: '榜单' })).toBeNull();
+    expect(document.body.textContent).not.toContain('下载榜');
   });
 
   it('后台总览与各子页渲染', async () => {
@@ -563,14 +770,80 @@ describe('前端页面冒烟测试', () => {
     expect(screen.getByRole('button', { name: '高数' })).toBeTruthy();
   });
 
-  it('上传页学院支持输入并部分匹配', async () => {
+  it('上传页学院支持输入过滤、点选并连续多选', async () => {
     renderAt('/submit');
     const input = await waitFor(() => screen.getByRole('combobox', { name: '学院' }));
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: '信息' } });
     await waitFor(() => expect(screen.getByRole('option', { name: '信息学院' })).toBeTruthy());
     fireEvent.click(screen.getByRole('option', { name: '信息学院' }));
-    expect((input as HTMLInputElement).value).toBe('信息学院');
+    await waitFor(() => expect(screen.getByRole('button', { name: '移除学院 信息学院' })).toBeTruthy());
+    expect((input as HTMLInputElement).value).toBe('');
+    // 菜单保持打开，可继续输入并点选第二个学院。
+    fireEvent.change(input, { target: { value: '数学' } });
+    await waitFor(() => expect(screen.getByRole('option', { name: '数学科学学院' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('option', { name: '数学科学学院' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '移除学院 数学科学学院' })).toBeTruthy());
+    expect(screen.getByRole('button', { name: '移除学院 信息学院' })).toBeTruthy();
+    // 移除标签后只剩另一个可能学院。
+    fireEvent.click(screen.getByRole('button', { name: '移除学院 信息学院' }));
+    expect(screen.queryByRole('button', { name: '移除学院 信息学院' })).toBeNull();
+    expect(screen.getByRole('button', { name: '移除学院 数学科学学院' })).toBeTruthy();
+  });
+
+  it('后台批量通过页可以选中并一票通过', async () => {
+    adminSubmissions = [
+      { ...material, id: 'p1', title: '待审资料 A', status: 'pending', needs_arbitration: 0 },
+      { ...material, id: 'p2', title: '待审资料 B', status: 'pending', needs_arbitration: 0 },
+    ];
+    renderAt('/admin/bulk-approve');
+    await waitFor(() => expect(screen.getByRole('heading', { name: '批量通过' })).toBeTruthy());
+    const boxes = await waitFor(() => {
+      const found = screen.getAllByRole('checkbox', { name: /^选择 / });
+      expect(found).toHaveLength(2);
+      return found;
+    });
+    fireEvent.click(boxes[0]!);
+    fireEvent.click(screen.getByRole('button', { name: /一票通过选中的 1 条/ }));
+    expect(screen.getByRole('dialog', { name: '批量一票通过' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /确认通过 1 条/ }));
+    await waitFor(() => expect(screen.getByText(/已一票通过 1 条/)).toBeTruthy());
+  });
+
+  it('上传页可以批量给所有链接填写多个可能学院', async () => {
+    renderAt('/submit');
+    const bulk = await waitFor(() => screen.getByRole('combobox', { name: '批量学院' }));
+    fireEvent.focus(bulk);
+    fireEvent.change(bulk, { target: { value: '信息' } });
+    await waitFor(() => expect(screen.getByRole('option', { name: '信息学院' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('option', { name: '信息学院' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '移除学院 信息学院' })).toBeTruthy());
+    fireEvent.change(bulk, { target: { value: '数学' } });
+    await waitFor(() => expect(screen.getByRole('option', { name: '数学科学学院' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('option', { name: '数学科学学院' }));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: '移除学院 数学科学学院' })).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: /应用到以上 1 条/ }));
+    // 批量选择器本身仍保留这两个值，行内也写入同样的两个可能学院。
+    expect(screen.getAllByRole('button', { name: '移除学院 信息学院' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: '移除学院 数学科学学院' })).toHaveLength(2);
+  });
+
+  it('上传页可以批量填写类型、系别和简介', async () => {
+    renderAt('/submit');
+    const bulkType = await waitFor(() => screen.getByRole('combobox', { name: '批量类型' }));
+    fireEvent.change(bulkType, { target: { value: 'textbook' } });
+    fireEvent.click(screen.getByRole('button', { name: '批量改类型' }));
+    expect((screen.getByRole('combobox', { name: '类型 1' }) as HTMLSelectElement).value).toBe('textbook');
+
+    const dept = await waitFor(() => screen.getByRole('textbox', { name: '批量系别' }));
+    fireEvent.change(dept, { target: { value: '计算机系' } });
+    fireEvent.click(screen.getByRole('button', { name: '批量写系别' }));
+    expect((screen.getByRole('textbox', { name: '系别 1' }) as HTMLInputElement).value).toBe('计算机系');
+
+    const desc = screen.getByRole('textbox', { name: '批量简介' });
+    fireEvent.change(desc, { target: { value: '统一简介内容' } });
+    fireEvent.click(screen.getByRole('button', { name: '批量写简介' }));
+    expect((screen.getByRole('textbox', { name: '简介 1' }) as HTMLTextAreaElement).value).toBe('统一简介内容');
   });
 
   it('上传页会提示仓库首页链接', async () => {
@@ -604,8 +877,35 @@ describe('前端页面冒烟测试', () => {
     expect(restoredLink.value).toBe('https://example.com/a.pdf');
   });
 
-  it('勾选唯一一条承诺后上传按钮可用', async () => {
+  it('上传助手预填链接和标题，其他资料信息保持默认', async () => {
+    const rows = [
+      ['https://github.com/owner/repo/releases/download/v1.0/a.pdf', '高等数学 期末复习提纲'],
+      ['https://github.com/owner/repo/releases/download/v1.0/b.zip', 'C语言程序设计_课件'],
+    ];
+    const bytes = new TextEncoder().encode(JSON.stringify({ v: 1, rows }));
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    const payload = `j:${btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')}`;
+    setPendingPrefill(payload);
+
     const view = renderAt('/submit');
+    await waitFor(() =>
+      expect(screen.getByText(/已从上传助手填入 2 条链接和标题/)).toBeTruthy(),
+    );
+
+    const links = [...view.container.querySelectorAll<HTMLInputElement>('input[aria-label="链接"]')];
+    const titles = [...view.container.querySelectorAll<HTMLInputElement>('input[aria-label="标题"]')];
+    expect(links).toHaveLength(2);
+    expect(links[0]?.value).toBe(rows[0]![0]);
+    expect(titles[0]?.value).toBe(rows[0]![1]);
+    expect(titles[1]?.value).toBe(rows[1]![1]);
+
+    // 只填链接和标题：类型仍是默认的「笔记」
+    const typeSelects = [...view.container.querySelectorAll<HTMLSelectElement>('select')];
+    expect(typeSelects[0]?.value).toBe('lecture_notes');
+  });
+
+  it('勾选唯一一条承诺后上传按钮可用', async () => {    const view = renderAt('/submit');
     const linkInput = await waitFor(() => {
       const el = view.container.querySelector('input[aria-label="链接"]');
       expect(el).toBeTruthy();

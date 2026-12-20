@@ -31,6 +31,10 @@ export default function Home() {
     <div className="home-page">
       <section className="home-hero">
         <span className="home-hero-watermark" aria-hidden>灯</span>
+        <p className="home-kicker">
+          <span className="home-kicker-dot" aria-hidden />
+          厦门大学 · 学习资料索引 · chuandeng.xyz
+        </p>
         <h1 className="home-title">
           <span>传</span><span className="home-title-lamp">灯</span>
         </h1>
@@ -58,10 +62,7 @@ export default function Home() {
           </button>
         </form>
 
-        <p className="home-kicker">
-          <span className="home-kicker-dot" aria-hidden />
-          厦门大学 · 学习资料索引
-        </p>
+        
       </section>
 
       <section className="home-notice-section" aria-labelledby="home-notice-title">

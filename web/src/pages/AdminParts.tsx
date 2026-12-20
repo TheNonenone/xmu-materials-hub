@@ -68,6 +68,7 @@ export const adminNav: AdminNavItem[] = [
   { to: '/admin', label: '总览', end: true },
   { to: '/admin/arbitrations', label: '仲裁队列', countKey: 'arbitrations' },
   { to: '/admin/submissions', label: '条目管理', countKey: 'pending' },
+  { to: '/admin/bulk-approve', label: '批量通过', countKey: 'pending', ownerOnly: true },
   { to: '/admin/rights', label: '投诉工单', countKey: 'openClaims' },
   { to: '/admin/suggestions', label: '意见建议' },
   { to: '/admin/users', label: '用户与角色' },

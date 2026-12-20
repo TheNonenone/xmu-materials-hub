@@ -7,6 +7,7 @@ import { Card, Empty, ErrorBox, Field, Loading, Modal, formatBytes, formatDate }
 import { MATERIAL_TYPES } from '../../../shared/types';
 import { ACTION_LABELS, OwnerVerdict, adminNav } from './AdminParts';
 import { AuditPage, RightsPage, SubmissionsPage, SuggestionsPage, UsersPage } from './AdminManage';
+import AdminBulkApprove from './AdminBulkApprove';
 import AdminQuiz from './AdminQuiz';
 import AdminAnnouncement from './AdminAnnouncement';
 import AdminUploader from './AdminUploader';
@@ -124,6 +125,7 @@ export default function Admin() {
           <Route path="arbitrations" element={<ArbitrationsPage />} />
           <Route path="arbitrations/:id" element={<ArbitrationDetailPage />} />
           <Route path="submissions" element={<SubmissionsPage />} />
+          <Route path="bulk-approve" element={<AdminBulkApprove />} />
           <Route path="rights" element={<RightsPage />} />
           <Route path="suggestions" element={<SuggestionsPage />} />
           <Route path="users" element={<UsersPage />} />

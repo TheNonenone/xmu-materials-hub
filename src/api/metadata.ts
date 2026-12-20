@@ -1,6 +1,7 @@
 import type { MaterialType, SourceType } from '../../shared/types';
 import { MATERIAL_TYPE_VALUES, SOURCE_TYPE_VALUES, SOURCE_TYPES, DEFAULT_COLLEGE } from '../../shared/types';
 import { normalizeCourseCode, normalizeTerm } from '../../shared/naming';
+import { MAX_COLLEGES } from '../../shared/colleges';
 import { fail, optionalStr, str } from '../lib/http';
 
 export interface SubmissionMeta {
@@ -15,7 +16,10 @@ export interface SubmissionMeta {
   tags: string[];
   source_type: SourceType;
   evidence_url: string | null;
+  /** 首个可能学院（兼容旧客户端/旧检索）。 */
   college: string | null;
+  /** 全部可能学院；创建时至少一个（未填默认「其他」）。 */
+  colleges: string[];
   department: string | null;
 }
 
@@ -56,6 +60,29 @@ function parseQuotedSources(v: unknown): Record<string, unknown> | null {
   return Object.keys(out).length ? out : null;
 }
 
+/** 解析 colleges 数组（或旧版单值 college）；非法类型直接 400，空值返回 []。 */
+export function parseCollegesFromBody(body: Record<string, unknown>, fallback: string[] | null = null): string[] {
+  let picked: string[] | null = null;
+  if (body.colleges !== undefined) {
+    if (body.colleges === null) {
+      picked = [];
+    } else if (!Array.isArray(body.colleges)) {
+      fail(400, 'BAD_REQUEST', 'colleges 需为学院名称数组');
+    } else {
+      picked = [];
+      for (const raw of body.colleges) {
+        const name = optionalStr(raw, 'colleges', 60);
+        if (name && !picked.includes(name)) picked.push(name);
+        if (picked.length >= MAX_COLLEGES) break;
+      }
+    }
+  } else if (body.college !== undefined) {
+    const one = optionalStr(body.college, 'college', 60);
+    picked = one ? [one] : [];
+  }
+  return picked ?? (fallback ? [...fallback] : []);
+}
+
 /**
  * DESIGN §13.1：来源类型必填、无 unknown 选项；需要凭证的来源必须给链接。
  * 这里把所有"说不清来源"的情况直接挡在门外。
@@ -91,6 +118,9 @@ export function parseSubmissionMeta(body: Record<string, unknown>): SubmissionMe
   }
 
   const quoted_sources = parseQuotedSources(body.quoted_sources);
+  // 未填学院时沿用「其他」；明确给出多个可能学院时全部保留，college 只存第一个用于兼容。
+  const parsedColleges = parseCollegesFromBody(body);
+  const colleges = parsedColleges.length > 0 ? parsedColleges : [DEFAULT_COLLEGE];
 
   return {
     title,
@@ -104,7 +134,8 @@ export function parseSubmissionMeta(body: Record<string, unknown>): SubmissionMe
     tags: parseTags(body.tags),
     source_type,
     evidence_url,
-    college: optionalStr(body.college, 'college', 60) ?? DEFAULT_COLLEGE,
+    college: colleges[0] ?? DEFAULT_COLLEGE,
+    colleges,
     department: optionalStr(body.department, 'department', 60),
   };
 }

@@ -38,6 +38,12 @@
       "id": "f97cb0985cdf4d4a9d90b3bc6275bf34"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "DOWNLOADS",
+      "bucket_name": "chuandeng-downloads"
+    }
+  ],
   "triggers": {
     // M1 只保留 binding：死链巡检按 DESIGN §15 推迟，暂不写逻辑
     "crons": ["0 3 * * *"]

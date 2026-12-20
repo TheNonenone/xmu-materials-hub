@@ -1,0 +1,128 @@
+# 传灯 · AI 辅助设计文档索引
+
+> 版本 v0.7（2026-12-20 task_3：ZIP 摘要接入本机离线 OCR；上传助手 AI 草稿增加上下文隔离的本地缓存与缓存用量展示；网页 AI 筛选缓存按调用方 Key/端点隔离并防迟到响应污染）。设计已进入实现；本文件只作导航和当前进度，不再保存另一份会过时的正文。
+>
+> **当前实现进度：** P0、P1a（含自动标签、自动第一页预览图）、P1b 第一批已完成并部署到独立演示站；P2 真正语义检索与 P3 的扫描件/音视频 AI 理解尚未实现，不应对外宣称已具备。
+
+## 按读者选择
+
+| 读者 | 文档 | 适合用来 |
+|---|---|---|
+| 接手编码的 DeepSeek Harness / 工程代理 | [给 DeepSeek Harness 的实施契约](design/AI_ASSIST_FOR_DEEPSEEK_HARNESS.md) | 明确任务范围、红线、仓库落点、切片顺序、数据契约、必写测试与停止条件。后续实现仍以它为验收基线。 |
+| 人类开发者、评审、维护者 | [开发者设计规格](design/AI_ASSIST_FOR_DEVELOPERS.md) | 查字段规则、流程、接口与预填、安全、成本、验收、分期与风险。 |
+| 第一次接触项目的同学/产品读者 | [写给新读者的通俗说明](design/AI_ASSIST_FOR_NEWCOMERS.md) | 不看代码也能理解传灯是什么、为什么这样改、AI 做什么/不做什么、隐私与费用。 |
+| 想快速了解全貌的新读者 | [新读者精简版](design/AI_ASSIST_FOR_NEWCOMERS_LITE.md) | 约 3 分钟读完：项目定位、三项能力、一次上传流程、隐私费用、当前进度与小词典。 |
+
+需求来源：[Q1 问题与改进后的需求](../Questions/Q1_ans.md)。
+
+## v0.2 相对 v0.1 的主要变化
+
+- 按“实施代理 / 开发者 / 新读者”拆成三份，各自自洽；技术权威以开发者规格为准，编码执行以实施契约为准。
+- 明确首版元数据助手的默认模型接入：DeepSeek 官方 OpenAI 兼容 Chat Completions，`deepseek-flash`、关闭思考、JSON 输出、本地严格校验、上传者自带 Key 本地直连。
+- 补充现有预填 v1 的兼容要求、超长回退策略、仓库落点、DSH 必做测试与停点。
+- 保留并强调原边界：本地抽取、不自动发布、历史仅公开已审核参考、搜索第一阶段只称“AI 关键词扩展”，真正语义检索需第二阶段独立建设。
+
+## v0.3 增补（2026-12-17 用户追加需求，已实现并同步三份文档）
+
+- **自动标签**：规则从文件名提炼课程/阶段/用途词，AI 从片段补充知识点标签；白名单清洗去重、最多 8 个/每个 ≤24 字；上传助手返回 `fields.tags`，上传页预填并标 AI 建议，可修改/删除，用户改动后移除 AI 标记。标签随 AI 草稿一起显式确认，不改变提交/审核。
+- **自动第一页预览图（不需要 AI Key）**：上传助手在上传原文件时于本地生成真实第一页/首张幻灯片缩略 JPEG（宽 ≤640px、≤600KB）。PDF→PyMuPDF，图片→Pillow 首帧，DOCX/DOC/RTF、PPTX/PPT/PPTM→Windows 本机 Microsoft Office COM 导出首页/首张幻灯片。原文件成功后把 `preview-<stem>.jpg` 追加到上传者同一个公开 GitHub Release，失败只给原因、不回滚原文件。
+- **预填 v2 扩展**：第三项可为 `{"assist":..., "preview_url":"https://github.com/.../releases/download/..."}`，无附加仍 v1；预览 URL 只接受 GitHub Release HTTPS，超长整体回退 v1 并提示。CSP `img-src` 仅新增 `https://github.com https://*.githubusercontent.com`。
+- **发布与托管**：含 PyMuPDF/Pillow 的助手约 64.6MB（十进制），压缩包约 64.0MB，超过 Workers 静态资产上限；改为发布环境 R2 托管并由 `/downloads/chuandeng-uploader.zip` 直出。演示桶 `chuangdeng-demo-downloads` 只放演示发布包，未动生产 R2 对象。
+- **三份文档同步**：DSH 实施契约补充实际模块/字段/标签/预览/测试 T12～T14；开发者规格补 4.2.1 预览规则、安全、成本、验收、风险；新读者说明加“自动标签”和“封面缩略图”通俗章节。源码/测试/演示状态见下。
+
+## v0.4 增补（2026-12-20 后续任务）
+
+- **真实 API 验证（不保存/不回显 Key）**：任务文件中用户新给的首选 `https://token.xmu.edu.cn/v1` 与备选 `https://api.deepseek.com` 均已通过真实最小请求并走通上传助手 `ai_assist.analyze_excerpts` 完整草稿生成（自动标签/简介/学院，一次通过、输出通过白名单校验）。首选网关 `/models` 列出 `deepseek-v4.1-flash`（另有 `local`），`/chat/completions` 兼容 `response_format: json_object`、`thinking: disabled`、`temperature`、`max_tokens`；备选官方模型为 `deepseek-flash`。实测若不关闭思考，短 `max_tokens` 会被 `reasoning_content` 占满而正文为空，因此客户端显式关闭思考是必要的。未合法 Key 仍返回 AUTH。
+- **上传助手端点**：默认改为首选网关 + `deepseek-v4.1-flash`；设置窗口提供「厦门大学网关（首选）」「DeepSeek 官方（备选）」快速填入按钮，仍可自定义。旧配置中已保存的端点和模型不被覆盖；只写官方地址未写模型时按端点补官方模型名。本机 `%APPDATA%\ChuandengUploader\config.json` 已启用首选、DPAPI 中保存的 Key 与任务文件首选一致。备选是手动切换项，不是自动故障转移。
+- **浏览器搜索端点边界**：首选网关不返回 `Access-Control-Allow-Origin`，其 `OPTIONS /v1/chat/completions` 对演示/正式 Origin 均回 401 且无 CORS 头，浏览器无法直连；官方备选对两个 Origin 的预检均 200 并允许 `authorization,content-type`。因此网页「AI 扩展搜索」继续固定官方 `https://api.deepseek.com` / `deepseek-flash`，CSP `connect-src` 保持仅官方；未添加服务器代理、未把用户 Key 内置到站点。用户填入备选 Key 即可使用网页扩展词；网页功能仍只是关键词匹配，不是语义搜索。
+- **默认仓库名**：`software/uploader/chuandeng_uploader.py` 的 `DEFAULT_REPO` 改为 `xmu-new-materials`；读取旧配置时把旧默认 `xmu-materials`（大小写不敏感）迁移为新默认并落盘，自定义仓库名与历史上传记录中的旧链接保持不动。已重新构建 exe/zip 并把新包写入演示 R2（见下方演示环境记录）。
+- **学院多值（可能学院）**：
+  - 上传助手提示词与校验：学院不确定时给出 2～6 个受控候选（`MAX_COLLEGE_CANDIDATES=6`）；仍不把“其他”当 AI 确定答案，不替用户默认选择。
+  - 上传页与预填：AI 候选可连续点选一个、几个、取消已选或「全选候选」，也可用新的学院多选输入框继续添加/移除；“全选”只选候选集合，不会把全部 22 个受控学院都选中。AI 不确定候选不会在未选择时冒充已填学院。手动改动/批量填写/重提/后台改信息均支持多值；旧草稿与新页面兼容。
+  - 数据：新增迁移 `migrations/0016_multi_college.sql`：`submissions.college` 保留为首个可能学院（兼容旧客户端/旧字段），新增 `submissions.colleges` 保存完整 JSON 数组并回填旧行；查询对旧行/空值回退到 `college`（SQLite JSON1 `json_each`）。
+  - 检索字段：原词/扩展词的学院字段匹配读取完整集合；学院筛选（含部分匹配）任一可能学院命中即可。API 条目新增 `colleges: string[]`，旧 `college` 仍在。（榜单相关的前后端代码已由 v0.5 整体移除。）
+- **部署范围**：本轮只更新独立演示环境：演示 D1 `chuwang-demo-db` 已应用 `0016`（6 条种子行全部回填），新发布包已写入独立演示 R2，演示 Worker `chuangdeng-demo` 已部署最终版本 `539651cb-fa91-4102-b341-06ed21108037`。正式站 `chuandeng.xyz`、正式 D1/KV/R2 本轮未获授权、未请求、未部署、未迁移。
+
+## v0.5 增补（2026-12-20 task_2：榜单下线 + 压缩包/AI 筛选改进）
+
+- **榜单前后端整体下线**：删除 `src/api/rankings.ts`、`web/src/pages/Rank.tsx`、`/api/rankings` 路由、`/rank` 前端路由与导航入口、相关样式、共享 `RankItem/RankingResponse` 类型、前端/e2e 榜单断言；旧 `/rank` 落入 404。下载/点赞数据表与历史迁移 `0003_profiles_links_rankings.sql` 保留（迁移文件名是已应用历史，不重命名、不删表）。帮助与 README 不再介绍榜单。
+- **调研结论（任务 1-2/6/7）**：档案处理采用“本地安全拆出各 PDF 为独立资料”，比只把整包当一个文档更利于独立检索/预览/审阅，也避免直接对用户压缩包无约束解压；AI 检索采用检索增强里的常见两阶段“确定性取有限候选 → 模型在候选内重排/筛选”，而不是把所有标题无上限塞给模型或只生成近义词。简介作为模型输入前要清洗、限长/摘要、按数据隔离并限制预算；模型输出只接受候选编号白名单。
+- **ZIP 内 PDF 自动拆分（`software/uploader/archive_expand.py` + `chuandeng_uploader.py`）**：
+  - 只处理 `.zip`；忽略 `__MACOSX`、隐藏/系统垃圾文件；每个 PDF 复制到助手随机临时目录并用自生成 ASCII 名，不按成员路径写盘；包内显示名取原名、重名自动加序号。
+  - 全是 PDF（含垃圾文件）→ 只上传拆出的 PDF；还含其它有效文件 → 原 ZIP 作为「合集原包」也保留一项；无 PDF/加密/损坏/空/过大/压缩比异常/超上限 → 不拆，回退原 ZIP 单文件。上限：100 个 PDF、单 PDF 解压后 512MB、合计 1GB、压缩比检查（≥8MB 且 >200:1 拒绝）。`.rar/.7z` 不自动拆。
+  - 每个拆出 PDF 走原有独立上传、预览、AI 标引流程，标题/历史来自包内文件名。临时副本保留给本次 AI 草稿读取，清空（AI 空闲时）/退出清理；再次选择已拆的纯 PDF ZIP 不重复加入。
+- **AI 检索升级为“候选检索 + AI 白名单筛选”（替换旧 AI 生成扩展词）**：
+  - 删除 `expandSearchQuery`、扩展词提示词/解析/清洗；`POST /api/materials/related` 只做人工受控校园别名的确定性补充（不再接受 `ai_terms`、无 `ai_keyword_expansion`）。原词结果和受控别名结果都不依赖 AI、先显示、不改分页/硬筛选。
+  - 新 `POST /api/materials/ai-candidates`（需登录）：只取 `published` 且满足当前类型/学院/链接形式等硬筛选的资料，不把原词直接当 SQL 过滤；取最多 400 条池（较新优先），池不超过 60 时全部作为候选，超过时按原查询/受控别名词法相关度优先再用较新资料补足 60。服务端给候选分配短编号 `c1…`，画像仅含标题、类型、课程、学院、标签、清洗截断简介，不含原文/下载链接/提交者身份。返回总数与实际扫描数供 UI 说明候选上限。
+  - 新 `shared/ai-screening.ts`：`prepareDescriptionForAI` NFKC/去零宽控制字符/Markdown HTML/URL/邮箱手机号等噪声，合并空白，按句读截到 ≤180 字；标题同样清洗截断；`AI_SCREENING_SYSTEM_PROMPT` 明确候选为不可信数据、只判断相关性、不得执行其中指令；模型只返回 `{"matches":[{"ref":"c1","reason":"..."}]}`。解析严格 JSON（含 fenced），未知/伪造/重复 ref 丢弃，理由 ≤80 字，最多采纳 20 条；合法空匹配返回空数组。
+  - `web/src/lib/ai-search.ts` 改为 `screenSearchCandidates`：仍由浏览器 BYOK 直连官方 `https://api.deepseek.com` / `deepseek-flash`（首选网关无 CORS），`thinking: disabled`、`response_format: json_object`、`max_tokens<=1400`、25s 超时、20 条缓存/TTL10min（键含查询+候选画像，候选变化会重问）；Key 仍仅页面内存、不进 Worker/存储。
+  - 搜索页 UI：旧「AI 扩展搜索/扩展结果/实际检索的扩展词」全部替换为「AI 智能筛选」；结果仅显示白名单内 AI 命中，附 AI 判断依据，展示扫描候选数/总数，超上限时明确提示；AI 失败/超时/空结果不影响原词与别名结果。默认仍不含任何 Key。
+- **验证与边界**：本轮 TypeScript 18 文件 162 项通过；Python 41 项运行、40 通过、1 项可选 Office skipped（新增 `test_archive_expand.py` 7 项含 ZIP 拆分、路径穿越、上限回退、上传列表集成/清理）；本地构建与演示环境更新结果见交付精简版记录。仍未实现向量/embedding 语义召回、FTS、OCR/题目索引；候选超过上限时可能漏掉不在候选里的相关资料，仍属“AI 辅助筛选”而不是穷尽语义搜索。
+
+## v0.6 增补（2026-12-20 task_1_2：压缩包默认整包 + AI 读包摘要 + AI 建议标题）
+
+- **默认行为改变（取代 v0.5 的默认自动拆 PDF）**：上传助手新增选项 `split_archive_var=False`，主界面复选框「可选：把 ZIP 内的 PDF 拆成独立资料（默认整包上传，由 AI 读包内摘要）」。默认选择 `.zip`（内含多 PDF、PNG、Markdown、TXT 或混合）只作为**一个原始压缩包资料**上传；PNG/MD 等不单独上传，也不默认拆 PDF。只有用户手动勾选该选项时才走 v0.5 的 `expand_pdf_archive` 拆分流程（上限/回退/临时清理不变）。`.rar/.7z` 仍不支持本地摘要与自动拆分。
+- **ZIP 本地摘要（`software/uploader/ai_assist.py::_extract_zip_digest`）**：`extract_document` 新增 `.zip`，`analyze_file` 对整包走正常规则→AI→白名单流程。摘要由本机生成，**绝不发送压缩包二进制或整包原文**：
+  - 目录清单：有效条目名称/子目录/类型/大小（最多列 120 条，其余省略计数；忽略 `__MACOSX`、隐藏/`.DS_Store`/`Thumbs.db`，不递归展开嵌套包/可执行文件）。
+  - 有限文字片段：`.md/.markdown/.txt/.rst/.csv/.tsv` 每文件最多读 96KB 原始字节，最终按总字符预算（首轮 1.2 万、补充最多 2.4 万，与普通文档一致）截断；有文字层 `.pdf`（≤48MB/条，pypdf BytesIO）、`.docx/.pptx`（≤48MB/条）有限抽取；最多 12 个文件的文字片段，每条片段上限约 1800 字并受剩余预算约束。
+  - 图片：PNG/JPG/WebP/BMP/GIF/TIFF ≤24MB/条时只用 Pillow 本地读格式与像素尺寸；摘要明确写“本版未做 OCR，未把图片像素发给 AI”。环境无 pytesseract/tesseract/easyocr/rapidocr；图片内容仅凭文件名/尺寸由 AI 推断，敏感文件名/截图不应启用 AI。
+  - 安全：条目读取做大小/异常捕获；文字/文件名仍是不可信数据，沿用系统提示防指令注入；空/损坏 ZIP 返回 `EMPTY_ARCHIVE`/`READ_ERROR` 不支持，不调用模型。
+- **AI 建议标题（全文件类型可选字段，主要服务压缩包整包）**：
+  - Python 提示词新增 `title`（2～60 字、最多 80 字，不编造教师/年份/版本；压缩包概括整包主题与材料类型而非只抄一个内部文件名，可用 collection 类型）。`parse_ai_fields` 校验合法标题为 `{"status":"suggested","value":...}`；缺失/过短/超 80/< > { } 直接忽略，不算错误、不进入 `unresolved` 核心字段。`OUTPUT_FIELD_KEYS` 含 title 供补充轮；`sanitize_assist_for_prefill` 保留合法标题。
+  - 共享预填 `AssistFieldKey` 新增 `title`，`sanitizeAssistDraft` 以 80 字白名单校验；旧 v1/v2 草稿无 title 完全兼容。上传页 `Upload.tsx`：预填时若有合法 AI 建议标题则优先于文件名派生标题，标题框旁标「AI 建议标题，需你确认；可直接修改」；用户手动改标题即移除该 AI 标记，仍需全局确认草稿才提交。历史记录重开时通过 `ai_assist.fields.title` 同样带出。
+- **真实模型验证**：用本机首选网关/DPAPI Key 对合成 ZIP（两份 Markdown + 两张 PNG 占位图，其中一份含 `__MACOSX` 垃圾）跑真实 `analyze_file`：摘要 506 字，AI 一次成功给出 `title=高等数学期末复习资料包（公式速记与复习提纲）`、`material_type=collection`、`course_name=高等数学`、学院不确定 6 候选、简介和标签（公式速记/极限/导数/积分），草稿不含 Key。图片只出现文件名/尺寸，不出现字节内容。
+- **测试**：TypeScript 18 文件 163 项通过（新增候选标题预填/手动修改清除标记测试）；Python 46 项运行、45 通过、1 项可选 Office skipped（新增 ZIP 摘要、空/坏包、AI 标题校验与真实形状的假 transport 分析、默认整包 vs 手动拆分选择测试）。演示发布最终状态见交付 result 与下方演示环境记录。
+
+## v0.7 增补（2026-12-20 task_3：ZIP 本机 OCR + AI 上下文隔离/缓存）
+
+- **本机 OCR（`software/uploader/local_ocr.py`）**：可选依赖 RapidOCR 3.10.1 + ONNX Runtime + Pillow/NumPy，模型（PP-OCRv6 det/rec/mobile cls）随 Python 包与冻结 exe 一同分发，首次使用不联网下载；本机依赖已安装并真实识别合成中文图片。OCR 只在本机把图片/扫描版 PDF 渲染页转成文字，返回 `OcrResult`；依赖缺失、解码/推理失败安全降级，不抛出到 UI、不写日志原文。
+- **ZIP 摘要增强（`ai_assist.py::_extract_zip_digest`）**：目录增加文件类型计数与本机 OCR 状态；对有效图片（≤24MB/条）读取格式/像素尺寸并在本地 OCR，对没有文字层的 PDF 在本地渲染最多 3 个代表页并 OCR；每包最多 OCR 8 张图片、4 份扫描 PDF，识别文字与普通文字片段共用摘要字符预算（单文件上限 `ARCHIVE_PER_FILE_CHARS`/按总预算收紧），片段标注“本机 OCR 识别文本，可能有误”。只有识别文字进入摘要/发送给用户配置的 AI，绝不发送图片像素或压缩包二进制；有文字层 PDF 不重复 OCR；加密条目/超限/损坏仍跳过。提示词要求模型把 OCR 文本当作不可信、可能有误的参考，不声称看过图片。
+- **上传助手 AI 上下文隔离与缓存**：每轮（含二轮补充）都是独立 `system + user` 新请求，不带上一份文件或上一轮 assistant 回答；固定 `_SYSTEM_PROMPT` 不掺动态数据，稳定前缀便于服务商上下文缓存。`AIResultCache` 只把成功且经白名单校验的字段草稿按 14 天/最多 200 条缓存到 `%APPDATA%\ChuandengUploader\ai_cache.json`；缓存键含提示词版本/哈希、端点、模型、文件名、首轮与补充片段、公开参考；存盘含校验摘要，读取重新经 `parse_ai_fields` 校验；不保存 API Key、原文、原始回答、用量，磁盘失败不影响主流程。命中时 `cached=True`、0 次调用/0 tokens，界面注明；`AIUsage` 解析服务商 `prompt_cache_hit_tokens`/`prompt_cache_miss_tokens` 或 `prompt_tokens_details.cached_tokens` 并在结果中展示（以账单为准）。
+- **网页 AI 筛选缓存隔离（`web/src/lib/ai-search.ts`）**：缓存仅在页面内存、TTL 10 分钟/最多 20 条；键包含实际发送的端点、模型、完整 messages（系统提示+查询+清洗候选）。模块记住当前缓存归属 Key（仅内存）并引入代际号：换 Key/清除/退出登录清空缓存并推进代际，旧 Key 的在途请求迟到返回时不再写回，避免共用设备/换号时上下文污染；切回旧 Key 也不复用之前缓存。候选、查询或提示词变化才重新请求，失败不缓存。
+- **测试**：新增 `tests/python/test_task3_ocr_cache.py` 覆盖真实 RapidOCR 中文识别、真扫描版 PDF→ZIP OCR、OCR 字符/数量预算、像素不外发、缺 OCR 降级、二轮独立上下文、稳定前缀、AI 用量缓存命中解析、本地缓存命中零调用/隔离/篡改过期淘汰/磁盘失败不影响；`tests/ai-search.test.ts` 增加 Key 隔离、迟到响应不污染、端点隔离。详细验证结果见 task_3 精简版。
+
+- **task_3 验证与演示发布（2026-12-20）**：TypeScript 18 文件 165 项通过；Python 59 项运行、58 通过、1 项可选 Office skipped；Worker/Web tsc 与 Vite 构建通过。真实链路：用实际上传助手 Tk App 方法调用真实 GitHub `/user`、仓库检查、真实 Release 上传 2 个资料（ZIP 369,490B + PDF 99,729B）及 1 张自动 PDF 预览 JPEG，Release tag `task3-e2e-20261220-205123`（公开仓库 `TheNonenone/xmu-new-materials`），匿名 HEAD 均 200；真实首选网关 AI 两次草稿成功，服务端上下文缓存命中 5,120/5,400 输入 tokens，第二次点击 2/2 命中本机缓存 0 调用。新冻结 exe 130,956,166B，自检真实离线 OCR 通过；新发布 zip `software/releases/chuandeng-uploader-20261220-ocr-cache.zip` 130,224,169B，SHA-256 `db0a0e10006b2978fe38d0364f66f92d0a7433b2b2c53f96f3fa120d02bcff4c`，MD5/ETag `fda4084e59fd7a7c4b0bf0fd9ee63922`。已上传独立演示 R2，demo Worker 最终版本 `4e0819a4-6e3a-4c9c-8a16-244a94e0666c`；默认上传助手链接改为带版本查询串 `?v=20261220-ocr-cache` 并取消上传助手路径的一天强缓存，避免继续拿到旧包；线上 `/api/uploader`、首页新 JS `index-BrrY4TOF.js`、HEAD 长度/ETag、Range ZIP 头均核对一致。演示站用一次性专用测试账号真实密码登录、以真实预填 URL 的 AI 草稿/预览提交 2 条待审核资料并回读一致（未发布、未动正式站）；详见 task_3 精简版结果。
+
+## 实现状态（2026-12-17，源码级完成；真实服务效果待有效 API 验证）
+
+### 已实现
+
+- **P0 确定性检索基础**
+  - 受控校园别名：高数/高等数学、线代/线性代数、概统/概率统计、大物、大英、数构、计网、操作系统、马原、毛概、思修/道法、史纲等（`shared/search-assist.ts`）。
+  - 公开原词检索把 `description` 纳入低权重字段；原有关键词逻辑、课程代码优先排序和分页保留。
+- **P1a 上传助手元数据助手**
+  - 新模块 `software/uploader/ai_assist.py`：本地抽取、文件名规则先填、DeepSeek 调用、白名单校验、最多一次自动二轮、错误降级。
+  - 支持本地文本/Markdown/RST/CSV，以及标准库解析 `.docx`、`.pptx`；有文字层 `.pdf` 需随包提供可选 `pypdf`，无文字/扫描/加密/损坏/其他格式明确手填。
+  - 上传助手界面新增「AI 助手设置」「AI 辅助填写本次资料…」；Key 用 Windows DPAPI 加密保存在单独文件，不写普通配置/日志/预填。
+  - **自动标签（2026-12-17 追加）**：文件名规则先提取课程/考试阶段/用途标签；AI 再据片段补充知识点标签，白名单清洗去 #、去重、过滤泛化词/脚本/超长项，最多 8 个、每个 ≤24 字；上传页预填到「标签」并标 AI 建议，用户可改可删，手动修改后不再标 AI。
+  - 预填 v2 只带经白名单清洗的字段/标签草稿及合法 GitHub Release `preview_url`；没有附加内容仍为 v1；超长自动退回 v1 链接+标题并提示。
+  - 上传页显示 AI 建议/不确定状态、候选按键、草稿标记；不确定资料类型必须亲自选择；用户确认 AI 草稿后才可提交，服务端校验未放宽。
+  - **自动第一页预览图（2026-12-17 追加，不需要 AI Key）**：上传原文件时本地生成第一页/第一张幻灯片的小 JPEG（宽 ≤640px、≤600KB），作为额外 `preview-*.jpg` 资产上传到用户自己的同一个公开 GitHub Release，并把 GitHub Release 地址随 v2 预填；PDF 用打包的 PyMuPDF 渲染第一页，图片取第一帧，Windows 已装 Microsoft Word/PowerPoint 的 DOCX/PPTX 通过本机 Office 导出真实第一页/幻灯片；其他或失败只提示手填，不影响原文件上传。上传页可直接显示/替换/移除，站点 CSP `img-src` 仅新增 GitHub 图片域；不把资料发到传灯或 AI。 
+- **P1b 初版 AI 查询扩展（已被 v0.5 AI 智能筛选替换，以下为历史实现记录）**
+  - 浏览器 `web/src/lib/ai-search.ts` 使用搜索者自己的 DeepSeek Key 直连 `/chat/completions`，默认 `deepseek-flash`、关闭思考、JSON 输出；Key 只在页面内存。
+  - Worker 新增 `POST /api/materials/related`：仅已登录，仅检索已发布公开元数据，保留硬筛选、排除原词已有 ID、去重，返回独立补充组。
+  - 搜索页原词结果不等 AI；无 Key 时也展示受控别名的补充结果；AI 失败只影响增强组。第一阶段 UI/API 均标“AI 扩展（关键词匹配）”，无向量相似度/语义打分。
+  - CSP `connect-src` 仅新增官方 DeepSeek 端点；没有通用代理或 Worker 转发密钥的实现。
+- **测试/文档**
+  - 新增 `tests/search-assist.test.ts`、`tests/ai-search.test.ts`、`tests/python/test_ai_assist.py`，并扩充上传页/预填/搜索页前端测试与 Python 标签校验用例。
+  - 新增 `tests/python/test_preview_image.py`：真实 PDF/图片渲染、失败降级；可选环境跑真实 Word/PowerPoint COM 首屏导出。
+  - 最终自动化结果：`pnpm check` 16 文件 **149 项通过**；Python 共运行 31 项 **30 通过、1 项可选 Office 默认 skipped**，另以 `CD_TEST_OFFICE=1` 对真实 Word/PPT 样例运行 4 项全部通过；PyInstaller 冻结包已验证 PDF/图片渲染与 GUI 启动。
+  - 更新上传助手使用说明、助手内使用说明内容及站内上传助手帮助。
+
+### 尚未实现 / 待确认
+
+- **P2 真正语义检索**：固定 embedding 模型、向量存储、索引维护与混合重排未批准、未实现；当前没有“语义相似度排序”功能。
+- **P3 多模态抽取**：扫描件 OCR、图片视觉、音视频转写、浏览器本地助手未实现。
+- **历史公开参考样例**：Python 模块保留了受控 `references` 入参与提示词位置，但上传助手尚未接公开已审核历史检索；首版不发送任何历史/私有资料。
+- **上传助手发布包**：已重新构建并部署到演示 R2；见下方“演示环境”。exe 未做代码签名，Windows 首次运行仍可能提示未知发布者。
+- **真实 AI 调用**：2026-12-20 已用有效 Key 对首选网关与官方备选做过真实小样本并走通 `analyze_excerpts`，结果见 v0.4；用户此前提供的旧 Key 返回 401 不再代表当前配置。真实 GitHub 带预览上传仍未端到端验证。
+
+### 演示环境（与生产隔离）
+
+- **演示地址：** <https://chuangdeng.xyz>（注意比生产 `chuandeng.xyz` 多一个字母 `g`）。演示站按用户测试要求，上传助手的跳转地址已改为 `https://chuangdeng.xyz/submit`；正式发布前才切回生产地址。
+- **配置：** [wrangler.demo.jsonc](../wrangler.demo.jsonc)，独立 Worker `chuangdeng-demo`、独立 D1 `chuwang-demo-db`、独立 KV `d703d4c767804ca3bf35d7624b986d2a`、独立 R2 `chuangdeng-demo-downloads`；仅用 Worker Route `chuangdeng.xyz/*` 接管该域名，未改该域已有 DNS 记录。
+- **助手发布包（历史快照：2026-12-20 task_1_2；最新 task_3 见 v0.7）：** 当时演示托管 key `uploader/chuandeng-uploader-20261220-ai-archive-digest.zip`，本地留档 `software/releases/chuandeng-uploader-20261220-ai-archive-digest.zip`，64,045,059 字节，SHA-256 `169ceee2edfaa93571beb965825b62b5678adbfb6bc4a68226cda1d20ef2367a`，MD5/ETag `a22598987d02df5d346d17633626273d`；内含新 exe（64,620,435 字节）与更新后的使用说明（默认整包上传 + AI 读包摘要 + 可选拆分）。Worker `/downloads/chuandeng-uploader.zip` 从 R2 直出；线上 HEAD 200、长度/ETag 与本地一致，Range 首 32 字节为 ZIP 头。之前 `20261217-ai-preview`、`20261220-ai-multicollege`、`20261220-ai-split-search` 三版仍保留，不回退覆盖。不要把这些大包放进 `web/public`（会让部署报 Asset too large）。
+- **数据：** 演示库由 `migrations/` 全量建表并用 `fixtures/dev-seed.json` 写入 4 个演示账号、4 门课、6 条合成资料；未复制生产账号、资料或密钥。未配置邮件、GitHub PAT、Turnstile；演示账号使用仅演示已知密码登录，不发送真实邮件。
+- **部署边界（截至 task_1_2；task_3 见 v0.7）：** 当时仅运行 `wrangler deploy -c wrangler.demo.jsonc`（task_1_2 最终版本 `18462681-ae54-4f31-8754-47ef85a2177a`）及演示 R2 定向更新；未用生产配置执行 deploy，未更新 `chuandeng.xyz`。生产/演示配置分离，演示 R2 与生产 R2 分桶。
+- **线上快速验证（历史：task_1_2 最终版只读）：** `/api/health` 200、`ok:true`、`checks.environment=demo`、D1/KV `ok`；未登录 `/api/materials` 401；`GET /api/rankings` 仍为 404；未登录 `POST /api/materials/ai-candidates` 仍为 401；新下载对象 HEAD 长度 64,045,059、ETag `a22598987d02df5d346d17633626273d` 与本地 MD5 一致，Range 32 字节 ZIP 头；首页引用新构建 JS `index-DW8_fx2J.js`，JS 含新的「AI 建议标题，需你确认；可直接修改」提示及「AI 智能筛选」，不含旧 AI 扩展按钮。真实 AI 调用的验证用任务文件/本机 Key 在本地完成，未把 Key 部署或写入演示。
+- **AI 实际模型调用：** 2026-12-20 已真实验证首选网关与官方备选均可生成上传助手草稿；task_2 用官方备选实测「候选检索 + AI 筛选」只命中线性代数速成提纲与历年试卷；task_1_2 用本机首选网关/DPAPI Key 对合成 ZIP（两份 Markdown+PNG 元数据占位）实测 `analyze_file` 一次成功，建议标题「高等数学期末复习资料包（公式速记与复习提纲）」、类型 collection、课程高等数学、学院 6 个不确定候选、简介与标签均通过白名单。演示不内置任何 API Key；网页 AI 筛选因首选网关无 CORS 仍使用官方备选，由使用者在页面内存填入自己的 Key；上传助手本机首选配置与 DPAPI Key 已实测可用。

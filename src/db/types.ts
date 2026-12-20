@@ -112,7 +112,10 @@ export interface SubmissionRow {
   content_kind: 'github' | 'link';
   link_form: LinkForm | null;
   source_url: string | null;
+  /** 首个可能学院（兼容旧数据/旧客户端）。 */
   college: string | null;
+  /** JSON 数组文本：全部可能学院；迁移前的旧行可能为 null，读取时回退到 college。 */
+  colleges: string | null;
   department: string | null;
   preview_url: string | null;
   download_count: number;

@@ -8,7 +8,7 @@
   1. 保存 fine-grained PAT，验证并显示 @login
   2. 一键创建 / 检查公开仓库
   3. 选择文件后自动准备，流式上传到 Release，显示进度
-  4. 复制资产下载链接，打开传灯提交页
+  4. 复制资产下载链接；一键打开传灯上传页并填好链接和标题
   5. 本地历史记录
 
 只使用 Python 标准库，不联网安装任何依赖。
@@ -25,20 +25,29 @@ import json
 import os
 import queue
 import re
+import shutil
 import socket
+import subprocess
 import sys
 import threading
 import time
 import traceback
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
+import zlib
 from datetime import datetime
 from pathlib import Path
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
+
+import ai_assist
+import archive_expand
+import local_ocr
+import preview_image
 
 
 # ---------------------------------------------------------------------------
@@ -47,9 +56,16 @@ from tkinter import filedialog, messagebox, ttk
 
 APP_NAME = "ChuandengUploader"
 APP_TITLE = "传灯 · GitHub 上传助手"
-DEFAULT_REPO = "xmu-materials"
+DEFAULT_REPO = "xmu-new-materials"
+# 旧版默认仓库名。只用于把历史默认配置平滑迁移到新默认；用户自己改过的其它仓库名保持不动。
+LEGACY_DEFAULT_REPO = "xmu-materials"
 MAX_ASSET_BYTES = 2 * 1024 ** 3  # GitHub Release 单个资产上限 2 GiB
-SUBMIT_URL = "https://chuandeng.xyz/submit"
+MAX_BATCH_FILES = 500  # 一次最多可选多少个文件
+RATE_LIMIT_MAX_WAIT = 120.0  # 限流时最多自动等待多少秒，超过就交给用户处理
+RATE_LIMIT_MAX_ATTEMPTS = 5  # 单个文件最多尝试几次（含首次）
+# 当前为演示测试阶段，上传助手统一把链接/标题/AI 草稿预填到独立的演示站。
+# 正式发布到生产站时，应改为 https://chuandeng.xyz/submit 并重新构建发布包。
+SUBMIT_URL = "https://chuangdeng.xyz/submit"
 
 API_ROOT = "https://api.github.com"
 UPLOAD_HOST = "uploads.github.com"
@@ -76,6 +92,8 @@ APP_DIR = _appdata_base() / APP_NAME
 CONFIG_PATH = APP_DIR / "config.json"
 HISTORY_PATH = APP_DIR / "history.json"
 LOG_PATH = APP_DIR / "uploader.log"
+AI_KEY_PATH = APP_DIR / "ai_key.bin"
+AI_CACHE_PATH = APP_DIR / "ai_cache.json"
 README_PATH = Path(__file__).resolve().parent.parent / "README.md"
 
 STATUS_COLORS = {
@@ -320,6 +338,19 @@ def validate_repo_name(name: str):
     return None
 
 
+def resolve_saved_repo_name(saved: object) -> str:
+    """读取配置里的仓库名：空值或旧默认值迁移为新默认，其它自定义值原样保留。"""
+    value = str(saved or "").strip()
+    if not value or value.lower() == LEGACY_DEFAULT_REPO:
+        return DEFAULT_REPO
+    return value
+
+
+def upload_item_name(item: dict) -> str:
+    """上传项展示/标题用的文件名：压缩包拆出的 PDF 用包内原名，其余用本地文件名。"""
+    return str(item.get("display_name") or Path(str(item.get("path") or "")).name)
+
+
 def generate_tag(filename: str, history, repo_full: str = "") -> str:
     slug = slugify_stem(Path(filename).stem)
     max_version = 0
@@ -345,12 +376,14 @@ def generate_tag(filename: str, history, repo_full: str = "") -> str:
 
 class GitHubAPIError(Exception):
     def __init__(self, status: int, message: str = "", errors: str = "",
-                 rate_limit_remaining: str = "", rate_limit_reset: str = ""):
+                 rate_limit_remaining: str = "", rate_limit_reset: str = "",
+                 retry_after: str = ""):
         self.status = int(status)
         self.message = message or ""
         self.errors = errors or ""
         self.rate_limit_remaining = rate_limit_remaining or ""
         self.rate_limit_reset = rate_limit_reset or ""
+        self.retry_after = retry_after or ""
         self.context_override = ""
         super().__init__(self.message or f"HTTP {self.status}")
 
@@ -428,10 +461,13 @@ def github_api(method: str, path: str, token: str, payload=None, timeout: int = 
         headers_obj = exc.headers
         remaining = ""
         reset = ""
+        retry_after = ""
         if headers_obj is not None:
             remaining = str(headers_obj.get("X-RateLimit-Remaining") or "")
             reset = str(headers_obj.get("X-RateLimit-Reset") or "")
-        raise GitHubAPIError(exc.code, message, errors, remaining, reset) from None
+            retry_after = str(headers_obj.get("Retry-After") or "")
+        raise GitHubAPIError(exc.code, message, errors, remaining, reset,
+                             retry_after) from None
     except (urllib.error.URLError, TimeoutError, socket.timeout, OSError,
             http.client.HTTPException) as exc:
         raise NetworkError(_network_detail(exc)) from None
@@ -597,10 +633,81 @@ def friendly_network_error(exc: NetworkError) -> str:
     )
 
 
+def _rate_limit_wait(exc: GitHubAPIError) -> float | None:
+    """是限流错误就返回建议等待的秒数，否则返回 None。"""
+    message = (exc.message or "").lower()
+    limited = (
+        exc.status == 429
+        or exc.rate_limit_remaining == "0"
+        or "rate limit" in message
+        or "abuse" in message
+    )
+    if not limited:
+        return None
+    wait = 0.0
+    if exc.retry_after:
+        try:
+            wait = float(exc.retry_after)
+        except ValueError:
+            wait = 0.0
+    if wait <= 0 and exc.rate_limit_reset:
+        try:
+            wait = float(exc.rate_limit_reset) - time.time() + 1.0
+        except ValueError:
+            wait = 0.0
+    if wait <= 0:
+        wait = 60.0
+    return wait
+
+
+def _sleep_between(seconds: float) -> None:
+    """分段 sleep：窗口关闭时 daemon 线程不用等满整段时间。"""
+    end = time.monotonic() + max(0.0, seconds)
+    while True:
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            return
+        time.sleep(min(remaining, 0.5))
+
+
 def upload_release_asset(token: str, owner: str, repo: str, release_id: int,
                          asset_name: str, file_path: Path, file_size: int,
-                         progress_cb=None, fallback_tag: str = "") -> dict:
-    """用 http.client 流式上传，避免把 2GiB 文件读进内存。"""
+                         progress_cb=None, fallback_tag: str = "",
+                         retry_cb=None,
+                         max_attempts: int = RATE_LIMIT_MAX_ATTEMPTS) -> dict:
+    """流式上传单个资产；命中 GitHub 限流时自动等待后重试。"""
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            return _upload_asset_once(
+                token=token,
+                owner=owner,
+                repo=repo,
+                release_id=release_id,
+                asset_name=asset_name,
+                file_path=file_path,
+                file_size=file_size,
+                progress_cb=progress_cb,
+                fallback_tag=fallback_tag,
+            )
+        except GitHubAPIError as exc:
+            wait = _rate_limit_wait(exc)
+            if (wait is None or attempt >= max_attempts
+                    or wait > RATE_LIMIT_MAX_WAIT):
+                raise
+            if retry_cb is not None:
+                try:
+                    retry_cb(attempt, wait, exc)
+                except Exception:
+                    log_error("限流重试提示异常：\n" + traceback.format_exc())
+            _sleep_between(wait)
+
+
+def _upload_asset_once(token: str, owner: str, repo: str, release_id: int,
+                       asset_name: str, file_path: Path, file_size: int,
+                       progress_cb=None, fallback_tag: str = "") -> dict:
+    """发一遍上传请求，避免把 2GiB 文件读进内存。"""
     path = (
         f"/repos/{urllib.parse.quote(owner, safe='')}/"
         f"{urllib.parse.quote(repo, safe='')}/releases/{int(release_id)}/assets"
@@ -647,7 +754,12 @@ def upload_release_asset(token: str, owner: str, repo: str, release_id: int,
             else:
                 message = response.reason or ""
                 errors = ""
-            raise GitHubAPIError(status, message, errors)
+            headers = getattr(response, "headers", None) or {}
+            remaining = str(headers.get("X-RateLimit-Remaining") or "")
+            reset = str(headers.get("X-RateLimit-Reset") or "")
+            retry_after = str(headers.get("Retry-After") or "")
+            raise GitHubAPIError(status, message, errors, remaining, reset,
+                                 retry_after)
 
         parsed = _decode_json(raw)
         if not isinstance(parsed, dict):
@@ -714,6 +826,232 @@ def compute_sha256(path: Path, cancel_event: threading.Event, progress_cb=None):
                     last_report = now
                     progress_cb(read, total)
     return read, digest.hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# 上传页预填
+# ---------------------------------------------------------------------------
+
+PREFILL_HASH = "#fill="
+PREFILL_MAX_URL = 32000  # Windows 命令行上限 32767，留点余量
+
+# 仓库自带的说明/许可证不是学习资料，填上传页时自动跳过
+_NON_MATERIAL_NAMES = {
+    "license", "license.md", "license.txt",
+    "readme", "readme.md", "readme.markdown", "readme.txt",
+}
+
+_EXT_RE = re.compile(
+    r"\.(pdf|docx|doc|md|zip|rar|7z|pptx|ppt|xlsx|xls|txt|epub)$",
+    re.IGNORECASE,
+)
+_EXT_LABELS = {
+    "doc": "Word",
+    "docx": "Word",
+    "md": "Markdown",
+    "pdf": "PDF",
+    "zip": "压缩包",
+    "rar": "压缩包",
+    "7z": "压缩包",
+    "pptx": "PPT",
+    "ppt": "PPT",
+    "xlsx": "Excel",
+    "xls": "Excel",
+    "txt": "TXT",
+    "epub": "EPUB",
+}
+
+
+def title_from_file_name(file_name: str) -> str:
+    """把原文件名变成上传页里用的标题。
+
+    去掉扩展名、学号/姓名前缀、``(Z-Library)`` 标记、下载序号前缀
+    （``9_``）和重复下载后缀（``(1)``/``(2)``），最多 120 字。
+    """
+    name = str(file_name or "").strip()
+    match = _EXT_RE.search(name)
+    title = name[:match.start()] if match else name
+    title = re.sub(r"\s*[（(]\s*z-?\s*library[^）)]*[）)]", "", title,
+                   flags=re.IGNORECASE)
+    student = re.match(
+        r"^\d{10,}[_\s]+[\u4e00-\u9fa5·]{2,4}[_\s]+(.+)$", title)
+    if student:
+        title = student.group(1)
+    else:
+        title = re.sub(r"^\d{10,}[_\s]+", "", title)
+    title = re.sub(r"^\d{1,3}_", "", title)
+    while re.search(r"[（(]\d+[）)]\s*$", title):
+        title = re.sub(r"[（(]\d+[）)]\s*$", "", title)
+    title = title.strip(" _-")
+    return (title or "未命名资料")[:120]
+
+
+def _unique_titles(rows: list[dict]) -> None:
+    """同一批里标题重复时做区分：扩展名不同标格式，否则加序号。"""
+    groups: dict[str, list[dict]] = {}
+    for row in rows:
+        groups.setdefault(row["title"], []).append(row)
+    for title, items in groups.items():
+        if len(items) < 2:
+            continue
+        labels = [_EXT_LABELS.get(item.get("ext", ""), "") for item in items]
+        if all(labels) and len(set(labels)) == len(labels):
+            for item, label in zip(items, labels):
+                item["title"] = f"{title}（{label}）"[:120]
+        else:
+            for number, item in enumerate(items, 1):
+                if number > 1:
+                    item["title"] = f"{title}（{number}）"[:120]
+
+
+def records_to_prefill_rows(records) -> list[dict]:
+    """把上传记录整理成上传页要的行；去重并处理同名标题。
+
+    没有 AI 草稿时仍是原来的 {url, title}；有草稿时额外带受白名单校验的 assist。
+    """
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        url = str(record.get("url") or "").strip()
+        if not url or url in seen:
+            continue
+        name = str(record.get("file_name") or "").strip()
+        if name.lower() in _NON_MATERIAL_NAMES:
+            continue
+        seen.add(url)
+        row = {
+            "url": url,
+            "title": title_from_file_name(name) if name else "未命名资料",
+            "ext": (Path(name).suffix.lstrip(".").lower() if name else ""),
+        }
+        assist = ai_assist.sanitize_assist_for_prefill(record.get("ai_assist"))
+        if assist:
+            row["assist"] = assist
+        preview_url = safe_github_preview_url(record.get("preview_url"))
+        if preview_url:
+            row["preview_url"] = preview_url
+        rows.append(row)
+    _unique_titles(rows)
+    result = []
+    for row in rows:
+        item = {"url": row["url"], "title": row["title"]}
+        if "assist" in row:
+            item["assist"] = row["assist"]
+        if "preview_url" in row:
+            item["preview_url"] = row["preview_url"]
+        result.append(item)
+    return result
+
+
+def safe_github_preview_url(value) -> str:
+    """只允许助手自己上传到 GitHub Release 的 HTTPS 预览图地址进入预填。"""
+    text = str(value or "").strip()
+    if not text or len(text) > 500:
+        return ""
+    try:
+        parsed = urllib.parse.urlparse(text)
+    except ValueError:
+        return ""
+    if parsed.scheme != "https" or parsed.hostname != "github.com" or parsed.username or parsed.password:
+        return ""
+    if "/releases/download/" not in parsed.path or ".." in parsed.path:
+        return ""
+    return text
+
+
+def build_prefill_url(rows, base: str = SUBMIT_URL) -> str:
+    """把链接、标题和可选 AI 草稿打包进 URL hash；明文和压缩取更短的那个。
+
+    没有任何草稿时保持 v1 形状；有草稿才升级 v2，草稿里绝不包含 key/原文。
+    """
+    has_assist = any(isinstance(row.get("assist"), dict) for row in rows)
+    has_preview = any(bool(safe_github_preview_url(row.get("preview_url"))) for row in rows)
+    has_extra = has_assist or has_preview
+    packed_rows = []
+    for row in rows:
+        pair = [str(row["url"]), str(row["title"])[:120]]
+        if has_extra:
+            extra = {}
+            assist = ai_assist.sanitize_assist_for_prefill(row.get("assist"))
+            if assist:
+                extra["assist"] = assist
+            preview_url = safe_github_preview_url(row.get("preview_url"))
+            if preview_url:
+                extra["preview_url"] = preview_url
+            if extra:
+                pair.append(extra)
+        packed_rows.append(pair)
+    payload = {"v": 2 if has_extra else 1, "rows": packed_rows}
+    raw = json.dumps(payload, ensure_ascii=False,
+                     separators=(",", ":")).encode("utf-8")
+    plain = "j:" + base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    compressor = zlib.compressobj(9, zlib.DEFLATED, -15)
+    deflated = compressor.compress(raw) + compressor.flush()
+    packed = "z:" + base64.urlsafe_b64encode(deflated).decode("ascii").rstrip("=")
+    return base + PREFILL_HASH + (packed if len(packed) < len(plain) else plain)
+
+
+def build_prefill_url_with_fallback(rows, base: str = SUBMIT_URL):
+    """返回 (url, extras_dropped)。附加草稿/预览导致地址过长时退回只填链接标题的 v1。"""
+    rows = list(rows)
+    url = build_prefill_url(rows, base)
+    has_extra = any(
+        isinstance(row.get("assist"), dict) or bool(safe_github_preview_url(row.get("preview_url")))
+        for row in rows
+    )
+    if has_extra and len(url) > PREFILL_MAX_URL:
+        plain_rows = [{"url": row["url"], "title": row["title"]} for row in rows]
+        return build_prefill_url(plain_rows, base), True
+    return url, False
+
+
+def find_browser_executable() -> str | None:
+    """找一个可以用来打开长链接的浏览器（Edge/Chrome/Firefox）。"""
+    candidates: list[str] = []
+    try:
+        import winreg
+    except ImportError:
+        winreg = None
+    if winreg is not None:
+        for name in ("msedge.exe", "chrome.exe", "firefox.exe", "brave.exe"):
+            try:
+                with winreg.OpenKey(
+                        winreg.HKEY_LOCAL_MACHINE,
+                        rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{name}") as key:
+                    value, _ = winreg.QueryValueEx(key, "")
+                    if value:
+                        candidates.append(str(value))
+            except OSError:
+                continue
+    candidates.extend([
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    ])
+    for path in candidates:
+        if path and os.path.isfile(path):
+            return path
+    return None
+
+
+def open_url_in_browser(url: str) -> bool:
+    """用系统命令行打开链接，长 URL 不会被截断。"""
+    if len(url) > PREFILL_MAX_URL:
+        return False
+    executable = find_browser_executable()
+    if not executable:
+        return False
+    try:
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0)
+        subprocess.Popen([executable, url], close_fds=True,
+                         creationflags=flags)
+        return True
+    except OSError as exc:
+        log_error(f"打开浏览器失败 {url[:120]}: {exc}")
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -818,6 +1156,8 @@ class ChuandengUploaderApp:
         self._hash_cancel = None
         self._prepare_running = False
         self.selected_files = []
+        # 从 ZIP 拆出的 PDF 临时副本所在目录；上传成功后仍需保留给本次 AI 草稿读取，退出时清理。
+        self._archive_temp_dirs: list[Path] = []
         self._last_url = ""
         self._repo_url = ""
         self._repo_full_checked = ""
@@ -831,6 +1171,13 @@ class ChuandengUploaderApp:
         self.config = {}
         self.history = []
         self.current_records = []
+        self._ai_window = None
+        self._ai_running = False
+        self.ai_settings = ai_assist.AISettings()
+        self.ai_key = ""
+        self.ai_key_store = ai_assist.WindowsDpapiKeyStore(AI_KEY_PATH)
+        # 本机草稿缓存：只保存经白名单校验的字段，不保存 Key、原文或原始回答。
+        self.ai_cache = ai_assist.AIResultCache(AI_CACHE_PATH)
 
         self.font_family, self.mono_family, self._line_space = configure_fonts_and_styles(root)
 
@@ -865,6 +1212,8 @@ class ChuandengUploaderApp:
         self.result_title_var = tk.StringVar(
             value="上传成功后，下载链接会出现在这里")
         self.status_var = tk.StringVar(value="就绪")
+        # 默认整包上传（由 AI 读取本地包内摘要写元数据）；勾选后才把 ZIP 内 PDF 拆成独立资料。
+        self.split_archive_var = tk.BooleanVar(value=False)
 
     # ---- 构建界面 ----------------------------------------------------------
 
@@ -901,6 +1250,11 @@ class ChuandengUploaderApp:
             header, text="使用说明", width=10, style="Help.TButton",
             command=self._open_readme)
         self.help_button.grid(row=0, column=2, sticky="e")
+        self.ai_settings_button = ttk.Button(
+            header, text="AI 助手设置", width=12,
+            command=self._open_ai_settings)
+        self.ai_settings_button.grid(row=0, column=3, sticky="e",
+                                     padx=(self._px(6), 0))
 
     def _build_connection_strip(self, parent) -> None:
         strip = ttk.Frame(parent)
@@ -1031,30 +1385,44 @@ class ChuandengUploaderApp:
         self.upload_button.grid(row=2, column=2, sticky="e",
                                 pady=(self._px(2), self._px(2)))
 
+        self.split_archive_check = ttk.Checkbutton(
+            frame,
+            text="可选：把 ZIP 内的 PDF 拆成独立资料（默认整包上传，由 AI 读包内摘要）",
+            variable=self.split_archive_var)
+        self.split_archive_check.grid(row=3, column=0, columnspan=3, sticky="w",
+                                      pady=(self._px(6), 0))
+
         self.advanced_button = ttk.Button(
             frame, text="高级设置（一般不用改）", command=self._open_advanced)
-        self.advanced_button.grid(row=3, column=0, sticky="w",
+        self.advanced_button.grid(row=4, column=0, sticky="w",
                                   pady=(self._px(8), 0))
-        self.submit_button = ttk.Button(frame, text="去传灯提交页", width=14,
-                                        command=self._open_submit_page)
-        self.submit_button.grid(row=3, column=2, sticky="e",
+        self.ai_generate_button = ttk.Button(
+            frame, text="AI 辅助填写本次资料…",
+            command=self._generate_ai_suggestions, state="disabled")
+        self.ai_generate_button.grid(row=4, column=1, sticky="w",
+                                     padx=(self._px(12), 0),
+                                     pady=(self._px(8), 0))
+        self.submit_button = ttk.Button(
+            frame, text="跳转到上传页并帮你填好链接和标题",
+            command=self._open_submit_page)
+        self.submit_button.grid(row=4, column=2, sticky="e",
                                 pady=(self._px(8), 0))
 
         self.result_title_label = ttk.Label(
             frame, textvariable=self.result_title_var, style="Hint.TLabel")
-        self.result_title_label.grid(row=4, column=0, columnspan=3,
+        self.result_title_label.grid(row=5, column=0, columnspan=3,
                                      sticky="w", pady=(self._px(10), self._px(2)))
 
         self.result_entry = ttk.Entry(frame, textvariable=self.result_var,
                                       state="readonly",
                                       font=(self.font_family, 10))
-        self.result_entry.grid(row=5, column=0, columnspan=2, sticky="ew",
+        self.result_entry.grid(row=6, column=0, columnspan=2, sticky="ew",
                                pady=(0, self._px(2)))
         self.copy_button = ttk.Button(frame, text="复制下载链接",
                                       style="BigCopy.TButton", width=14,
                                       command=self._copy_current_links,
                                       state="disabled")
-        self.copy_button.grid(row=5, column=2, sticky="e",
+        self.copy_button.grid(row=6, column=2, sticky="e",
                               padx=(self._px(8), 0), pady=(0, self._px(2)))
 
     def _build_history_frame(self, parent) -> None:
@@ -1136,7 +1504,21 @@ class ChuandengUploaderApp:
 
         token = str(self.config.get("token") or "").strip()
         login = str(self.config.get("login") or "").strip()
-        repo = str(self.config.get("repo_name") or "").strip() or DEFAULT_REPO
+        raw_repo = str(self.config.get("repo_name") or "").strip()
+        repo = resolve_saved_repo_name(raw_repo)
+        if raw_repo and raw_repo.lower() == LEGACY_DEFAULT_REPO:
+            # 首次用新版打开旧配置时，把旧默认名落盘迁移；历史记录里的旧仓库链接保持原样。
+            self.config["repo_name"] = repo
+            try:
+                save_json_file(CONFIG_PATH, self.config)
+            except OSError as exc:
+                log_error(f"迁移默认仓库名失败 {CONFIG_PATH}: {exc}")
+        self.ai_settings = ai_assist.settings_from_config(self.config)
+        try:
+            self.ai_key = self.ai_key_store.load()
+        except ai_assist.KeyStoreError:
+            self.ai_key = ""
+            warnings.append("AI Key 无法从本机凭据存储读取，请在「AI 助手设置」重新填写")
 
         self._set_var(self.token_var, token)
         self._set_var(self.repo_var, repo)
@@ -1630,12 +2012,21 @@ class ChuandengUploaderApp:
             return
 
         existing = {str(item["path"]) for item in self.selected_files}
+        # 已被拆分的纯 PDF 压缩包不再重复加入：其归档原件路径记录在拆出项的 archive_source 上。
+        existing.update(
+            str(item.get("archive_source"))
+            for item in self.selected_files
+            if item.get("archive_source")
+        )
         added = 0
         skipped: list[str] = []
+        archive_notes: list[str] = []
+        want_split = False
+        try:
+            want_split = bool(self.split_archive_var.get())
+        except (AttributeError, tk.TclError):
+            want_split = False
         for raw in selected:
-            if len(self.selected_files) >= 50:
-                skipped.append("一次最多 50 个文件")
-                break
             path = Path(raw)
             key = str(path)
             if key in existing:
@@ -1654,6 +2045,59 @@ class ChuandengUploaderApp:
             if stat.st_size == 0:
                 skipped.append(f"{path.name}：0 字节")
                 continue
+
+            # 默认整包上传（AI 在本地读取包内摘要写整包元数据）。
+            # 只有用户显式勾选“拆成独立资料”时才拆分 ZIP 内的 PDF。
+            if path.suffix.lower() == ".zip" and want_split:
+                expansion = archive_expand.expand_pdf_archive(path)
+                if expansion.members:
+                    needed = len(expansion.members) + (1 if expansion.keep_original else 0)
+                    if len(self.selected_files) + needed > MAX_BATCH_FILES:
+                        if expansion.temp_dir is not None:
+                            shutil.rmtree(expansion.temp_dir, ignore_errors=True)
+                        skipped.append(
+                            f"{path.name}：拆分后需要 {needed} 个位置，超过一次最多 {MAX_BATCH_FILES} 个文件")
+                        continue
+                    if expansion.temp_dir is not None:
+                        self._archive_temp_dirs.append(expansion.temp_dir)
+                    existing.add(key)
+                    if expansion.keep_original:
+                        self.selected_files.append({
+                            "path": path,
+                            "size": stat.st_size,
+                            "mtime": stat.st_mtime_ns,
+                            "sha": "",
+                            "ready": False,
+                            "archive_role": "原包",
+                        })
+                        added += 1
+                    for member in expansion.members:
+                        try:
+                            member_stat = member.path.stat()
+                        except OSError:
+                            skipped.append(f"{path.name} 内的 {member.display_name}：临时副本读取失败")
+                            continue
+                        self.selected_files.append({
+                            "path": member.path,
+                            "size": int(member.size),
+                            "mtime": member_stat.st_mtime_ns,
+                            "sha": "",
+                            "ready": False,
+                            "display_name": member.display_name,
+                            "archive_source": str(path),
+                            "archive_member": member.original_name,
+                        })
+                        existing.add(str(member.path))
+                        added += 1
+                    if expansion.note:
+                        archive_notes.append(f"{path.name}：{expansion.note}")
+                    continue
+                if expansion.note:
+                    archive_notes.append(f"{path.name}：{expansion.note}")
+
+            if len(self.selected_files) >= MAX_BATCH_FILES:
+                skipped.append(f"一次最多 {MAX_BATCH_FILES} 个文件")
+                break
             self.selected_files.append({
                 "path": path,
                 "size": stat.st_size,
@@ -1669,6 +2113,12 @@ class ChuandengUploaderApp:
                 "部分文件没有加入",
                 "下面这些文件被跳过了：\n\n" + "\n".join(skipped[:8]) +
                 ("\n…" if len(skipped) > 8 else ""),
+                parent=self.root,
+            )
+        if archive_notes:
+            messagebox.showinfo(
+                "压缩包处理结果",
+                "\n".join(archive_notes[:8]) + ("\n…" if len(archive_notes) > 8 else ""),
                 parent=self.root,
             )
         if added == 0:
@@ -1711,7 +2161,7 @@ class ChuandengUploaderApp:
                     return
                 if item not in self.selected_files or item.get("ready"):
                     continue
-                name = item["path"].name
+                name = upload_item_name(item)
                 self._post(self._set_status,
                            f"正在准备 {index + 1}/{total_files}：{name}")
 
@@ -1753,14 +2203,15 @@ class ChuandengUploaderApp:
             self._refresh_file_list()
             messagebox.showerror(
                 "文件被修改过",
-                f"{item['path'].name} 在准备过程中被修改，已从列表移除。\n"
+                f"{upload_item_name(item)} 在准备过程中被修改，已从列表移除。\n"
                 "请重新选择这个文件。",
                 parent=self.root,
             )
             return
         item["sha"] = digest
         item["ready"] = True
-        self._refresh_file_list()
+        self._update_file_row(item)
+        self._update_upload_button()
 
     def _on_file_hash_error(self, generation: int, item: dict,
                             message: str) -> None:
@@ -1770,7 +2221,7 @@ class ChuandengUploaderApp:
             self.selected_files.remove(item)
             self._refresh_file_list()
         messagebox.showerror("文件准备失败",
-                             f"{item['path'].name}\n\n{message}",
+                             f"{upload_item_name(item)}\n\n{message}",
                              parent=self.root)
 
     def _on_prepare_finished(self, generation: int) -> None:
@@ -1800,11 +2251,47 @@ class ChuandengUploaderApp:
         self._hash_gen += 1
         self._prepare_running = False
         self.selected_files = []
+        if not self._ai_running:
+            self._cleanup_archive_temps()
         self._reset_result_area()
         self._refresh_file_list()
         self._update_upload_button()
         self._set_progress(0, "—")
         self._set_status("已清空文件列表。")
+
+    def _file_row_text(self, item: dict) -> str:
+        if item.get("ready"):
+            state = "就绪"
+        elif self._prepare_running:
+            state = "准备中"
+        else:
+            state = "待准备"
+        name = upload_item_name(item)
+        if item.get("archive_source"):
+            name = "〔压缩包内〕" + name
+        return (f"{shorten_middle(name, 64)}    "
+                f"{human_size(item['size'])}    {state}")
+
+    def _cleanup_archive_temps(self) -> None:
+        """删除本次会话为 ZIP 拆分创建的临时目录；只处理自己登记的目录。"""
+        dirs = list(self._archive_temp_dirs)
+        self._archive_temp_dirs.clear()
+        for directory in dirs:
+            try:
+                shutil.rmtree(directory, ignore_errors=True)
+            except OSError:
+                pass
+
+    def _update_file_row(self, item: dict) -> None:
+        """只刷新单个文件那一行：500 个文件逐个算哈希时不做整表重建。"""
+        if not hasattr(self, "file_listbox"):
+            return
+        try:
+            index = self.selected_files.index(item)
+        except ValueError:
+            return
+        self.file_listbox.delete(index)
+        self.file_listbox.insert(index, self._file_row_text(item))
 
     def _refresh_file_list(self) -> None:
         if not hasattr(self, "file_listbox"):
@@ -1813,17 +2300,7 @@ class ChuandengUploaderApp:
         total = 0
         for item in self.selected_files:
             total += int(item.get("size") or 0)
-            if item.get("ready"):
-                state = "就绪"
-            elif self._prepare_running:
-                state = "准备中"
-            else:
-                state = "待准备"
-            self.file_listbox.insert(
-                tk.END,
-                f"{shorten_middle(item['path'].name, 64)}    "
-                f"{human_size(item['size'])}    {state}",
-            )
+            self.file_listbox.insert(tk.END, self._file_row_text(item))
         count = len(self.selected_files)
         self.file_var.set(f"已选择 {count} 个文件" if count else "还没有选择文件")
         self.size_var.set(human_size(total) if total else "")
@@ -1933,6 +2410,7 @@ class ChuandengUploaderApp:
         self._refresh_history_tree()
         self._reset_result_area()
         self._upload_running = True
+        self._update_ai_buttons()
         self.select_button.configure(state="disabled")
         self.clear_button.configure(state="disabled")
         self.advanced_button.configure(state="disabled")
@@ -1987,10 +2465,11 @@ class ChuandengUploaderApp:
 
             results = []
             failures = []
+            preview_root = Path(tempfile.mkdtemp(prefix="chuandeng-preview-"))
             for index, item in enumerate(items):
                 path = item["path"]
                 asset_name = asset_names[str(path)]
-                file_name = path.name
+                file_name = upload_item_name(item)
                 file_size = int(item["size"])
                 sha256 = str(item.get("sha") or "")
                 self._post(
@@ -1998,6 +2477,11 @@ class ChuandengUploaderApp:
                     f"正在上传 {index + 1}/{len(items)}：{file_name}",
                 )
                 try:
+                    self._post(
+                        self._set_status,
+                        f"正在准备第一页预览 {index + 1}/{len(items)}：{file_name}",
+                    )
+                    preview = preview_image.generate_first_page_preview(path, preview_root / str(index))
                     asset = upload_release_asset(
                         token=token,
                         owner=owner,
@@ -2010,6 +2494,9 @@ class ChuandengUploaderApp:
                         progress_cb=lambda sent, total, idx=index, name=file_name: self._post(
                             self._on_batch_upload_progress, sent, total, idx,
                             len(items), name),
+                        retry_cb=lambda attempt, wait, exc, idx=index, name=file_name: self._post(
+                            self._on_upload_retry, attempt, wait, idx,
+                            len(items), name),
                     )
                     url = str(asset.get("browser_download_url") or "")
                     if not url:
@@ -2018,6 +2505,34 @@ class ChuandengUploaderApp:
                             f"{urllib.parse.quote(tag, safe='')}/"
                             f"{urllib.parse.quote(str(asset.get('name') or asset_name), safe='')}"
                         )
+                    preview_url = ""
+                    preview_error = "" if preview.ok else (preview.message or "无法自动生成第一页预览图，可手动上传")
+                    if preview.ok and preview.path is not None and preview.bytes > 0:
+                        self._post(
+                            self._set_status,
+                            f"正在上传预览图 {index + 1}/{len(items)}：{file_name}",
+                        )
+                        preview_asset_name = ("preview-" + Path(asset_name).stem)[:190] + preview_image.PREVIEW_EXT
+                        try:
+                            preview_asset = upload_release_asset(
+                                token=token,
+                                owner=owner,
+                                repo=repo,
+                                release_id=int(release["id"]),
+                                asset_name=preview_asset_name,
+                                file_path=preview.path,
+                                file_size=int(preview.bytes),
+                                fallback_tag=tag,
+                            )
+                            preview_url = str(preview_asset.get("browser_download_url") or "")
+                            if not preview_url:
+                                preview_url = (
+                                    f"https://github.com/{owner}/{repo}/releases/download/"
+                                    f"{urllib.parse.quote(tag, safe='')}/{preview_asset_name}"
+                                )
+                        except Exception as preview_exc:
+                            log_error(f"预览图上传失败 {file_name}: {type(preview_exc).__name__}")
+                            preview_error = "第一页预览图上传失败，可在上传页手动补一张"
                     results.append({
                         "release": release,
                         "asset": asset,
@@ -2033,6 +2548,8 @@ class ChuandengUploaderApp:
                         "file_path": str(path),
                         "size": file_size,
                         "sha256": sha256,
+                        "preview_url": preview_url or None,
+                        "preview_error": preview_error,
                     })
                 except Exception as exc:
                     log_error(
@@ -2042,6 +2559,7 @@ class ChuandengUploaderApp:
                         "file_name": file_name,
                         "message": self._describe_upload_error(exc),
                     })
+            shutil.rmtree(preview_root, ignore_errors=True)
             return {
                 "release": release,
                 "results": results,
@@ -2060,9 +2578,21 @@ class ChuandengUploaderApp:
             self.upload_button.configure(text="上传到 GitHub")
             results = payload.get("results") or []
             failures = payload.get("failures") or []
+            preview_ok = sum(1 for result in results if result.get("preview_url"))
+            preview_failed = [result for result in results if not result.get("preview_url")]
+            preview_note = ""
+            if results:
+                if preview_failed:
+                    first_reason = next((str(r.get("preview_error") or "").strip() for r in preview_failed if r.get("preview_error")), "")
+                    preview_note = f"\n\n第一页预览图：成功 {preview_ok}/{len(results)} 张。"
+                    if first_reason:
+                        preview_note += f"\n未生成的原因：{first_reason}"
+                else:
+                    preview_note = f"\n\n已自动生成并上传 {preview_ok} 张第一页预览图，跳转上传页时会一起带过去。"
 
-            for result in reversed(results):
-                record = {
+            new_records = []
+            for result in results:
+                new_records.append({
                     "time": now_iso(),
                     "file_name": result.get("file_name"),
                     "file_path": result.get("file_path"),
@@ -2074,8 +2604,10 @@ class ChuandengUploaderApp:
                     "size": result.get("size"),
                     "repo": result.get("repo_full"),
                     "release_url": str((result.get("release") or {}).get("html_url") or ""),
-                }
-                self._add_history_record(record)
+                    "preview_url": result.get("preview_url"),
+                    "preview_error": result.get("preview_error") or "",
+                })
+            self._add_history_records(new_records)
 
             success_paths = {str(result.get("file_path")) for result in results}
             self.selected_files = [
@@ -2120,13 +2652,14 @@ class ChuandengUploaderApp:
                 self.result_title_label.configure(style="SuccessStrong.TLabel")
                 self._set_progress(100, "完成")
                 self._set_status(
-                    f"{len(results)} 个文件上传成功；链接在下方「本次上传内容」，可一次复制全部。")
+                    f"{len(results)} 个文件上传成功；链接在下方「本次上传内容」，预览图成功 {preview_ok}/{len(results)}。")
                 if len(results) == 1:
                     messagebox.showinfo(
                         "上传成功！",
                         "文件已经传到你的 GitHub。\n\n"
                         "点右边的大按钮「复制下载链接」，"
-                        "再去传灯提交页粘贴就好。",
+                        "或者点「跳转到上传页并帮你填好链接和标题」，"
+                        "链接和标题会自动填好，再补资料信息就行。" + preview_note,
                         parent=self.root,
                     )
                 else:
@@ -2134,7 +2667,8 @@ class ChuandengUploaderApp:
                         "批量上传成功！",
                         f"{len(results)} 个文件都已经上传。\n\n"
                         "链接在下方「本次上传内容」，"
-                        "点大按钮「复制下载链接」可以一次复制全部（一行一个）。",
+                        "点「跳转到上传页并帮你填好链接和标题」"
+                        "可以一次填好全部链接和标题。" + preview_note,
                         parent=self.root,
                     )
             elif results and failures:
@@ -2172,6 +2706,7 @@ class ChuandengUploaderApp:
                 )
             self._refresh_file_list()
             self._update_upload_button()
+            self._update_ai_buttons()
 
         def on_error():
             self._upload_running = False
@@ -2185,6 +2720,7 @@ class ChuandengUploaderApp:
             self.result_title_label.configure(style="Hint.TLabel")
             self._refresh_file_list()
             self._update_upload_button()
+            self._update_ai_buttons()
             self._set_status("上传没有完成。检查网络后，再点一次「上传到 GitHub」。")
 
         self._spawn(work, on_success, "upload", on_error)
@@ -2206,6 +2742,15 @@ class ChuandengUploaderApp:
             f"正在上传 {index + 1}/{count}：{name} · {int(percent)}% "
             f"({human_size(sent)} / {human_size(total)})"
         )
+
+    def _on_upload_retry(self, attempt: int, wait: float, index: int,
+                         count: int, name: str) -> None:
+        if self._closing:
+            return
+        self._set_progress(0, f"{index + 1}/{count} · 等待重试")
+        self._set_status(
+            f"GitHub 限流，等 {int(round(wait))} 秒后自动重试"
+            f"（第 {attempt + 1} 次 · {index + 1}/{count}）：{name}")
 
     # ---- 历史记录 ----------------------------------------------------------
 
@@ -2232,11 +2777,21 @@ class ChuandengUploaderApp:
                 continue
         self._update_history_buttons()
         self._update_current_copy_button()
+        self._update_ai_buttons()
 
     def _add_history_record(self, record: dict) -> None:
-        record.pop("submitted_to_site", None)
-        self.history.insert(0, record)
-        self.current_records.insert(0, record)
+        self._add_history_records([record])
+
+    def _add_history_records(self, records: list[dict]) -> None:
+        """批量写入：只刷新一次表格、只落盘一次（500 个文件时不至于卡住）。"""
+        if not records:
+            return
+        prepared = []
+        for record in records:
+            record.pop("submitted_to_site", None)
+            prepared.append(record)
+        self.history[0:0] = prepared
+        self.current_records[0:0] = prepared
         self._refresh_history_tree()
         try:
             save_json_file(HISTORY_PATH, self.history)
@@ -2354,6 +2909,18 @@ class ChuandengUploaderApp:
             for record in self.current_records if isinstance(record, dict))
         self.copy_button.configure(state="normal" if has_urls else "disabled")
 
+    def _update_ai_buttons(self) -> None:
+        if not hasattr(self, "ai_generate_button"):
+            return
+        usable = False
+        if self.ai_settings.enabled and self.ai_key and not self._ai_running and not self._upload_running:
+            for record in self.current_records:
+                if (isinstance(record, dict) and str(record.get("url") or "").strip()
+                        and Path(str(record.get("file_path") or "")).is_file()):
+                    usable = True
+                    break
+        self.ai_generate_button.configure(state="normal" if usable else "disabled")
+
     def _copy_selected_history(self) -> None:
         record = self._selected_history_record()
         if record is None:
@@ -2423,8 +2990,8 @@ class ChuandengUploaderApp:
 
         ttk.Label(
             body,
-            text=("这里是从本机保存的历史记录。选中一条或多条（Ctrl / Shift 多选），"
-                  "复制的链接一行一个，可以直接粘到传灯上传页。"),
+            text=("这里是从本机保存的历史记录。选中一条或多条（Ctrl / Shift 多选）后，"
+                  "可以直接跳转到上传页并填好链接和标题，也可以只复制链接。"),
             style="Hint.TLabel", justify="left",
             wraplength=self._px(720),
         ).grid(row=0, column=0, sticky="w")
@@ -2496,13 +3063,30 @@ class ChuandengUploaderApp:
             copy_urls(range(len(records)), "这些记录里都没有下载链接。")
 
         def copy_selected():
+            indexes = selected_indexes()
+            copy_urls(indexes, "先在列表里选中要复制的记录。")
+
+        def selected_indexes() -> list[int]:
             indexes = []
             for iid in tree.selection():
                 try:
                     indexes.append(int(iid))
                 except (TypeError, ValueError):
                     continue
-            copy_urls(indexes, "先在列表里选中要复制的记录。")
+            return sorted(indexes)
+
+        def fill_selected():
+            indexes = selected_indexes()
+            if indexes:
+                chosen = [records[i] for i in indexes if 0 <= i < len(records)]
+            else:
+                if not messagebox.askyesno(
+                        "没有选中记录",
+                        f"没有选中记录，要把全部 {len(records)} 条都填进上传页吗？",
+                        parent=window):
+                    return
+                chosen = records
+            self._open_submit_with_records(chosen, parent=window)
 
         def update_hint(_event=None):
             count = len(tree.selection())
@@ -2521,14 +3105,18 @@ class ChuandengUploaderApp:
             window.destroy()
             self._history_window = None
 
+        ttk.Button(buttons, text="跳转至上传页，并填写好链接和标题",
+                   command=fill_selected).grid(
+            row=0, column=0, columnspan=3, sticky="w",
+            pady=(0, self._px(8)))
         ttk.Button(buttons, text="复制全部链接", width=13,
-                   command=copy_all).grid(row=0, column=0,
+                   command=copy_all).grid(row=1, column=0,
                                           padx=(0, self._px(6)))
         ttk.Button(buttons, text="复制选中链接", width=13,
-                   command=copy_selected).grid(row=0, column=1,
+                   command=copy_selected).grid(row=1, column=1,
                                                padx=(0, self._px(10)))
         ttk.Button(buttons, text="关闭", width=8,
-                   command=close).grid(row=0, column=2)
+                   command=close).grid(row=1, column=2)
 
         window.protocol("WM_DELETE_WINDOW", close)
         window.bind("<Escape>", lambda _event: close())
@@ -2580,7 +3168,7 @@ class ChuandengUploaderApp:
             return
         if not self._copy_text(
                 "\n".join(urls),
-                f"已复制 {len(urls)} 条链接（一行一个），可以粘到传灯提交页了。"):
+                f"已复制 {len(urls)} 条链接（一行一个），可以粘到上传页了。"):
             return
         self.copy_button.configure(text="已复制！")
         if self._copy_reset_id is not None:
@@ -2608,11 +3196,407 @@ class ChuandengUploaderApp:
             messagebox.showerror("复制失败", f"无法写入剪贴板：\n{exc}",
                                  parent=self.root)
             return False
-        self._set_status(message)
+            self._set_status(message)
         return True
 
+    # ---- AI 元数据助手（可选，本地片段直连用户自己的 API）------------------
+
+    def _open_ai_settings(self) -> None:
+        if self._ai_running:
+            messagebox.showinfo("AI 正在分析", "等这次 AI 辅助填写结束再改设置吧。",
+                                parent=self.root)
+            return
+        if (self._ai_window is not None
+                and self._ai_window.winfo_exists()):
+            self._ai_window.lift()
+            self._ai_window.focus_force()
+            return
+
+        window = tk.Toplevel(self.root)
+        self._ai_window = window
+        window.title("AI 助手设置（可选）")
+        window.transient(self.root)
+        window.resizable(False, False)
+        body = ttk.Frame(window, padding=(self._px(16), self._px(12)))
+        body.grid(row=0, column=0, sticky="nsew")
+        body.columnconfigure(1, weight=1)
+        window.columnconfigure(0, weight=1)
+
+        enabled_var = tk.BooleanVar(value=bool(self.ai_settings.enabled))
+        base_var = tk.StringVar(value=self.ai_settings.base_url)
+        model_var = tk.StringVar(value=self.ai_settings.model)
+        key_var = tk.StringVar(value="")
+        key_state_var = tk.StringVar(
+            value=("已在本机加密保存；留空保持不变。" if self.ai_key
+                   else "尚未保存。请填入你自己申请的 API Key。"))
+
+        ttk.Label(
+            body, text="AI 辅助填写资料信息（可选）", style="Title.TLabel"
+        ).grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Label(
+            body,
+            text=("规则和公开课程/学院词表会先给出能确定的字段；AI 只为剩余字段写草稿。\n"
+                  "只会把每份资料的少量代表性片段发给你配置的 AI 服务商，不发给传灯服务器。\n"
+                  "可能产生你自己的 API 费用；ZIP 内图片/扫描版 PDF 会先在本机离线 OCR，\n"
+                  "只把有限识别文字放进摘要；独立图片、音视频等仍请手填。\n"
+                  "AI 不会自动发布；上传页会标出建议/不确定，由你确认后再提交。"),
+            style="Hint.TLabel", wraplength=self._px(540), justify="left",
+        ).grid(row=1, column=0, columnspan=2, sticky="w",
+               pady=(self._px(6), self._px(10)))
+
+        ttk.Checkbutton(
+            body, text="启用 AI 辅助（不勾选就完全不用 AI，手工上传照常）",
+            variable=enabled_var,
+        ).grid(row=2, column=0, columnspan=2, sticky="w", pady=self._px(3))
+
+        ttk.Label(body, text="API 服务商").grid(
+            row=3, column=0, sticky="w", padx=(0, self._px(10)), pady=self._px(3))
+        ttk.Label(body, text="DeepSeek（OpenAI 兼容 Chat Completions；首选厦大网关，官方为备选）").grid(
+            row=3, column=1, sticky="w", pady=self._px(3))
+
+        ttk.Label(body, text="API 地址").grid(
+            row=4, column=0, sticky="w", padx=(0, self._px(10)), pady=self._px(3))
+        ttk.Entry(body, textvariable=base_var, width=46).grid(
+            row=4, column=1, sticky="ew", pady=self._px(3))
+
+        ttk.Label(body, text="模型名").grid(
+            row=5, column=0, sticky="w", padx=(0, self._px(10)), pady=self._px(3))
+        ttk.Entry(body, textvariable=model_var, width=46).grid(
+            row=5, column=1, sticky="ew", pady=self._px(3))
+        preset_row = ttk.Frame(body)
+        preset_row.grid(row=6, column=1, sticky="w", pady=(self._px(3), self._px(2)))
+        ttk.Label(preset_row, text="快速填入：", style="Hint.TLabel").grid(row=0, column=0, padx=(0, self._px(4)))
+        for preset_index, preset in enumerate(ai_assist.AI_PROVIDER_PRESETS):
+            ttk.Button(
+                preset_row, text=preset["label"], width=20,
+                command=lambda item=preset: (base_var.set(item["base_url"]), model_var.set(item["model"])),
+            ).grid(row=0, column=preset_index + 1, padx=(0, self._px(4)))
+        ttk.Label(
+            body,
+            text=("请求会显式关闭思考模式并限制输出长度。首选：token.xmu.edu.cn/v1 + deepseek-v4.1-flash；\n"
+                  "备选：api.deepseek.com + deepseek-flash。首选打不开时可点上方「DeepSeek 官方（备选）」并保存。"),
+            style="Hint.TLabel", justify="left",
+        ).grid(row=7, column=1, sticky="w", pady=(0, self._px(6)))
+
+        ttk.Label(body, text="AI API Key").grid(
+            row=8, column=0, sticky="w", padx=(0, self._px(10)), pady=self._px(3))
+        key_entry = ttk.Entry(body, textvariable=key_var, width=46, show="•")
+        key_entry.grid(row=8, column=1, sticky="ew", pady=self._px(3))
+        ttk.Label(body, textvariable=key_state_var, style="Hint.TLabel").grid(
+            row=9, column=1, sticky="w", pady=(0, self._px(6)))
+        ttk.Label(
+            body,
+            text=("Key 不计入普通配置，也不会出现在预填链接、日志或历史记录中。\n"
+                  "按 Windows 当前用户凭据加密保存在本机；换电脑/换用户需重新填写。\n"
+                  "第三方服务商会如何处理收到的片段，取决于其服务条款；敏感资料建议手填。\n"
+                  "首选与备选是两个独立服务，切换端点/模型后请填入对应的 Key。\n"
+                  f"ZIP 本机 OCR：{local_ocr.availability()[1]}。识别只在本机进行、不发送图片像素；结果可能有误。\n"
+                  "AI 草稿会在本机短时缓存（相同文件、模型与提示词才复用），不缓存原文与 Key。"),
+            style="Hint.TLabel", wraplength=self._px(540), justify="left",
+        ).grid(row=10, column=0, columnspan=2, sticky="w", pady=(0, self._px(8)))
+
+        buttons = ttk.Frame(body)
+        buttons.grid(row=11, column=0, columnspan=2, sticky="ew",
+                     pady=(self._px(4), 0))
+        ttk.Button(
+            buttons, text="清除已保存 Key", width=16,
+            command=lambda: clear_key(),
+        ).grid(row=0, column=0, sticky="w")
+        ttk.Button(buttons, text="取消", width=8,
+                   command=lambda: close()).grid(row=0, column=2,
+                                                 padx=(0, self._px(8)))
+        ttk.Button(buttons, text="保存", width=8,
+                   command=lambda: save()).grid(row=0, column=3)
+        buttons.columnconfigure(1, weight=1)
+
+        def close() -> None:
+            try:
+                window.grab_release()
+            except tk.TclError:
+                pass
+            window.destroy()
+            self._ai_window = None
+
+        def save() -> None:
+            try:
+                settings = ai_assist.AISettings(
+                    enabled=bool(enabled_var.get()),
+                    base_url=base_var.get().strip(),
+                    model=model_var.get().strip(),
+                ).normalized()
+                new_key = key_var.get().strip()
+                if new_key:
+                    checked = ai_assist.validate_api_key(new_key)
+                    self.ai_key_store.save(checked)
+                    self.ai_key = checked
+                    key_var.set("")
+                if settings.enabled and not self.ai_key:
+                    raise ai_assist.KeyStoreError("启用 AI 前请先填入你的 API Key")
+                data = dict(self.config)
+                data["ai"] = settings.to_config()
+                save_json_file(CONFIG_PATH, data)
+                self.config = data
+                self.ai_settings = settings
+            except (ValueError, ai_assist.KeyStoreError, OSError) as exc:
+                messagebox.showerror(
+                    "AI 设置没有保存",
+                    f"{exc}\n\n当前修改未生效；原有手工上传不受影响。",
+                    parent=window,
+                )
+                return
+            close()
+            self._update_ai_buttons()
+            if settings.enabled:
+                self._set_status("AI 助手设置已保存；上传成功后可在本次上传内容下方点「AI 辅助填写」。")
+            else:
+                self._set_status("AI 辅助已关闭，手工上传方式不变。")
+
+        def clear_key() -> None:
+            try:
+                self.ai_key_store.clear()
+            except ai_assist.KeyStoreError as exc:
+                messagebox.showerror("清除失败", str(exc), parent=window)
+                return
+            self.ai_key = ""
+            key_var.set("")
+            enabled_var.set(False)
+            # 立即关闭 AI 开关并保存非秘密配置；不留在内存里的旧 key 继续可用。
+            self.ai_settings = ai_assist.AISettings(
+                enabled=False, base_url=base_var.get().strip() or ai_assist.DEFAULT_BASE_URL,
+                model=model_var.get().strip() or ai_assist.DEFAULT_MODEL)
+            try:
+                data = dict(self.config)
+                data["ai"] = self.ai_settings.to_config()
+                save_json_file(CONFIG_PATH, data)
+                self.config = data
+            except (OSError, ValueError):
+                pass
+            key_state_var.set("已清除本机保存的 AI Key，并关闭 AI 辅助。")
+            self._update_ai_buttons()
+            self._set_status("已清除本机保存的 AI Key。")
+
+        window.protocol("WM_DELETE_WINDOW", close)
+        window.bind("<Escape>", lambda _event: close())
+        window.update_idletasks()
+        width = max(self._px(620), window.winfo_reqwidth())
+        height = window.winfo_reqheight()
+        x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - width) // 2)
+        y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - height) // 2)
+        window.geometry(f"{width}x{height}+{x}+{y}")
+        window.grab_set()
+        window.focus_force()
+
+    def _generate_ai_suggestions(self) -> None:
+        """对本次上传成功的本地资料逐份生成草稿；仅由用户点击并确认后联网。"""
+        if self._ai_running:
+            return
+        if not self.ai_key:
+            messagebox.showinfo(
+                "先配置 AI 助手",
+                "还没有保存你自己的 AI API Key。\n\n请先点右上角「AI 助手设置」填写并启用；不想用 AI 就不必配置，照常手工填写即可。",
+                parent=self.root,
+            )
+            return
+        settings = self.ai_settings.normalized()
+        if not settings.enabled:
+            messagebox.showinfo(
+                "AI 辅助未启用",
+                "请在右上角「AI 助手设置」勾选「启用 AI 辅助」，或继续手工填写。",
+                parent=self.root,
+            )
+            return
+        records = [
+            record for record in self.current_records
+            if isinstance(record, dict) and str(record.get("url") or "").strip()
+            and Path(str(record.get("file_path") or "")).is_file()
+        ]
+        if not records:
+            messagebox.showinfo(
+                "没有可分析的本地文件",
+                "AI 只能分析本次上传成功、且本地原文件仍在的记录；链接/历史记录如果已找不到本地文件，请手填。",
+                parent=self.root,
+            )
+            return
+        if not messagebox.askyesno(
+            "使用你自己的 AI 额度",
+            f"将分析本次上传的 {len(records)} 份资料。\n\n"
+            f"每份只读取少量代表性文字片段，直接发给你配置的 {settings.model} 服务；"
+            "原文和 API Key 不经过传灯服务器，API 调用费用由你的账号承担。\n\n"
+            "AI 只生成可编辑草稿，不确定的字段会请你确认；不会自动提交/发布。是否继续？",
+            parent=self.root,
+        ):
+            return
+        self._ai_running = True
+        self._update_ai_buttons()
+        self._set_progress(0, "AI 准备中")
+        self._set_status("AI 正在本地抽取片段并生成标引草稿；你可以继续查看其他内容，不用关闭软件。")
+        api_key = self.ai_key
+        total = len(records)
+
+        def work():
+            results = []
+            for index, record in enumerate(records):
+                path = Path(str(record.get("file_path") or ""))
+                try:
+                    result = ai_assist.analyze_file(path, settings, api_key, cache=self.ai_cache)
+                except ai_assist.KeyStoreError as exc:
+                    result = ai_assist.AnalysisResult(ok=False, error_code="BAD_KEY", error_message=str(exc))
+                except Exception as exc:
+                    # 不记录异常文本，避免任何路径/请求细节或秘密进入日志。
+                    log_error(f"AI 辅助填写异常：{path.name} / {type(exc).__name__}")
+                    result = ai_assist.AnalysisResult(ok=False, error_code="INTERNAL_AI", error_message="AI 辅助暂时不可用，请手填或重试")
+                results.append((record, result))
+                self._post(self._on_ai_progress, index + 1, total, str(record.get("file_name") or path.name), result.ok)
+            return results
+
+        self._spawn(work, self._on_ai_done, "ai", lambda: self._on_ai_error())
+
+    def _on_ai_progress(self, index: int, total: int, name: str, ok: bool) -> None:
+        if self._closing:
+            return
+        percent = index / total * 100.0 if total else 100.0
+        self._set_progress(percent, f"AI {index}/{total} · {'已有草稿' if ok else '需手填'}")
+        self._set_status(f"AI 标引 {index}/{total}：{one_line(name, 80)} · {'草稿已生成' if ok else '未生成，可手填'}")
+
+    def _on_ai_error(self) -> None:
+        self._ai_running = False
+        if self._closing:
+            return
+        self._update_ai_buttons()
+        self._set_progress(0, "AI 未完成")
+
+    def _on_ai_done(self, results) -> None:
+        self._ai_running = False
+        if self._closing:
+            return
+        ok_count = 0
+        uncertain_count = 0
+        cached_count = 0
+        prompt_tokens = 0
+        completion_tokens = 0
+        cache_hit_tokens = 0
+        failures: dict[str, int] = {}
+        for record, result in results:
+            if result.ok:
+                record["ai_assist"] = result.to_assist_payload()
+                ok_count += 1
+                if result.unresolved():
+                    uncertain_count += 1
+                if result.cached:
+                    cached_count += 1
+                prompt_tokens += result.usage.prompt_tokens
+                completion_tokens += result.usage.completion_tokens
+                cache_hit_tokens += result.usage.cache_hit_tokens
+            else:
+                record.pop("ai_assist", None)
+                msg = result.error_message or "这份资料未能自动识别，请手填"
+                failures[msg] = failures.get(msg, 0) + 1
+        saved = True
+        if ok_count > 0:
+            saved = self._save_history_or_warn()
+        self._refresh_history_tree()
+        self._update_ai_buttons()
+        self._set_progress(100 if ok_count else 0, "AI 草稿已生成" if ok_count else "需手填")
+        lines = []
+        if ok_count:
+            lines.append(f"已为 {ok_count} 份资料生成 AI 草稿，其中 {uncertain_count} 份有不确定字段需要你确认。")
+            if cached_count:
+                lines.append(f"其中 {cached_count} 份来自本机已校验的缓存（相同文件、模型和提示词才会复用，未重复消耗 AI 额度）。")
+            usage_text = ""
+            if prompt_tokens or completion_tokens:
+                usage_text = f"\n本次服务商报告用量约 {prompt_tokens} 输入 / {completion_tokens} 输出 tokens（以账单为准）。"
+                if cache_hit_tokens:
+                    usage_text += f"\n其中服务端上下文缓存命中约 {cache_hit_tokens} 输入 tokens（是否计费/折扣以服务商账单为准）。"
+            lines.append("点「跳转到上传页并帮你填好链接和标题」，上传页会自动带出这些草稿；请逐项核对，标为不确定的字段要自己选择或留空，确认后才会提交审核。" + usage_text)
+        if failures:
+            lines.append("以下情况仍需手工填写：")
+            lines.extend(f"· {msg}（{count} 份）" for msg, count in list(failures.items())[:6])
+        if not saved:
+            lines.append("（草稿已保留在本次窗口，但历史记录未能写入磁盘。）")
+        messagebox.showinfo("AI 辅助填写完成" if ok_count else "AI 未生成草稿",
+                            "\n".join(lines), parent=self.root)
+        self._set_status("AI 草稿已准备好，请到上传页核对；不会自动提交。" if ok_count else "AI 未生成可用草稿，请继续手填。")
+
     def _open_submit_page(self) -> None:
-        self._open_url(SUBMIT_URL)
+        """打开上传页，并把「本次上传内容」的链接和标题一起填进去。"""
+        records = [
+            record for record in self.current_records
+            if isinstance(record, dict) and str(record.get("url") or "").strip()
+        ]
+        if not records:
+            self._open_url(SUBMIT_URL)
+            self._set_status(
+                "还没有本次上传内容；已打开上传页，可以自己粘贴链接，"
+                "或到「历史上传记录」里选记录再填。")
+            return
+        self._open_submit_with_records(records)
+
+    def _open_submit_with_records(self, records, parent=None) -> None:
+        """把给定记录的链接和标题填进上传页；只填这两项，其他资料信息不动。"""
+        parent = parent or self.root
+        rows = records_to_prefill_rows(records)
+        if not rows:
+            messagebox.showinfo(
+                "没有可填的链接",
+                "这些记录里没有下载链接，没法填到上传页。",
+                parent=parent,
+            )
+            return
+        url, assist_dropped = build_prefill_url_with_fallback(rows)
+        if len(url) > PREFILL_MAX_URL:
+            messagebox.showwarning(
+                "一次填的太多",
+                f"这次要填 {len(rows)} 条，链接太长，浏览器打不开。\n\n"
+                "请少选一些记录（例如一次 100 条以内），分批填。",
+                parent=parent,
+            )
+            return
+        if assist_dropped:
+            messagebox.showwarning(
+                "附加内容太长，本次只填链接和标题",
+                "这次带 AI 草稿或预览图的预填链接超过了 Windows/浏览器的长度限制。\n\n"
+                "软件已退回原来的方式：链接和标题照常填入，但本次 AI 草稿/自动预览图没有带过去，请在上传页手工填写资料信息或上传预览图。\n\n"
+                "也可以少选几条记录再分批点「跳转到上传页」。",
+                parent=parent,
+            )
+        opened = open_url_in_browser(url)
+        if not opened:
+            opened = self._open_url(url, quiet=True)
+        if not opened:
+            return
+        if assist_dropped:
+            self._set_status(
+                f"已打开上传页，正在填入 {len(rows)} 条链接和标题；附加草稿/预览太长未带过去，请手工补充。")
+        elif any("assist" in row or "preview_url" in row for row in rows):
+            extras = []
+            if any("assist" in row for row in rows):
+                extras.append("AI 草稿")
+            if any("preview_url" in row for row in rows):
+                extras.append("自动预览图")
+            self._set_status(
+                f"已打开上传页，正在填入 {len(rows)} 条链接、标题和{'、'.join(extras)}；"
+                "请在上传页逐项核对、确认后再提交。")
+        else:
+            self._set_status(
+                f"已打开上传页，正在填入 {len(rows)} 条链接和标题；"
+                "类型、课程等资料信息还要自己填。")
+
+    def _open_url(self, url: str, quiet: bool = False) -> bool:
+        try:
+            opened = webbrowser.open(url)
+        except Exception as exc:
+            opened = False
+            log_error(f"打开浏览器失败 {url[:200]}: {exc}")
+        if not opened:
+            if not quiet:
+                messagebox.showwarning(
+                    "无法自动打开浏览器",
+                    f"请手动在浏览器里打开：\n{url}",
+                    parent=self.root,
+                )
+        elif not quiet:
+            self._set_status(f"已在浏览器中打开：{url}")
+        return bool(opened)
 
     def _open_advanced(self) -> None:
         if self._upload_running:
@@ -2718,21 +3702,6 @@ class ChuandengUploaderApp:
         window.grab_set()
         window.focus_force()
 
-    def _open_url(self, url: str) -> None:
-        try:
-            opened = webbrowser.open(url)
-        except Exception as exc:
-            opened = False
-            log_error(f"打开浏览器失败 {url}: {exc}")
-        if not opened:
-            messagebox.showwarning(
-                "无法自动打开浏览器",
-                f"请手动在浏览器里打开：\n{url}",
-                parent=self.root,
-            )
-        else:
-            self._set_status(f"已在浏览器中打开：{url}")
-
     # ---- 窗口 --------------------------------------------------------------
 
     def _finalize_window(self) -> None:
@@ -2768,6 +3737,7 @@ class ChuandengUploaderApp:
             ):
                 return
         self._closing = True
+        self._cleanup_archive_temps()
         if self._hash_cancel is not None:
             self._hash_cancel.set()
         if self._copy_reset_id is not None:
@@ -2792,7 +3762,31 @@ class ChuandengUploaderApp:
 # 入口
 # ---------------------------------------------------------------------------
 
+def _run_ocr_self_test(argv: list[str]) -> bool:
+    """打包后的离线自检：`--ocr-self-test <图片> <结果json>`，只写本地诊断结果。"""
+    try:
+        index = argv.index("--ocr-self-test")
+        image_path = Path(argv[index + 1])
+        output_path = Path(argv[index + 2])
+    except (ValueError, IndexError):
+        return False
+    try:
+        ok, label = local_ocr.availability()
+        result = local_ocr.recognize_image_bytes(image_path.read_bytes()) if ok else local_ocr.OcrResult(ok=False, error="OCR_UNAVAILABLE")
+        payload = {"ok": bool(result.ok), "engine": label, "error": result.error, "text": result.text, "line_count": len(result.lines)}
+    except Exception as exc:
+        # 自检不输出路径/堆栈等潜在敏感信息，只报告异常类型。
+        payload = {"ok": False, "error": type(exc).__name__, "text": "", "line_count": 0}
+    try:
+        output_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+    return True
+
+
 def main() -> None:
+    if _run_ocr_self_test(sys.argv[1:]):
+        return
     enable_dpi_awareness()
     scale = get_ui_scale()
     root = tk.Tk()

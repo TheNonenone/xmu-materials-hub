@@ -25,11 +25,10 @@ describe('提交元数据校验', () => {
     expect(() => parseSubmissionMeta({ ...base, source_type: 'unknown' })).toThrow(/来源类型/);
   });
 
-  it('类型只有笔记 / 试卷 / 课件 三类，code / other 一律拒绝', () => {
-    expect(() => parseSubmissionMeta({ ...base, material_type: 'code' })).toThrow(/笔记/);
-    expect(() => parseSubmissionMeta({ ...base, material_type: 'other' })).toThrow(/笔记/);
-    expect(() => parseSubmissionMeta({ ...base, material_type: 'textbook_notes' })).toThrow(/笔记/);
-    for (const t of ['lecture_notes', 'exam_notes', 'teacher_slides']) {
+  it('类型只接受六类，code / 旧内部值一律拒绝', () => {
+    expect(() => parseSubmissionMeta({ ...base, material_type: 'code' })).toThrow(/类型/);
+    expect(() => parseSubmissionMeta({ ...base, material_type: 'textbook_notes' })).toThrow(/类型/);
+    for (const t of ['lecture_notes', 'exam_notes', 'teacher_slides', 'collection', 'textbook', 'other']) {
       expect(parseSubmissionMeta({ ...base, material_type: t }).material_type).toBe(t);
     }
   });
@@ -68,9 +67,29 @@ describe('提交元数据校验', () => {
     expect(meta.tags[0]).toBe('期末');
   });
 
-  it('未填写学院时默认为「其他」', () => {
-    expect(parseSubmissionMeta(base).college).toBe('其他');
-    expect(parseSubmissionMeta({ ...base, college: '信息学院' }).college).toBe('信息学院');
+  it('未填写学院时默认为「其他」；旧单值输入兼容', () => {
+    const fallback = parseSubmissionMeta(base);
+    expect(fallback.college).toBe('其他');
+    expect(fallback.colleges).toEqual(['其他']);
+    const legacy = parseSubmissionMeta({ ...base, college: '信息学院' });
+    expect(legacy.college).toBe('信息学院');
+    expect(legacy.colleges).toEqual(['信息学院']);
+  });
+
+  it('学院可多选：保留全部可能学院、去重、首个兼容旧字段', () => {
+    const meta = parseSubmissionMeta({
+      ...base,
+      colleges: ['信息学院', '数学科学学院', '信息学院', ' 电子科学与技术学院 ', '', '物理科学与技术学院'],
+      college: '法学院',
+    });
+    // 新字段优先于旧单值；顺序按用户选择保留，首个写入 college。
+    expect(meta.colleges).toEqual(['信息学院', '数学科学学院', '电子科学与技术学院', '物理科学与技术学院']);
+    expect(meta.college).toBe('信息学院');
+    expect(parseSubmissionMeta({ ...base, colleges: [] }).colleges).toEqual(['其他']);
+    expect(parseSubmissionMeta({ ...base, colleges: ['  ', null] }).colleges).toEqual(['其他']);
+    expect(() => parseSubmissionMeta({ ...base, colleges: ['信息学院', 3] })).toThrow(/colleges/);
+    expect(() => parseSubmissionMeta({ ...base, colleges: '信息学院' })).toThrow(/colleges/);
+    expect(() => parseSubmissionMeta({ ...base, colleges: ['x'.repeat(61)] })).toThrow(/colleges/);
   });
 
   it('提交承诺支持 1 条（新）与 3 条（旧），且必须全部勾选', () => {

@@ -1,5 +1,6 @@
 import type { MaterialDetail, MaterialListItem, MaterialType, SourceType, SubmissionStatus } from '../../shared/types';
 import { detectLinkForm, type LinkForm } from '../../shared/link-form';
+import { normalizeCollegeList } from '../../shared/colleges';
 import { materialTypeMeta } from '../../shared/types';
 import type { SubmissionJoinedRow } from './types';
 
@@ -51,6 +52,7 @@ export function materialTypeToDb(raw: string): string {
 }
 
 export function toListItem(row: SubmissionListRow): MaterialListItem {
+  const colleges = normalizeCollegeList(row.colleges, row.college);
   return {
     id: row.id,
     title: row.title,
@@ -69,7 +71,9 @@ export function toListItem(row: SubmissionListRow): MaterialListItem {
     source_type: row.source_type as SourceType,
     content_kind: row.content_kind === 'link' ? 'link' : 'github',
     link_form: (row.link_form as LinkForm | null) ?? detectLinkForm(row.download_url),
-    college: row.college,
+    // college 为首个可能学院，保持旧客户端兼容；colleges 是完整集合。
+    college: row.college || colleges[0] || null,
+    colleges,
     department: row.department,
     preview_url: row.preview_url,
     download_count: row.download_count,

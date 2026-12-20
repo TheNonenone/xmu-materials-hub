@@ -1,6 +1,7 @@
 import type { MaterialType } from '../../shared/types';
 import { materialTypeToDb, SUBMISSION_SELECT, type SubmissionListRow } from './map';
 import type { SubmissionJoinedRow, SubmissionRow } from './types';
+import { collegeMemberExistsSql } from './college-sql';
 
 export interface MaterialFilters {
   q?: string | null;
@@ -44,9 +45,9 @@ function buildPublicFilters(f: MaterialFilters): {
   if (f.q) {
     const kw = f.q.trim();
     where.push(
-      '(s.course_code = ? OR s.title LIKE ? OR s.course_name LIKE ? OR s.teacher LIKE ? OR s.tags LIKE ? OR s.college LIKE ?)',
+      "(s.course_code = ? OR s.title LIKE ? OR s.course_name LIKE ? OR s.teacher LIKE ? OR s.tags LIKE ? OR COALESCE(s.colleges, s.college, '') LIKE ? OR COALESCE(s.description, '') LIKE ?)",
     );
-    binds.push(kw.toLowerCase(), `%${kw}%`, `%${kw}%`, `%${kw}%`, `%${kw}%`, `%${kw}%`);
+    binds.push(kw.toLowerCase(), `%${kw}%`, `%${kw}%`, `%${kw}%`, `%${kw}%`, `%${kw}%`, `%${kw}%`);
   }
   if (f.course) {
     where.push('s.course_code = ?');
@@ -65,8 +66,8 @@ function buildPublicFilters(f: MaterialFilters): {
     binds.push(`%"${f.tag}"%`);
   }
   if (f.college) {
-    // 学院支持部分匹配：输入「信息」也能过滤出「信息学院」
-    where.push('instr(s.college, ?) > 0');
+    // 学院支持部分匹配：输入「信息」也能过滤出「信息学院」；任意一个可能学院命中即可。
+    where.push(collegeMemberExistsSql('instr(CAST(jc.value AS TEXT), ?) > 0'));
     binds.push(f.college.trim().slice(0, 60));
   }
   if (f.form) {
@@ -198,9 +199,9 @@ export async function insertSubmission(db: D1Database, s: NewSubmission): Promis
         title, description, course_code, course_name, teacher, term, material_type, quoted_sources, tags,
         source_type, evidence_url, license_declared, declared_at, declared_ip, claim_token, claimed_at,
         review_deadline, needs_arbitration, verify_warnings, verify_mocked, verified_at,
-        content_kind, link_form, source_url, college, department, preview_url, download_count, like_count, batch_id,
+        content_kind, link_form, source_url, college, colleges, department, preview_url, download_count, like_count, batch_id,
         created_at, updated_at, published_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
     )
     .bind(
       s.id,
@@ -239,6 +240,7 @@ export async function insertSubmission(db: D1Database, s: NewSubmission): Promis
       s.link_form,
       s.source_url,
       s.college,
+      s.colleges,
       s.department,
       s.preview_url,
       s.download_count,
@@ -273,6 +275,7 @@ export async function updateSubmissionMeta(
     source_type: string;
     evidence_url: string | null;
     college?: string | null;
+    colleges?: string | null;
     department?: string | null;
     preview_url?: string | null;
     updated_at: number;
@@ -282,7 +285,7 @@ export async function updateSubmissionMeta(
     .prepare(
       `UPDATE submissions SET
         title = ?, description = ?, course_code = ?, course_name = ?, teacher = ?, term = ?, material_type = ?,
-        quoted_sources = ?, tags = ?, source_type = ?, evidence_url = ?, college = ?, department = ?, preview_url = ?,
+        quoted_sources = ?, tags = ?, source_type = ?, evidence_url = ?, college = ?, colleges = ?, department = ?, preview_url = ?,
         updated_at = ?,
         status = 'pending', needs_arbitration = 0, arbitrated_at = NULL, arbitrated_by = NULL, review_deadline = NULL
       WHERE id = ?`,
@@ -300,6 +303,7 @@ export async function updateSubmissionMeta(
       fields.source_type,
       fields.evidence_url,
       fields.college ?? null,
+      fields.colleges ?? null,
       fields.department ?? null,
       fields.preview_url ?? null,
       fields.updated_at,
@@ -319,6 +323,7 @@ export async function updateSubmissionEditableMeta(
     material_type: MaterialType;
     tags: string | null;
     college: string | null;
+    colleges: string | null;
     department: string | null;
     preview_url: string | null;
     updated_at: number;
@@ -328,7 +333,7 @@ export async function updateSubmissionEditableMeta(
     .prepare(
       `UPDATE submissions SET
         title = ?, description = ?, course_code = ?, course_name = ?, material_type = ?,
-        tags = ?, college = ?, department = ?, preview_url = ?, updated_at = ?
+        tags = ?, college = ?, colleges = ?, department = ?, preview_url = ?, updated_at = ?
       WHERE id = ?`,
     )
     .bind(
@@ -339,6 +344,7 @@ export async function updateSubmissionEditableMeta(
       materialTypeToDb(fields.material_type),
       fields.tags,
       fields.college,
+      fields.colleges,
       fields.department,
       fields.preview_url,
       fields.updated_at,

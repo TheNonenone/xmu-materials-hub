@@ -640,7 +640,7 @@ async function main() {
   const zGone = await call(`/api/materials/${zId}`, { session: qa });
   eq(zGone.status, 404, '撤销授权后课件立即不可见（INV-11）');
 
-  section('新功能：资料 / 链接上传 / 点赞下载 / 榜单');
+  section('新功能：资料 / 链接上传 / 点赞下载');
   const pngDataUrl =
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
   const prof = await call('/api/me/profile', {
@@ -704,8 +704,105 @@ async function main() {
   eq(linkDetail.data?.item?.course_name, '链接测试课', '详情带课程名');
   eq(linkDetail.data?.item?.material_type, 'lecture_notes', '详情带新类型');
   ok(Boolean(linkDetail.data?.item?.preview_url), '详情带预览图');
-  eq(linkDetail.data?.item?.link_form, 'direct', '普通外链标记为其他直链');
+  eq(linkDetail.data?.item?.link_form, 'direct', '普通外链标记为其他链接');
   const linkCourseCode = linkDetail.data?.item?.course_code;
+
+  // 每条链接可以带自己的类型 / 课程 / 学院 / 系别 / 标签 / 简介 / 预览图
+  const perLinkA = `https://example.com/${RUN}/per-link-a.pdf`;
+  const perLinkB = `https://example.com/${RUN}/per-link-b.pdf`;
+  const perLink = await call('/api/submissions/links', {
+    method: 'POST',
+    session: qa,
+    body: {
+      title: `E2E 分链接兜底 ${RUN}`,
+      material_type: 'lecture_notes',
+      links: [
+        {
+          url: perLinkA,
+          title: `E2E 分链接 A ${RUN}`,
+          material_type: 'textbook',
+          course_name: '分链接课程 A',
+          college: '信息学院',
+          department: '计算机系',
+          tags: ['分链接', 'A'],
+          description: 'A 的独立简介',
+          preview_url: preview.data.url,
+        },
+        {
+          url: perLinkB,
+          title: `E2E 分链接 B ${RUN}`,
+          material_type: 'exam_notes',
+          course_name: '分链接课程 B',
+          college: '数学科学学院',
+        },
+      ],
+      commitments: [true],
+    },
+  });
+  eq(perLink.status, 201, '每条链接可单独提交资料信息');
+  eq(perLink.data?.created?.length, 2, '分链接生成两条不同资料');
+  const perLinkAId = perLink.data?.created?.[0]?.id;
+  const perLinkBId = perLink.data?.created?.[1]?.id;
+  for (const id of [perLinkAId, perLinkBId]) {
+    await call(`/api/owner/verdict/${id}`, {
+      method: 'POST',
+      session: admin,
+      body: { decision: 'publish', notes: '分链接资料测试' },
+    });
+  }
+  const perLinkADetail = await call(`/api/materials/${perLinkAId}`, { session: student });
+  eq(perLinkADetail.data?.item?.material_type, 'textbook', '分链接 A 使用教材类型');
+  eq(perLinkADetail.data?.item?.course_name, '分链接课程 A', '分链接 A 使用自己的课程');
+  eq(perLinkADetail.data?.item?.college, '信息学院', '分链接 A 使用自己的学院');
+  eq(perLinkADetail.data?.item?.department, '计算机系', '分链接 A 使用自己的系别');
+  ok(perLinkADetail.data?.item?.tags?.includes('分链接'), '分链接 A 使用自己的标签');
+  eq(perLinkADetail.data?.item?.description, 'A 的独立简介', '分链接 A 使用自己的简介');
+  ok(Boolean(perLinkADetail.data?.item?.preview_url), '分链接 A 使用自己的预览图');
+
+  const perLinkBDetail = await call(`/api/materials/${perLinkBId}`, { session: student });
+  eq(perLinkBDetail.data?.item?.material_type, 'exam_notes', '分链接 B 使用试卷类型');
+  eq(perLinkBDetail.data?.item?.course_name, '分链接课程 B', '分链接 B 使用自己的课程');
+  eq(perLinkBDetail.data?.item?.college, '数学科学学院', '分链接 B 使用自己的学院');
+
+  // 后台批量一票通过：只处理 pending
+  const bulkA = await call('/api/submissions/links', {
+    method: 'POST',
+    session: qa,
+    body: {
+      title: `E2E 批量通过 A ${RUN}`,
+      material_type: 'lecture_notes',
+      links: [{ url: `https://example.com/${RUN}/bulk-a.pdf`, title: `E2E 批量通过 A ${RUN}` }],
+      commitments: [true],
+    },
+  });
+  const bulkB = await call('/api/submissions/links', {
+    method: 'POST',
+    session: qa,
+    body: {
+      title: `E2E 批量通过 B ${RUN}`,
+      material_type: 'exam_notes',
+      links: [{ url: `https://example.com/${RUN}/bulk-b.pdf`, title: `E2E 批量通过 B ${RUN}` }],
+      commitments: [true],
+    },
+  });
+  const bulkAId = bulkA.data?.created?.[0]?.id;
+  const bulkBId = bulkB.data?.created?.[0]?.id;
+  const bulkApprove = await call('/api/owner/bulk-verdict', {
+    method: 'POST',
+    session: admin,
+    body: { ids: [bulkAId, bulkBId], notes: '批量通过测试' },
+  });
+  eq(bulkApprove.status, 200, '批量一票通过接口可用');
+  eq(bulkApprove.data?.approved?.length, 2, '批量通过两条待审资料');
+  const bulkADetail = await call(`/api/materials/${bulkAId}`, { session: student });
+  eq(bulkADetail.data?.item?.status, 'published', '批量通过后 A 已发布');
+  const bulkAgain = await call('/api/owner/bulk-verdict', {
+    method: 'POST',
+    session: admin,
+    body: { ids: [bulkAId, bulkBId], notes: '重复批量通过测试' },
+  });
+  eq(bulkAgain.data?.approved?.length, 0, '非待审资料不会重复发布');
+  eq(bulkAgain.data?.skipped?.length, 2, '非待审资料被跳过');
 
   // 仓库首页 / Release 资产分别识别为 repo / release
   const repoSubmit = await call('/api/submissions/links', {
@@ -756,6 +853,61 @@ async function main() {
     (repoFiltered.data?.items ?? []).length > 0 &&
       (repoFiltered.data?.items ?? []).every((x) => x.link_form === 'repo'),
     '链接形式筛选：仓库',
+  );
+
+  // 新增「教材」类型：DB CHECK 重建后应能正常写入与筛选
+  const textbookSubmit = await call('/api/submissions/links', {
+    method: 'POST',
+    session: qa,
+    body: {
+      title: `E2E 教材类型 ${RUN}`,
+      material_type: 'textbook',
+      college: '信息学院',
+      links: [{ url: `https://example.com/${RUN}/textbook.pdf`, title: `E2E 教材类型 ${RUN}` }],
+      commitments: [true],
+    },
+  });
+  eq(textbookSubmit.status, 201, '教材类型可以提交');
+  const textbookId = textbookSubmit.data?.created?.[0]?.id;
+  await call(`/api/owner/verdict/${textbookId}`, {
+    method: 'POST',
+    session: admin,
+    body: { decision: 'publish', notes: '教材类型测试' },
+  });
+  const textbookDetail = await call(`/api/materials/${textbookId}`, { session: student });
+  eq(textbookDetail.data?.item?.material_type, 'textbook', '详情返回教材类型');
+  const textbookFiltered = await call('/api/materials?size=50&type=textbook', { session: student });
+  ok(
+    (textbookFiltered.data?.items ?? []).length > 0 &&
+      (textbookFiltered.data?.items ?? []).every((x) => x.material_type === 'textbook'),
+    '教材类型筛选只返回教材',
+  );
+
+  const otherSubmit = await call('/api/submissions/links', {
+    method: 'POST',
+    session: qa,
+    body: {
+      title: `E2E 其他类型 ${RUN}`,
+      material_type: 'other',
+      college: '信息学院',
+      links: [{ url: `https://example.com/${RUN}/other.pdf`, title: `E2E 其他类型 ${RUN}` }],
+      commitments: [true],
+    },
+  });
+  eq(otherSubmit.status, 201, '其他类型可以提交');
+  const otherId = otherSubmit.data?.created?.[0]?.id;
+  await call(`/api/owner/verdict/${otherId}`, {
+    method: 'POST',
+    session: admin,
+    body: { decision: 'publish', notes: '其他类型测试' },
+  });
+  const otherDetail = await call(`/api/materials/${otherId}`, { session: student });
+  eq(otherDetail.data?.item?.material_type, 'other', '详情返回其他类型');
+  const otherFiltered = await call('/api/materials?size=50&type=other', { session: student });
+  ok(
+    (otherFiltered.data?.items ?? []).length > 0 &&
+      (otherFiltered.data?.items ?? []).every((x) => x.material_type === 'other'),
+    '其他类型筛选只返回其他',
   );
 
   // 未填写学院：后端默认归到「其他」；顺便覆盖单条承诺（新前端格式）
@@ -832,27 +984,20 @@ async function main() {
     method: 'POST',
     session: qa,
     body: {
-      title: `E2E 合集院榜 ${RUN}`,
+      title: `E2E 合集资料 ${RUN}`,
       material_type: 'collection',
       college: '信息学院',
-      links: [{ url: `https://example.com/${RUN}/collection-ranking.pdf` }],
+      links: [{ url: `https://example.com/${RUN}/collection-sample.pdf` }],
       commitments: [true, true, true],
     },
   });
   const collectionId = collectionSub.data?.created?.[0]?.id;
-  ok(Boolean(collectionId), '创建合集条目用于院榜测试');
+  ok(Boolean(collectionId), '创建合集条目');
   await call(`/api/owner/verdict/${collectionId}`, {
     method: 'POST',
     session: admin,
-    body: { decision: 'publish', notes: '院榜测试发布' },
+    body: { decision: 'publish', notes: '合集测试发布' },
   });
-  const collectionRank = await call(
-    '/api/rankings?scope=college&metric=downloads&type=collection',
-  );
-  ok(
-    (collectionRank.data?.colleges ?? []).some((c) => c.college === '信息学院'),
-    '合集院榜能列出学院',
-  );
 
   const coursePage = await call(`/api/courses/${encodeURIComponent(linkCourseCode)}`);
   eq(coursePage.status, 200, '课程页可公开访问');
@@ -1050,20 +1195,6 @@ async function main() {
   const likeOff = await call(`/api/materials/${linkId}/like`, { method: 'POST', session: student });
   eq(likeOff.data?.liked, false, '可以取消点赞');
   eq(likeOff.data?.like_count, 0, '取消后计数回 0');
-
-  const rankCollege = await call(
-    '/api/rankings?metric=likes&scope=college&type=lecture_notes&college=' + encodeURIComponent('信息学院'),
-  );
-  eq(rankCollege.status, 200, '院榜可读');
-  ok(
-    (rankCollege.data?.items ?? []).every((x) => x.college === '信息学院'),
-    '院榜只含该学院',
-  );
-  const rankGuest = await call('/api/rankings?metric=downloads&scope=all&type=lecture_notes');
-  eq(rankGuest.status, 200, '榜单无需登录');
-  ok((rankGuest.data?.colleges ?? []).length > 0, '院榜聚合有数据');
-  const rankExam = await call('/api/rankings?metric=downloads&scope=all&type=exam_notes');
-  eq(rankExam.data?.type, 'exam_notes', '榜单按类型分榜');
 
   const msg = await call('/api/owner/messages', {
     method: 'POST',

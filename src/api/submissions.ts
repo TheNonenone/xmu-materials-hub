@@ -24,7 +24,8 @@ import {
   parseReleaseUrl,
 } from '../../shared/naming';
 import { MATERIAL_TYPE_VALUES } from '../../shared/types';
-import { parseCommitments, parseSubmissionMeta, type SubmissionMeta } from './metadata';
+import { normalizeCollegeList } from '../../shared/colleges';
+import { parseCollegesFromBody, parseCommitments, parseSubmissionMeta, type SubmissionMeta } from './metadata';
 import { materialTypeFromDb } from '../db/map';
 import { verifyRelease, type VerifyInput, type VerifyResult } from '../github/validate';
 import { releasePageUrl } from '../github/client';
@@ -335,7 +336,8 @@ export async function create(c: ApiContext): Promise<Response> {
       content_kind: 'github',
       link_form: 'release',
       source_url: releasePageUrl(file.repo_owner, file.repo_name, result.release?.tag ?? file.tag),
-      college: null,
+      college: meta.college,
+      colleges: JSON.stringify(meta.colleges),
       department: null,
       preview_url: null,
       download_count: 0,
@@ -351,7 +353,7 @@ export async function create(c: ApiContext): Promise<Response> {
   }
 
   if (meta.course_name) {
-    await ensureCourse(c.env.DB, meta.course_code, meta.course_name, null, now);
+    await ensureCourse(c.env.DB, meta.course_code, meta.course_name, meta.college, now);
   }
   await writeAudit(c.env.DB, {
     actorId: user.id,
@@ -413,6 +415,7 @@ export async function mine(c: ApiContext): Promise<Response> {
       link_form: row.link_form,
       source_url: row.source_url,
       college: row.college,
+      colleges: normalizeCollegeList(row.colleges, row.college),
       department: row.department,
       preview_url: row.preview_url,
       download_count: row.download_count,
@@ -451,7 +454,9 @@ export async function patch(c: ApiContext): Promise<Response> {
   const evidence = optionalStr(body.evidence_url, 'evidence_url', 500) ?? row.evidence_url;
   const sourceType =
     typeof body.source_type === 'string' && body.source_type.trim() ? body.source_type.trim() : row.source_type;
-  const college = body.college !== undefined ? optionalStr(body.college, 'college', 60) : row.college;
+  const rowColleges = normalizeCollegeList(row.colleges, row.college);
+  const colleges = parseCollegesFromBody(body, rowColleges);
+  const college = colleges[0] ?? null;
   const department = body.department !== undefined ? optionalStr(body.department, 'department', 60) : row.department;
   const previewUrl = body.preview_url !== undefined ? optionalStr(body.preview_url, 'preview_url', 500) : row.preview_url;
   const tagsRaw = body.tags;
@@ -479,6 +484,7 @@ export async function patch(c: ApiContext): Promise<Response> {
     source_type: sourceType,
     evidence_url: evidence,
     college,
+    colleges: colleges.length > 0 ? JSON.stringify(colleges) : null,
     department,
     preview_url: previewUrl,
     updated_at: now,

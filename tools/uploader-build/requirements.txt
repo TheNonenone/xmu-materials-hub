@@ -1,0 +1,12 @@
+# Runtime / build dependencies for the Windows uploader and its local OCR.
+# Existing versions verified with Python 3.14 on 2026-12-20.
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.10
+pillow==13.0.0
+pypdf==7.2.0
+pymupdf==2.2
+rapidocr==3.10.1
+onnxruntime==1.32.0
+opencv-python-headless==5.1.0.95
+numpy==2.5.5
+PyYAML==6.0.3

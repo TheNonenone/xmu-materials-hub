@@ -7,6 +7,7 @@ import { countReviews, findMyReview, insertReview, listReviews } from '../db/rev
 import { writeAudit } from '../db/audit';
 import { parseJsonArray, parseJsonObject } from '../db/map';
 import { REASON_CODES, MATERIAL_TYPE_VALUES, type ReasonCode } from '../../shared/types';
+import { normalizeCollegeList } from '../../shared/colleges';
 import { materialTypeFromDb } from '../db/map';
 
 const REASON_VALUES = REASON_CODES.map((r) => r.value) as string[];
@@ -89,6 +90,7 @@ export async function detail(c: ApiContext): Promise<Response> {
       content_kind: row.content_kind,
       source_url: row.source_url,
       college: row.college,
+      colleges: normalizeCollegeList(row.colleges, row.college),
       department: row.department,
       preview_url: row.preview_url,
       review_count: count,
