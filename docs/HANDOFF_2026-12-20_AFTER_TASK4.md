@@ -11,6 +11,9 @@
 >
 > **2026-12-21 task_6 后续（已完成并部署演示）：** AI 筛选随请求附带受控校园简称（如计网→计算机网络）修复漏选；搜索页移除学院下拉筛选；上传页简介框加宽至 872px。权威变更见 [AI_ASSIST_DESIGN.md](AI_ASSIST_DESIGN.md) **v0.11** 与 [资料共享网站-精简版 资料共享网站-result_6_brief.md](../R_and_Q/results/资料共享网站-精简版%20资料共享网站-result_6_brief.md)。演示 Worker 版本 **`71053e43-983d-4433-bb48-5fe30b412e0b`**，前端 `assets/index-BgscWIp4.js` / `assets/index-CCuyKgXt.css`；演示 D1 当前为外部导入后的 34 条已发布资料（本轮未改数据）。上文 task_5 Worker/资源版本为当时记录。
 
+>
+> **2026-12-21 凌晨补充（AI 筛选自动启用修复）：** 用户在已填 Key/启用路径上未看到 AI 区域：旧 UI 需点击“仅在本次会话使用”才提交内存草稿，直接点搜索不会启用。现改为搜索/回车自动保存并启用，按钮改“保存并启用”，草稿有提示。当前演示 Worker **`5a6256fb-ef36-4081-acb0-a80e76e239fa`**，前端 `assets/index-OAJtWYPz.js` / `assets/index-CCuyKgXt.css`；验证见 `R_and_Q/results/资料共享网站-result_1_7.md`。上文 task_6 Worker `71053e43…` 为当时记录。
+
 ## 1. 现场（Verified）
 
 - Workspace：`D:\资料共享网站`；Branch：`main`。

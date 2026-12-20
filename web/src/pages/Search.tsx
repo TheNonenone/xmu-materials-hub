@@ -199,15 +199,24 @@ export default function Search() {
     };
   }, [user?.id, q, type, form, aiEnabled, aiKey]);
 
-  function saveSearchAiKey() {
+  /** 把输入框里的 Key 存入本页内存并启用 AI；成功返回 true。 */
+  function saveSearchAiKey(): boolean {
+    const draft = aiKeyInput.trim();
+    if (!draft) {
+      if (aiKey) return true;
+      setAiNotice({ text: '请先填写 DeepSeek API Key。', ok: false });
+      return false;
+    }
     try {
-      const saved = setSearchAiKey(aiKeyInput);
+      const saved = setSearchAiKey(draft);
       setAiKey(saved);
       setAiKeyInput('');
       setAiEnabled(true);
       setAiNotice({ text: 'Key 只保存在当前页面的内存中；刷新、关闭或退出登录后会清除。', ok: true });
+      return true;
     } catch (err) {
       setAiNotice({ text: err instanceof Error ? err.message : 'Key 格式有误', ok: false });
+      return false;
     }
   }
 
@@ -241,6 +250,8 @@ export default function Search() {
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    // 用户填了 Key 后直接点“搜索”/按回车时自动保存并启用，不再要求先找到保存按钮。
+    if (aiKeyInput.trim()) saveSearchAiKey();
     runSearch(qInput);
   }
 
@@ -313,7 +324,9 @@ export default function Search() {
                 </label>
               </>
             ) : (
-              <span className="tiny muted">未配置；原关键词搜索不受影响</span>
+              <span className="tiny muted">
+                {aiKeyInput.trim() ? '已填写；点击搜索会自动保存并启用 AI 筛选' : '未配置；原关键词搜索不受影响'}
+              </span>
             )}
           </div>
           {aiOpen ? (
@@ -342,6 +355,12 @@ export default function Search() {
                     spellCheck={false}
                     value={aiKeyInput}
                     onChange={(e) => setAiKeyInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        saveSearchAiKey();
+                      }
+                    }}
                     placeholder="sk-…（只放当前页面内存）"
                     style={{ flex: '1 1 240px', minWidth: 180 }}
                   />
@@ -350,8 +369,9 @@ export default function Search() {
                     className="btn btn-ghost btn-sm"
                     onClick={saveSearchAiKey}
                     disabled={!aiKeyInput.trim()}
+                    title="仅保存在当前页面内存，刷新、关闭或退出登录后清除"
                   >
-                    仅在本次会话使用
+                    保存并启用
                   </button>
                 </div>
               )}

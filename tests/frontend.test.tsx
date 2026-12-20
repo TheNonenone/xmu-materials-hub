@@ -514,7 +514,7 @@ describe('前端页面冒烟测试', () => {
     expect(aiCalls).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' }));
     fireEvent.change(screen.getByLabelText('DeepSeek API Key'), { target: { value: fakeKey } });
-    fireEvent.click(screen.getByRole('button', { name: '仅在本次会话使用' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存并启用' }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 筛选结果（1 条）' })).toBeTruthy());
     expect(screen.getByText('AI 判定命中的微积分资料')).toBeTruthy();
     expect(screen.queryByText('不相关的线性代数试卷')).toBeNull();
@@ -551,6 +551,59 @@ describe('前端页面冒烟测试', () => {
     expect(screen.queryByRole('heading', { name: /AI 筛选结果/ })).toBeNull();
   });
 
+  it('只填写 Key 不点保存按钮，直接点搜索也会自动启用 AI 并显示筛选结果（计网场景）', async () => {
+    const fakeKey = 'sk-browser-test-only';
+    const target = { ...material, id: 'm-net', title: '计算机网络与通信期中试卷及部分答案解析资料包', course_code: 'cl1joas', course_name: '计算机网络' };
+    const aiCalls: RequestInit[] = [];
+    const candidateBodies: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (raw.startsWith('https://api.deepseek.com/')) {
+        aiCalls.push(init ?? {});
+        return json({ choices: [{ message: { content: '{"matches":[{"ref":"c1","reason":"计算机网络即计网，期中试卷符合需求"}]}' } }] });
+      }
+      const url = new URL(raw, 'http://127.0.0.1:8787');
+      const bodyText = typeof init?.body === 'string' ? init.body : '';
+      expect(bodyText).not.toContain(fakeKey);
+      if (url.pathname === '/api/materials') return json({ items: [], total: 0, page: 1, size: 24 });
+      if (url.pathname === '/api/materials/ai-candidates') {
+        candidateBodies.push(JSON.parse(bodyText || '{}') as Record<string, unknown>);
+        return json({
+          candidates: [{
+            ref: 'c1',
+            item: target,
+            profile: { ref: 'c1', title: target.title, type: '试卷', course: '计算机网络 · cl1joas', college: '信息学院', tags: ['计算机网络', '期中试卷'], description: '计算机网络与通信课程期中复习材料。' },
+          }],
+          total: 34,
+          scanned: 34,
+          limit: 60,
+          mode: 'ai_screening',
+        });
+      }
+      return route(url);
+    }));
+    renderAt('/search');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' }));
+    fireEvent.change(screen.getByLabelText('DeepSeek API Key'), { target: { value: fakeKey } });
+    // 只填写 Key，不点“保存并启用”；状态提示会告诉用户搜索时会自动保存。
+    expect(screen.getByText('已填写；点击搜索会自动保存并启用 AI 筛选')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('关键词'), { target: { value: '计网' } });
+    fireEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 筛选结果（1 条）' })).toBeTruthy());
+    expect(screen.getByText(target.title)).toBeTruthy();
+    expect(screen.getByText(/AI 判断依据：.*计算机网络即计网/)).toBeTruthy();
+    expect(candidateBodies).toHaveLength(1);
+    expect(candidateBodies[0]).toMatchObject({ q: '计网' });
+    expect(aiCalls).toHaveLength(1);
+    const requestBody = JSON.parse(String(aiCalls[0]!.body));
+    const aiUserPayload = JSON.parse(requestBody.messages[1].content.slice(requestBody.messages[1].content.indexOf('{')));
+    expect(aiUserPayload.query).toBe('计网');
+    expect(aiUserPayload.queryAliases).toEqual(['计算机网络']);
+    expect(String(aiCalls[0]!.body)).not.toContain(fakeKey);
+    expect(document.body.textContent).not.toContain(fakeKey);
+  });
+
   it('AI 筛选失败只提示原因，原词结果照常保留', async () => {
     const fakeKey = 'sk-browser-test-only';
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -571,7 +624,7 @@ describe('前端页面冒烟测试', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' })).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' }));
     fireEvent.change(screen.getByLabelText('DeepSeek API Key'), { target: { value: fakeKey } });
-    fireEvent.click(screen.getByRole('button', { name: '仅在本次会话使用' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存并启用' }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 筛选暂不可用' })).toBeTruthy());
     expect(screen.getByText(/AI 筛选暂不可用：.*无效或无权/)).toBeTruthy();
     expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
