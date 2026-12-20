@@ -15,6 +15,50 @@ export const DEFAULT_SEARCH_AI = {
   model: 'deepseek-flash',
 } as const;
 
+/** 浏览器 BYOK 智能筛选通道；DeepSeek 官方始终是默认主通道。 */
+export type SearchAiProviderId = 'deepseek' | 'siliconflow';
+
+export interface SearchAiProviderConfig {
+  id: SearchAiProviderId;
+  label: string;
+  badge: string;
+  baseUrl: string;
+  model: string;
+  keyLabel: string;
+  summary: string;
+  authError: string;
+}
+
+export const DEFAULT_SEARCH_AI_PROVIDER: SearchAiProviderId = 'deepseek';
+
+export const SEARCH_AI_PROVIDERS: Record<SearchAiProviderId, SearchAiProviderConfig> = {
+  deepseek: {
+    id: 'deepseek',
+    label: 'DeepSeek 官方',
+    badge: '主通道',
+    baseUrl: DEFAULT_SEARCH_AI.baseUrl,
+    model: DEFAULT_SEARCH_AI.model,
+    keyLabel: 'DeepSeek API Key',
+    summary: 'deepseek-flash · 官方 API，按服务商规则计费',
+    authError: 'AI API Key 无效或无权调用该模型',
+  },
+  siliconflow: {
+    id: 'siliconflow',
+    label: '硅基流动免费模型',
+    badge: '免费通道',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    model: 'Qwen/Qwen3-8B',
+    keyLabel: '硅基流动 API Key',
+    summary: 'Qwen3-8B · 免费模型；需自己的硅基流动 Key，额度、限流与价格以服务商为准',
+    authError: 'API Key 无效、未完成实名认证或无权调用该免费模型',
+  },
+};
+
+export const SEARCH_AI_PROVIDER_LIST: readonly SearchAiProviderConfig[] = [
+  SEARCH_AI_PROVIDERS.deepseek,
+  SEARCH_AI_PROVIDERS.siliconflow,
+];
+
 /** 单次最多交给 AI 判断的候选数（控制 token、延迟和上下文长度）。 */
 export const MAX_AI_CANDIDATES = 60;
 /** 单次最多采纳的 AI 命中条目。 */

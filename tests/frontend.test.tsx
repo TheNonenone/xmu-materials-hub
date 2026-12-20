@@ -604,6 +604,107 @@ describe('前端页面冒烟测试', () => {
     expect(document.body.textContent).not.toContain(fakeKey);
   });
 
+  it('新增硅基流动免费通道：默认仍是 DeepSeek，切换会清 Key，免费通道填 Key 直接搜索自动启用', async () => {
+    const deepKey = 'sk-browser-deepseek-only';
+    const siliconKey = 'sk-browser-siliconflow-only';
+    const deepCalls: { url: string; init?: RequestInit }[] = [];
+    const siliconCalls: { url: string; init?: RequestInit }[] = [];
+    const deepHit = { ...material, id: 'm-deep', title: 'DeepSeek 主通道命中的高数资料' };
+    const freeHit = { ...material, id: 'm-free', title: '硅基流动免费通道命中的高数资料' };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (raw.startsWith('https://api.deepseek.com/')) {
+        deepCalls.push({ url: raw, init });
+        return json({ choices: [{ message: { content: '{"matches":[{"ref":"c1","reason":"主通道验证命中"}]}' } }] });
+      }
+      if (raw.startsWith('https://api.siliconflow.cn/')) {
+        siliconCalls.push({ url: raw, init });
+        return json({ choices: [{ message: { content: '{"matches":[{"ref":"c2","reason":"免费通道验证命中"}]}' } }] });
+      }
+      const url = new URL(raw, 'http://127.0.0.1:8787');
+      const bodyText = typeof init?.body === 'string' ? init.body : '';
+      // Key 只可发给所选 AI 服务商，不能随候选请求进入传灯 Worker。
+      expect(bodyText).not.toContain(deepKey);
+      expect(bodyText).not.toContain(siliconKey);
+      if (url.pathname === '/api/materials/ai-candidates') {
+        return json({
+          candidates: [
+            { ref: 'c1', item: deepHit, profile: { ref: 'c1', title: deepHit.title, type: '笔记', course: '高等数学 A · math101', college: '数学科学学院', tags: ['期末'], description: '主通道候选。' } },
+            { ref: 'c2', item: freeHit, profile: { ref: 'c2', title: freeHit.title, type: '笔记', course: '高等数学 A · math101', college: '数学科学学院', tags: ['期末'], description: '免费通道候选。' } },
+          ],
+          total: 2,
+          scanned: 2,
+          limit: 60,
+          mode: 'ai_screening',
+        });
+      }
+      return route(url);
+    }));
+    renderAt('/search?q=高数');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'AI 智能筛选（可选，用自己的 API）' }));
+    const deepRadio = screen.getByRole('radio', { name: /DeepSeek 官方/ }) as HTMLInputElement;
+    const freeRadio = screen.getByRole('radio', { name: /硅基流动免费模型/ }) as HTMLInputElement;
+    expect(deepRadio.checked).toBe(true);
+    expect(freeRadio.checked).toBe(false);
+    expect(deepCalls).toHaveLength(0);
+    expect(siliconCalls).toHaveLength(0);
+
+    // 默认主通道照旧：填入 DeepSeek Key 后保存并启用，只请求官方 deepseek-flash。
+    fireEvent.change(screen.getByLabelText('DeepSeek API Key'), { target: { value: deepKey } });
+    fireEvent.click(screen.getByRole('button', { name: '保存并启用' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 筛选结果（1 条）' })).toBeTruthy());
+    expect(screen.getByText(deepHit.title)).toBeTruthy();
+    expect(deepCalls).toHaveLength(1);
+    expect(siliconCalls).toHaveLength(0);
+    expect(deepCalls[0]!.url).toBe('https://api.deepseek.com/chat/completions');
+    const deepBody = JSON.parse(String(deepCalls[0]!.init?.body));
+    expect(deepBody.model).toBe('deepseek-flash');
+    expect(deepBody.thinking).toEqual({ type: 'disabled' });
+    expect(deepBody.enable_thinking).toBeUndefined();
+
+    // 切到免费通道：旧 Key 与旧结果立即清除，要求填写对应服务的 Key。
+    fireEvent.click(freeRadio);
+    await waitFor(() => expect(screen.getByLabelText('硅基流动 API Key')).toBeTruthy());
+    expect(freeRadio.checked).toBe(true);
+    expect(deepRadio.checked).toBe(false);
+    expect(screen.queryByRole('checkbox', { name: '启用 AI 筛选' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /AI 筛选结果/ })).toBeNull();
+    expect(screen.getByText(/上一通道的 Key 已从内存清除/)).toBeTruthy();
+    expect(screen.getByText(/免费通道（自带 Key）/)).toBeTruthy();
+
+    // 免费通道也支持只填 Key 直接搜索：自动保存并启用，只请求硅基流动的 Qwen3-8B。
+    fireEvent.change(screen.getByLabelText('硅基流动 API Key'), { target: { value: siliconKey } });
+    expect(screen.getByText('已填写；点击搜索会自动保存并启用 AI 筛选')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 筛选结果（1 条）' })).toBeTruthy());
+    expect(screen.getByText(freeHit.title)).toBeTruthy();
+    expect(screen.queryByText(deepHit.title)).toBeNull();
+    expect(screen.getByText(/AI 判断依据：.*免费通道验证命中/)).toBeTruthy();
+    expect(screen.getByText(/当前通道：硅基流动免费模型 · Qwen\/Qwen3-8B/)).toBeTruthy();
+    expect(deepCalls).toHaveLength(1);
+    expect(siliconCalls).toHaveLength(1);
+    expect(siliconCalls[0]!.url).toBe('https://api.siliconflow.cn/v1/chat/completions');
+    const siliconInit = siliconCalls[0]!.init!;
+    expect(new Headers(siliconInit.headers).get('authorization')).toBe(`Bearer ${siliconKey}`);
+    const siliconBody = JSON.parse(String(siliconInit.body));
+    expect(siliconBody.model).toBe('Qwen/Qwen3-8B');
+    expect(siliconBody.enable_thinking).toBe(false);
+    expect(siliconBody.thinking).toBeUndefined();
+    expect(siliconBody.response_format).toEqual({ type: 'json_object' });
+    const siliconUser = JSON.parse(siliconBody.messages[1].content.slice(siliconBody.messages[1].content.indexOf('{')));
+    expect(siliconUser.query).toBe('高数');
+    expect(siliconUser.queryAliases).toEqual(['高等数学']);
+    expect(String(siliconInit.body)).not.toContain(siliconKey);
+    expect(document.body.textContent).not.toContain(siliconKey);
+
+    // 切回主通道同样清除免费通道 Key 与结果，不沿用上一通道内存 Key。
+    fireEvent.click(deepRadio);
+    await waitFor(() => expect(screen.getByLabelText('DeepSeek API Key')).toBeTruthy());
+    expect(screen.queryByRole('checkbox', { name: '启用 AI 筛选' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /AI 筛选结果/ })).toBeNull();
+  });
+
   it('AI 筛选失败只提示原因，原词结果照常保留', async () => {
     const fakeKey = 'sk-browser-test-only';
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

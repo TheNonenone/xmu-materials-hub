@@ -150,8 +150,8 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   // 预览图可由上传助手上传到分享者自己的 GitHub Release；只允许 GitHub 图片域。
   "img-src 'self' data: https://github.com https://*.githubusercontent.com",
-  // 只有官方 DeepSeek 端点可由浏览器直连（用户自带 Key）；其他 AI 请求不经本站代理。
-  "connect-src 'self' https://challenges.cloudflare.com https://api.deepseek.com",
+  // 仅允许浏览器直连用户自带 Key 的两个 AI 通道：DeepSeek 官方（默认）与硅基流动免费模型；其他 AI 请求不经本站代理。
+  "connect-src 'self' https://challenges.cloudflare.com https://api.deepseek.com https://api.siliconflow.cn",
   "frame-src https://challenges.cloudflare.com",
   "font-src 'self'",
   "base-uri 'self'",

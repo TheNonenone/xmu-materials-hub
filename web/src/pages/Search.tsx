@@ -13,7 +13,15 @@ import { courseLabel } from '../../../shared/naming';
 import { collegeDisplay } from '../../../shared/colleges';
 import { curatedAliasTerms } from '../../../shared/search-assist';
 import { clearSearchAiKey, getSearchAiKey, screenSearchCandidates, setSearchAiKey } from '../lib/ai-search';
-import { MAX_AI_CANDIDATES, selectAiCandidates, type AiCandidatesResponse } from '../../../shared/ai-screening';
+import {
+  DEFAULT_SEARCH_AI_PROVIDER,
+  MAX_AI_CANDIDATES,
+  SEARCH_AI_PROVIDERS,
+  SEARCH_AI_PROVIDER_LIST,
+  selectAiCandidates,
+  type AiCandidatesResponse,
+  type SearchAiProviderId,
+} from '../../../shared/ai-screening';
 
 const PAGE_SIZE = 24;
 
@@ -65,8 +73,10 @@ export default function Search() {
   const [recent, setRecent] = useState<string[]>(() => readRecentSearches());
   const reloaded = useRef(isReloadNavigation());
   const [aiOpen, setAiOpen] = useState(false);
+  const [aiProvider, setAiProvider] = useState<SearchAiProviderId>(DEFAULT_SEARCH_AI_PROVIDER);
+  const aiProviderConfig = SEARCH_AI_PROVIDERS[aiProvider];
   const [aiKeyInput, setAiKeyInput] = useState('');
-  const [aiKey, setAiKey] = useState(() => getSearchAiKey());
+  const [aiKey, setAiKey] = useState(() => getSearchAiKey(DEFAULT_SEARCH_AI_PROVIDER));
   const [aiEnabled, setAiEnabled] = useState(false);
   const [aiNotice, setAiNotice] = useState<{ text: string; ok: boolean } | null>(null);
   const [related, setRelated] = useState<RelatedState>(EMPTY_RELATED);
@@ -77,6 +87,7 @@ export default function Search() {
   useEffect(() => {
     if (!user) {
       clearSearchAiKey();
+      setAiProvider(DEFAULT_SEARCH_AI_PROVIDER);
       setAiKey('');
       setAiKeyInput('');
       setAiEnabled(false);
@@ -147,7 +158,7 @@ export default function Search() {
     };
   }, [user?.id, q, type, form]);
 
-  // AI 智能筛选（BYOK）：Worker 只按硬筛选提供清洗后的公开候选；浏览器直接问用户自己的模型。
+  // AI 智能筛选（BYOK）：Worker 只按硬筛选提供清洗后的公开候选；浏览器直接问所选通道的自带 Key 模型。
   useEffect(() => {
     let cancelled = false;
     const query = q.trim();
@@ -171,7 +182,7 @@ export default function Search() {
         const matches = await screenSearchCandidates(
           query,
           res.candidates.map((c) => c.profile),
-          { apiKey: aiKey },
+          { apiKey: aiKey, provider: aiProvider },
         );
         if (cancelled) return;
         const selected = selectAiCandidates(
@@ -197,22 +208,40 @@ export default function Search() {
     return () => {
       cancelled = true;
     };
-  }, [user?.id, q, type, form, aiEnabled, aiKey]);
+  }, [user?.id, q, type, form, aiEnabled, aiKey, aiProvider]);
+
+  /** 切换通道：清除上一通道的内存 Key 并停用，避免把 Key 发错服务商。 */
+  function chooseSearchAiProvider(next: SearchAiProviderId) {
+    if (next === aiProvider) return;
+    clearSearchAiKey();
+    setAiProvider(next);
+    setAiKey('');
+    setAiKeyInput('');
+    setAiEnabled(false);
+    setAiScreen(EMPTY_AI_SCREEN);
+    setAiNotice({
+      text: `已切换到${SEARCH_AI_PROVIDERS[next].label}，请填写对应服务的 Key；上一通道的 Key 已从内存清除。`,
+      ok: true,
+    });
+  }
 
   /** 把输入框里的 Key 存入本页内存并启用 AI；成功返回 true。 */
   function saveSearchAiKey(): boolean {
     const draft = aiKeyInput.trim();
     if (!draft) {
       if (aiKey) return true;
-      setAiNotice({ text: '请先填写 DeepSeek API Key。', ok: false });
+      setAiNotice({ text: `请先填写${aiProviderConfig.keyLabel}。`, ok: false });
       return false;
     }
     try {
-      const saved = setSearchAiKey(draft);
+      const saved = setSearchAiKey(draft, aiProvider);
       setAiKey(saved);
       setAiKeyInput('');
       setAiEnabled(true);
-      setAiNotice({ text: 'Key 只保存在当前页面的内存中；刷新、关闭或退出登录后会清除。', ok: true });
+      setAiNotice({
+        text: `Key 只保存在当前页面的内存中，仅用于${aiProviderConfig.label}；刷新、关闭、退出登录或切换通道后会清除。`,
+        ok: true,
+      });
       return true;
     } catch (err) {
       setAiNotice({ text: err instanceof Error ? err.message : 'Key 格式有误', ok: false });
@@ -313,7 +342,7 @@ export default function Search() {
             </button>
             {aiKey ? (
               <>
-                <span className="badge badge-blue">Key 仅在本次页面内存</span>
+                <span className="badge badge-blue">{aiProviderConfig.label} · Key 仅在本次页面内存</span>
                 <label className="check" style={{ margin: 0 }}>
                   <input
                     type="checkbox"
@@ -331,13 +360,48 @@ export default function Search() {
           </div>
           {aiOpen ? (
             <div className="notice mt-1" style={{ marginBottom: 0 }}>
-              <p className="tiny">
-                开启后，传灯先从<strong>已发布且符合你当前筛选条件</strong>的资料里取有限候选（标题、类型、课程、学院、标签和清洗截断后的简介片段），由浏览器直接发给你自己的 DeepSeek 账号，让 AI 判断哪些真正符合你的找资料目标，并只把 AI 选中的目标列在下方。原词结果照常先显示、不受影响；AI 可能漏选或判断错误，结果不是语义相似度分数。
-                传灯服务器不会收到或保存你的 Key；发给 AI 的只有公开元数据片段，不含资料原文、下载链接或提交者身份。Key 只保存在当前页面内存，刷新、关闭或退出登录后需重填。
+              <div className="ai-channel-picker" role="radiogroup" aria-label="AI 筛选通道">
+                <span className="tiny muted">选择 AI 通道</span>
+                <div className="ai-channel-options">
+                  {SEARCH_AI_PROVIDER_LIST.map((provider) => (
+                    <label
+                      key={provider.id}
+                      className={`ai-channel-choice${aiProvider === provider.id ? ' active' : ''}`}
+                    >
+                      <input
+                        type="radio"
+                        name="search-ai-channel"
+                        value={provider.id}
+                        checked={aiProvider === provider.id}
+                        onChange={() => chooseSearchAiProvider(provider.id)}
+                      />
+                      <span className="ai-channel-copy">
+                        <span className="ai-channel-name">
+                          {provider.label}
+                          <span className={`badge ${provider.id === 'siliconflow' ? 'badge-green' : 'badge-blue'}`}>
+                            {provider.badge}
+                          </span>
+                        </span>
+                        <span className="tiny muted">{provider.summary}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <p className="tiny mt-1">
+                开启后，传灯先从<strong>已发布且符合你当前筛选条件</strong>的资料里取有限候选（标题、类型、课程、学院、标签和清洗截断后的简介片段），由浏览器直接发给<strong>下方选中的自带 Key AI 通道</strong>，让 AI 判断哪些真正符合你的找资料目标，并只把 AI 选中的目标列在下方。原词结果照常先显示、不受影响；AI 可能漏选或判断错误，结果不是语义相似度分数。
+                传灯服务器不会收到或保存你的 Key；发给 AI 的只有公开元数据片段，不含资料原文、下载链接或提交者身份。Key 只保存在当前页面内存，刷新、关闭、退出登录或切换通道后会清除。
               </p>
+              {aiProvider === 'siliconflow' ? (
+                <p className="tiny mt-1">
+                  <strong>免费通道（自带 Key）：</strong>使用硅基流动的免费模型 Qwen3-8B，仍需自行注册硅基流动并填写自己的 API Key；传灯不代付、不代转。免费模型清单、实名要求、额度和限流以硅基流动为准；小模型可能更慢、漏选或误判。
+                </p>
+              ) : null}
               {aiKey ? (
                 <div className="row mt-1" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span className="tiny muted">默认使用 DeepSeek 官方 deepseek-flash（已关闭思考模式，结果仅本页短时缓存；每查询最多交 {MAX_AI_CANDIDATES} 条候选）。</span>
+                  <span className="tiny muted">
+                    当前通道：{aiProviderConfig.label} · {aiProviderConfig.model}。结果仅本页短时缓存；每查询最多交 {MAX_AI_CANDIDATES} 条候选。
+                  </span>
                   <button type="button" className="btn btn-ghost btn-sm" onClick={forgetSearchAiKey}>
                     清除 Key
                   </button>
@@ -345,7 +409,7 @@ export default function Search() {
               ) : (
                 <div className="row mt-1" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                   <label htmlFor="search-ai-key" className="tiny">
-                    DeepSeek API Key
+                    {aiProviderConfig.keyLabel}
                   </label>
                   <input
                     id="search-ai-key"
@@ -369,7 +433,7 @@ export default function Search() {
                     className="btn btn-ghost btn-sm"
                     onClick={saveSearchAiKey}
                     disabled={!aiKeyInput.trim()}
-                    title="仅保存在当前页面内存，刷新、关闭或退出登录后清除"
+                    title="仅保存在当前页面内存；刷新、关闭、退出登录或切换通道后清除"
                   >
                     保存并启用
                   </button>
@@ -619,7 +683,7 @@ export default function Search() {
           {aiScreen.loading ? <Loading /> : null}
           {!aiScreen.loading && aiScreen.error ? (
             <div className="notice notice-warn" role="status">
-              <p className="tiny">AI 筛选暂不可用：{aiScreen.error}。原词结果不受影响；可以检查 Key、稍后重试或在 AI 设置中关闭。</p>
+              <p className="tiny">AI 筛选暂不可用：{aiScreen.error}。原词结果不受影响；可以检查 Key、额度或服务商限流后重试，也可以切换通道或关闭 AI 筛选。</p>
             </div>
           ) : null}
           {!aiScreen.loading && !aiScreen.error && aiScreen.items.length > 0 ? (

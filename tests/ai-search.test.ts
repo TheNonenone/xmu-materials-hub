@@ -57,6 +57,7 @@ describe('浏览器 BYOK AI 资料筛选：只在内存放 key，直接请求官
     const body = JSON.parse(rawBody);
     expect(body.model).toBe('deepseek-flash');
     expect(body.thinking).toEqual({ type: 'disabled' });
+    expect(body.enable_thinking).toBeUndefined();
     expect(body.response_format).toEqual({ type: 'json_object' });
     expect(body.tools).toBeUndefined();
     expect(body.max_tokens).toBeLessThanOrEqual(1400);
@@ -65,6 +66,76 @@ describe('浏览器 BYOK AI 资料筛选：只在内存放 key，直接请求官
     expect(body.messages[1].content).toContain('高等数学A 期末速成提纲');
     expect(body.messages[1].content).toContain('按章节整理极限');
     expect(body.messages[1].content).not.toContain('sk-fake');
+  });
+
+  it('免费通道使用硅基流动 Qwen3-8B：只发硅基流动端点、Key 与兼容参数，白名单与别名规则不变', async () => {
+    const siliconKey = 'sk-siliconflow-fake-for-test';
+    const fetchImpl = vi.fn(async () => okResponse('{"matches":[{"ref":"c1","reason":"高等数学期末速成提纲相关"}]}'));
+    const matches = await screenSearchCandidates('高数', CANDIDATES, {
+      provider: 'siliconflow',
+      apiKey: siliconKey,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(matches).toEqual([{ ref: 'c1', reason: '高等数学期末速成提纲相关' }]);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.siliconflow.cn/v1/chat/completions');
+    expect(init.method).toBe('POST');
+    expect(new Headers(init.headers).get('authorization')).toBe(`Bearer ${siliconKey}`);
+    const rawBody = String(init.body);
+    expect(rawBody).not.toContain(siliconKey);
+    const body = JSON.parse(rawBody);
+    expect(body.model).toBe('Qwen/Qwen3-8B');
+    expect(body.enable_thinking).toBe(false);
+    expect(body.thinking).toBeUndefined();
+    expect(body.response_format).toEqual({ type: 'json_object' });
+    expect(body.temperature).toBe(0.1);
+    expect(body.max_tokens).toBeLessThanOrEqual(1400);
+    expect(body.stream).toBe(false);
+    expect(body.messages[0].content).toContain('不可信');
+    const user = JSON.parse(body.messages[1].content.slice(body.messages[1].content.indexOf('{')));
+    expect(user.query).toBe('高数');
+    expect(user.queryAliases).toEqual(['高等数学']);
+    expect(user.candidates[0].title).toBe('高等数学A 期末速成提纲');
+    expect(user.candidates[0].description).toContain('极限、导数与积分');
+    expect(rawBody).not.toContain('sk-fake-for-test');
+  });
+
+  it('主通道与免费通道不共用缓存；内存 Key 只属于所保存的通道，不能误发到另一服务商', async () => {
+    const sharedKey = 'sk-same-value-different-provider';
+    const fetchDeepSeek = vi.fn(async () => okResponse('{"matches":[{"ref":"c1","reason":"主通道结果"}]}'));
+    const fetchSilicon = vi.fn(async () => okResponse('{"matches":[{"ref":"c2","reason":"免费通道结果"}]}'));
+    expect(await screenSearchCandidates('高数', CANDIDATES, {
+      apiKey: sharedKey,
+      fetchImpl: fetchDeepSeek as unknown as typeof fetch,
+    })).toEqual([{ ref: 'c1', reason: '主通道结果' }]);
+    expect(await screenSearchCandidates('高数', CANDIDATES, {
+      provider: 'siliconflow',
+      apiKey: sharedKey,
+      fetchImpl: fetchSilicon as unknown as typeof fetch,
+    })).toEqual([{ ref: 'c2', reason: '免费通道结果' }]);
+    expect(fetchDeepSeek).toHaveBeenCalledTimes(1);
+    expect(fetchSilicon).toHaveBeenCalledTimes(1);
+
+    clearSearchAiKey();
+    setSearchAiKey('sk-silicon-memory-only', 'siliconflow');
+    expect(getSearchAiKey('siliconflow')).toBe('sk-silicon-memory-only');
+    expect(getSearchAiKey('deepseek')).toBe('');
+    expect(getSearchAiKey()).toBe('');
+    const noCall = vi.fn();
+    await expect(screenSearchCandidates('高数', CANDIDATES, {
+      provider: 'deepseek',
+      fetchImpl: noCall as unknown as typeof fetch,
+    })).rejects.toMatchObject({ code: 'NO_KEY' });
+    expect(noCall).not.toHaveBeenCalled();
+    const fetchMemory = vi.fn(async () => okResponse('{"matches":[]}'));
+    expect(await screenSearchCandidates('高数', CANDIDATES, {
+      provider: 'siliconflow',
+      fetchImpl: fetchMemory as unknown as typeof fetch,
+    })).toEqual([]);
+    const [url, init] = fetchMemory.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.siliconflow.cn/v1/chat/completions');
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer sk-silicon-memory-only');
   });
 
   it('不把候选中的提示注入当指令：仍是 JSON 数据，且只接受白名单 ref', async () => {
@@ -202,6 +273,28 @@ describe('浏览器 BYOK AI 资料筛选：只在内存放 key，直接请求官
     } catch (err) {
       expect(err).toBeInstanceOf(SearchAiError);
       expect(String((err as Error).message)).not.toContain(key);
+    }
+  });
+
+  it('免费通道 401/403 只给出脱敏的实名/权限提示，不泄露 Key 或上游响应', async () => {
+    const key = 'sk-siliconflow-fake-for-test';
+    for (const status of [401, 403]) {
+      const fetchImpl = vi.fn(async () => new Response(`{"error":{"message":"bad key ${key}"}}`, { status }));
+      await expect(screenSearchCandidates('高数', CANDIDATES, {
+        provider: 'siliconflow',
+        apiKey: key,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      })).rejects.toMatchObject({ code: 'AUTH', message: expect.stringContaining('实名') });
+      try {
+        await screenSearchCandidates('高数', CANDIDATES, {
+          provider: 'siliconflow',
+          apiKey: key,
+          fetchImpl: fetchImpl as unknown as typeof fetch,
+        });
+      } catch (err) {
+        expect(err).toBeInstanceOf(SearchAiError);
+        expect(String((err as Error).message)).not.toContain(key);
+      }
     }
   });
 
