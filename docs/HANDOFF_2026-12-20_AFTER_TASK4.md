@@ -1,5 +1,7 @@
 # Handoff：task_1–task_4 完成后的最新现场
 
+> **最新交接（2026-12-21）：** 演示库已授权重置；task_5、task_6 与 AI 筛选自动启用修复均已完成并部署演示。请优先读 [HANDOFF_2026-12-21_AFTER_TASK6.md](HANDOFF_2026-12-21_AFTER_TASK6.md) 与 [AI_ASSIST_DESIGN.md](AI_ASSIST_DESIGN.md) **v0.11**；本文 task_1–task_4 完整基线与下方各补记只作历史。
+
 > 交接时间：2026-12-20（Asia/Shanghai）
 > **Status：in-progress**（项目继续在独立演示环境迭代）
 > **Done when：** 下一线程仅凭当前文件即可重建状态并接手后续需求；截至本交接，task_1、task_2、task_3、task_4 均已完成，无未完成的当前用户请求。
