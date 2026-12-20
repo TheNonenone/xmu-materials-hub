@@ -1,5 +1,7 @@
 # Handoff：AI 助手 / 压缩包 / 检索改造后的当前状态
 
+> **历史快照（已被取代，不再作为当前状态）**：最新请看 [HANDOFF_2026-12-20_AFTER_TASK4.md](HANDOFF_2026-12-20_AFTER_TASK4.md) 与 [AI_ASSIST_DESIGN.md](AI_ASSIST_DESIGN.md) v0.9。本文只记录 task_1_2 结束时状态；task_3（OCR/AI缓存/真实链路/归档）与 task_4（护眼 UI/统一设置/状态与文案精简）已完成，详见最新交接、results 与 DECISIONS。
+>
 > 交接时间：2026-12-20（Asia/Shanghai）
 > **Status：in-progress**（项目继续在演示环境迭代）
 > **Done when：** 下一线程仅凭当前文件即可重建状态并接手后续需求；截至本交接，`task_1.md`、`task_2.md` 与用户追加的压缩包整包改造均已完成，无未完成的当前用户请求。
