@@ -68,9 +68,9 @@ MAX_ASSET_BYTES = 2 * 1024 ** 3  # GitHub Release 单个资产上限 2 GiB
 MAX_BATCH_FILES = 500  # 一次最多可选多少个文件
 RATE_LIMIT_MAX_WAIT = 120.0  # 限流时最多自动等待多少秒，超过就交给用户处理
 RATE_LIMIT_MAX_ATTEMPTS = 5  # 单个文件最多尝试几次（含首次）
-# 当前为演示测试阶段，上传助手统一把链接/标题/AI 草稿预填到独立的演示站。
-# 正式发布到生产站时，应改为 https://chuandeng.xyz/submit 并重新构建发布包。
-SUBMIT_URL = "https://chuangdeng.xyz/submit"
+# 正式发布包：把链接/标题/AI 草稿预填到正式站的上传页。
+# 独立演示站如需单独构建，应使用演示域名 https://chuangdeng.xyz/submit，不要覆盖正式包。
+SUBMIT_URL = "https://chuandeng.xyz/submit"
 
 API_ROOT = "https://api.github.com"
 UPLOAD_HOST = "uploads.github.com"

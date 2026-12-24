@@ -457,10 +457,10 @@ class PrefillCompatibilityTests(unittest.TestCase):
         rows = uploader.records_to_prefill_rows([self.record()])
         self.assertEqual(rows, [{"url": self.URL, "title": "高等数学复习提纲"}])
         url = uploader.build_prefill_url(rows)
-        # 演示测试期间必须跳转到独立演示域名，不能误指向正式生产站。
-        self.assertTrue(url.startswith("https://chuangdeng.xyz/submit#fill="))
-        self.assertNotIn("//chuandeng.xyz", url)
-        self.assertEqual(uploader.SUBMIT_URL, "https://chuangdeng.xyz/submit")
+        # 正式发布包必须跳转到正式站上传页，不能误指向独立演示站。
+        self.assertTrue(url.startswith("https://chuandeng.xyz/submit#fill="))
+        self.assertNotIn("//chuangdeng.xyz", url)
+        self.assertEqual(uploader.SUBMIT_URL, "https://chuandeng.xyz/submit")
         payload = decode_prefill_url(url)
         self.assertEqual(payload["v"], 1)
         self.assertEqual(payload["rows"], [[self.URL, "高等数学复习提纲"]])
