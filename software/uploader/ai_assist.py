@@ -138,7 +138,8 @@ OUTPUT_FIELD_KEYS = ("title",) + AI_FIELD_KEYS + ("tags",)
 class AISettings:
     """非秘密设置；可写入普通配置。API Key 永远不在这里。"""
 
-    enabled: bool = False
+    # task_11：AI 辅助默认启用且不再提供关闭开关；保留 enabled 字段仅用于兼容旧配置。
+    enabled: bool = True
     base_url: str = DEFAULT_BASE_URL
     model: str = DEFAULT_MODEL
 
@@ -152,7 +153,7 @@ class AISettings:
         model = str(self.model or default_model_for_base(base)).strip()
         if not model or len(model) > 100 or any(ord(c) < 32 for c in model):
             raise ValueError("AI 模型名格式有误")
-        return AISettings(enabled=bool(self.enabled), base_url=base, model=model)
+        return AISettings(enabled=True, base_url=base, model=model)
 
     def to_config(self) -> dict:
         s = self.normalized()
@@ -174,12 +175,13 @@ def settings_from_config(config: object) -> AISettings:
     try:
         base = str(raw.get("base_url") or DEFAULT_BASE_URL)
         return AISettings(
-            enabled=bool(raw.get("enabled")),
+            # 旧版本可能保存过 enabled=false；现在默认启用且界面已无开关，旧值不再关闭 AI 辅助。
+            enabled=True,
             base_url=base,
             model=str(raw.get("model") or default_model_for_base(base)),
         ).normalized()
     except ValueError:
-        # 损坏的端点/模型配置不能阻止上传助手启动，退回安全的默认关闭状态。
+        # 损坏的端点/模型配置不能阻止上传助手启动，退回默认端点/模型（AI 仍默认启用）。
         return AISettings()
 
 

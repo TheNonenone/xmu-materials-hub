@@ -1,70 +1,61 @@
 /**
- * AI 检索筛选（BYOK）的共享纯逻辑：候选裁剪/清洗、提示词、白名单解析。
+ * AI 检索筛选的共享纯逻辑：候选裁剪/清洗、提示词、白名单解析、服务商配置。
  * 不放密钥、不发网络请求；浏览器与 Worker 都可使用。
  *
  * 采用“先确定性召回，再让 AI 在有限候选里判断”的两阶段方案：
  * 简介在发送前清洗并截成短片段；模型只能返回候选里存在的短编号 ref。
+ * 两个通道都在 Worker 内调用：GLM 官方通道使用 Worker 环境变量里的站点 Key，
+ * Worker AI 使用 Cloudflare 免费额度；浏览器不接触任何模型 Key。
  */
 import type { MaterialListItem } from './types';
 import { materialTypeMeta } from './types';
 import { collegeDisplay } from './colleges';
 import { curatedAliasTerms } from './search-assist';
 
-export const DEFAULT_SEARCH_AI = {
-  baseUrl: 'https://api.deepseek.com',
-  model: 'deepseek-flash',
-} as const;
-
 /** Workers AI 免费通道模型：均不应落入需付费方案的模型名单。 */
 export const WORKER_AI_CHAT_MODEL = '@cf/zai-org/glm-4.7-flash';
 export const WORKER_AI_CHAT_LABEL = 'GLM-4.7-Flash';
 export const WORKER_AI_EMBEDDING_MODEL = '@cf/qwen/qwen3-embedding-0.6b';
 
-/** 搜索页 AI 智筛通道；DeepSeek 官方始终是默认主通道，Worker AI 为站点免费通道。 */
-export type SearchAiProviderId = 'deepseek' | 'worker-ai';
+/** GLM 官方通道（智谱 BigModel）：模型名与地址固定，Key 只保存在 Worker 秘密里。 */
+export const GLM_OFFICIAL_BASE_URL = 'https://open.bigmodel.cn/api/paas/v4';
+export const GLM_OFFICIAL_MODEL = 'glm-4.7-flash';
+export const GLM_OFFICIAL_LABEL = 'GLM-4.7-Flash';
+export const GLM_OFFICIAL_PROVIDER_LABEL = 'GLM 官方';
+
+/** 搜索页 AI 智筛通道：默认 Worker AI 免费通道，免费额度用完后由前端回退到 GLM 官方。 */
+export type SearchAiProviderId = 'glm' | 'worker-ai';
 
 export interface SearchAiProviderConfig {
   id: SearchAiProviderId;
   label: string;
   badge: string;
-  requiresKey: boolean;
-  baseUrl: string;
   model: string;
-  keyLabel: string;
   summary: string;
-  authError: string;
 }
 
-export const DEFAULT_SEARCH_AI_PROVIDER: SearchAiProviderId = 'deepseek';
+export const DEFAULT_SEARCH_AI_PROVIDER: SearchAiProviderId = 'worker-ai';
 
 export const SEARCH_AI_PROVIDERS: Record<SearchAiProviderId, SearchAiProviderConfig> = {
-  deepseek: {
-    id: 'deepseek',
-    label: 'DeepSeek 官方',
-    badge: '主通道',
-    requiresKey: true,
-    baseUrl: DEFAULT_SEARCH_AI.baseUrl,
-    model: DEFAULT_SEARCH_AI.model,
-    keyLabel: 'DeepSeek API Key',
-    summary: 'deepseek-flash · 官方 API，按服务商规则计费',
-    authError: 'AI API Key 无效或无权调用该模型',
+  glm: {
+    id: 'glm',
+    label: GLM_OFFICIAL_PROVIDER_LABEL,
+    badge: '官方通道',
+    model: GLM_OFFICIAL_MODEL,
+    summary: '智谱 BigModel · glm-4.7-flash · 站点统一配置，无需填写 Key',
   },
   'worker-ai': {
     id: 'worker-ai',
     label: 'Worker AI',
     badge: '免费通道',
-    requiresKey: false,
-    baseUrl: '',
     model: WORKER_AI_CHAT_LABEL,
-    keyLabel: '',
     summary: 'Cloudflare Workers AI · GLM-4.7-Flash · 无需 Key，每日免费额度有限',
-    authError: '',
   },
 };
 
 export const SEARCH_AI_PROVIDER_LIST: readonly SearchAiProviderConfig[] = [
-  SEARCH_AI_PROVIDERS.deepseek,
   SEARCH_AI_PROVIDERS['worker-ai'],
+  SEARCH_AI_PROVIDERS.glm,
 ];
 
 /** 单次最多交给 AI 判断的候选数（控制 token、延迟和上下文长度）。 */
@@ -90,25 +81,8 @@ export interface AiCandidateProfile {
 export interface AiScreeningMatch {
   ref: string;
   reason: string;
-}
-
-/** Worker 候选接口返回项：profile 供模型判断，item 用于渲染已有资料卡。 */
-export interface AiSearchCandidate {
-  ref: string;
-  profile: AiCandidateProfile;
-  item: MaterialListItem;
-}
-
-export interface AiCandidatesResponse {
-  candidates: AiSearchCandidate[];
-  /** 符合登录可见 + 已发布 + 当前硬筛选条件的资料总数。 */
-  total: number;
-  /** 进入多路召回的全库资料数。 */
-  eligible: number;
-  /** 各路和多路融合后实际交给 AI 精排的候选数（≤ limit）。 */
-  recalled: number;
-  limit: number;
-  mode: 'ai_screening';
+  /** 模型给出的相关度（0–100，越大越相关）；旧输出未给分数时省略，按模型返回顺序。 */
+  score?: number;
 }
 
 export interface AiScreenedItem {
@@ -131,7 +105,7 @@ export interface AiScreenResult {
   generated_at: number;
 }
 
-/** Worker AI 服务端精排结果：前端只渲染，不接触平台 Key。 */
+/** 服务端 GLM 官方 / Worker AI 精排结果：前端只渲染，不接触平台 Key。 */
 export interface AiWorkerScreenResponse extends AiScreenResult {
   /** true 表示本次请求直接返回了此前保存的结果，没有重新调用模型。 */
   cached?: boolean;
@@ -140,16 +114,6 @@ export interface AiWorkerScreenResponse extends AiScreenResult {
 /** 共享缓存查询结果；没有缓存时为 null（不是错误）。 */
 export interface AiScreenCacheResponse {
   result: AiScreenResult | null;
-}
-
-/** DeepSeek BYOK 成功筛选后回存的只有白名单条目的 id 与清洗后的理由，不含 Key。 */
-export interface AiScreenCacheSaveItem {
-  id: string;
-  reason: string;
-}
-
-export interface AiScreenCacheSaveResponse {
-  result: AiScreenResult;
 }
 
 const INVISIBLE_RE = /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g;
@@ -243,11 +207,11 @@ export const AI_SCREENING_SYSTEM_PROMPT = [
   '2. 综合标题、课程、类型、标签和简介片段理解目标；优先满足用户明确的课程、资料类型、用途、考试阶段等限定。不要只因出现相同字词就认定相关，也不要把“同课程但明显不同用途”的条目硬算匹配。查询可能是校园简称或缩写：例如“计网”通常指“计算机网络”，同一课程的简称与规范称谓应视为相关；若用户消息给出 queryAliases（受控别名），请结合这些称谓理解目标。',
   '3. 简介片段可能已被截断；信息不足时保守判断。没有足够相关的候选就返回空数组，不要凑数。',
   '4. 只能返回候选清单中实际存在的 ref（例如 c1、c2）；严禁编造、改写 ref 或返回清单以外的内容。',
-  `5. 最多返回最相关的 ${MAX_AI_MATCHES} 条。每条给一句不超过 40 字的简短中文依据。`,
-  '6. 输出结构只能是：{"matches":[{"ref":"c1","reason":"简短依据"}]}。',
+  `5. 按相关度从高到低返回最多 ${MAX_AI_MATCHES} 条，最相关的排在最前面；每条给一句不超过 40 字的简短中文依据，并给出 0～100 的整数相关度 score（越大越相关）。`,
+  '6. 输出结构只能是：{"matches":[{"ref":"c1","reason":"简短依据","score":92}]}。',
 ].join('\n');
 
-/** 构造发给 BYOK 模型的消息；只包含查询和已清洗的公开候选画像。 */
+/** 构造发给筛选模型的消息；只包含查询和已清洗的公开候选画像。 */
 export function buildAiScreeningMessages(
   query: unknown,
   candidates: readonly AiCandidateProfile[],
@@ -316,10 +280,20 @@ export function parseAiScreeningContent(content: unknown, allowedRefs: Iterable<
     seen.add(ref);
     const rawReason = (item as { reason?: unknown }).reason;
     const reason = sanitizeAiReason(rawReason);
-    out.push({ ref, reason });
-    if (out.length >= MAX_AI_MATCHES) break;
+    const rawScore = (item as { score?: unknown }).score;
+    const numericScore = typeof rawScore === 'number'
+      ? rawScore
+      : typeof rawScore === 'string' && rawScore.trim() ? Number(rawScore) : Number.NaN;
+    const score = Number.isFinite(numericScore)
+      ? Math.max(0, Math.min(100, Math.round(numericScore)))
+      : undefined;
+    out.push(score === undefined ? { ref, reason } : { ref, reason, score });
   }
-  return out;
+  // 模型若给出相关度分数，按分数从高到低排序后再截断；缺分数的结果保持原顺序垫后。
+  if (out.some((match) => match.score !== undefined)) {
+    out.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+  }
+  return out.slice(0, MAX_AI_MATCHES);
 }
 
 /** 把服务端分配的 ref 映射回真实条目；只接受候选清单里存在的 ref。 */
@@ -330,7 +304,11 @@ export function selectAiCandidates<T extends { ref: string }>(
   const byRef = new Map(candidates.map((c) => [c.ref, c]));
   const seen = new Set<string>();
   const out: Array<{ candidate: T; reason: string }> = [];
-  for (const match of matches) {
+  // 生产路径在 parse 阶段已排序；这里再按分数稳定排一次，保证任何调用方传入的打分结果也按相关度展示。
+  const ordered = matches.some((match) => match.score !== undefined)
+    ? [...matches].sort((a, b) => (b.score ?? -1) - (a.score ?? -1))
+    : matches;
+  for (const match of ordered) {
     const candidate = byRef.get(match.ref);
     if (!candidate || seen.has(match.ref)) continue;
     seen.add(match.ref);

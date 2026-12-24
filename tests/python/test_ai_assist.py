@@ -77,7 +77,12 @@ class SettingsAndKeyTests(unittest.TestCase):
         # 已保存的端点与模型不被改默认值覆盖。
         saved = ai.settings_from_config({"ai": {"enabled": True, "base_url": "https://token.xmu.edu.cn/v1/", "model": "custom-model"}})
         self.assertEqual((saved.base_url, saved.model), ("https://token.xmu.edu.cn/v1", "custom-model"))
-        self.assertFalse(ai.settings_from_config({"ai": {"enabled": True, "base_url": "http://evil.example"}}).enabled)
+        # task_11：AI 辅助默认启用且没有关闭开关；旧配置里的 enabled=false 或损坏端点不再关闭它。
+        self.assertTrue(ai.AISettings().enabled)
+        self.assertTrue(ai.settings_from_config({"ai": {"enabled": False}}).enabled)
+        broken = ai.settings_from_config({"ai": {"enabled": True, "base_url": "http://evil.example"}})
+        self.assertTrue(broken.enabled)
+        self.assertEqual((broken.base_url, broken.model), (ai.DEFAULT_BASE_URL, ai.DEFAULT_MODEL))
         with self.assertRaises(ValueError):
             ai.AISettings(base_url="http://api.deepseek.com").normalized()
 

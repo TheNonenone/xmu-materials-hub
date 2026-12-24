@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api, qs } from '../api';
+import { api, ApiError, qs } from '../api';
 import { useAuth } from '../auth';
 import { useAsync, useDocumentTitle } from '../lib/hooks';
 import { isReloadNavigation } from '../lib/navigation';
@@ -11,15 +11,9 @@ import { linkFormLabel } from '../../../shared/link-form';
 import { MATERIAL_TYPES, type MaterialListItem, type Paginated } from '../../../shared/types';
 import { courseLabel } from '../../../shared/naming';
 import { collegeDisplay } from '../../../shared/colleges';
-import { clearSearchAiKey, getSearchAiKey, screenSearchCandidates, setSearchAiKey } from '../lib/ai-search';
 import {
-  DEFAULT_SEARCH_AI_PROVIDER,
   SEARCH_AI_PROVIDERS,
-  SEARCH_AI_PROVIDER_LIST,
-  selectAiCandidates,
-  type AiCandidatesResponse,
   type AiScreenCacheResponse,
-  type AiScreenCacheSaveResponse,
   type AiScreenResult,
   type AiWorkerScreenResponse,
   type SearchAiProviderId,
@@ -67,14 +61,9 @@ export default function Search() {
   const [qInput, setQInput] = useState(q);
   const [recent, setRecent] = useState<string[]>(() => readRecentSearches());
   const reloaded = useRef(isReloadNavigation());
-  const [aiOpen, setAiOpen] = useState(false);
-  const [aiProvider, setAiProvider] = useState<SearchAiProviderId>(DEFAULT_SEARCH_AI_PROVIDER);
-  const aiProviderConfig = SEARCH_AI_PROVIDERS[aiProvider];
-  const [aiKeyInput, setAiKeyInput] = useState('');
-  const [aiKey, setAiKey] = useState(() => getSearchAiKey());
   const [aiEnabled, setAiEnabled] = useState(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
-  const aiReady = aiEnabled && (!aiProviderConfig.requiresKey || Boolean(aiKey));
+  const aiReady = aiEnabled;
   const aiScope = parseAiScreenScope({ q, type, form });
   const aiScopeKey = aiScope.q ? aiScreenCacheKey(aiScope) : '';
   const [aiTabState, setAiTabState] = useState<{ scopeKey: string; tab: AiTab }>({ scopeKey: '', tab: 'original' });
@@ -97,13 +86,9 @@ export default function Search() {
   }
 
   useEffect(() => setQInput(q), [q]);
-  // 退出登录后清除仅存于浏览器内存的 key/扩展缓存，避免共用设备的下一位用户继承。
+  // 退出登录后停用本次会话的 AI 状态，避免共用设备的下一位用户继承。
   useEffect(() => {
     if (!user) {
-      clearSearchAiKey();
-      setAiProvider(DEFAULT_SEARCH_AI_PROVIDER);
-      setAiKey('');
-      setAiKeyInput('');
       setAiEnabled(false);
       setAiNotice(null);
       aiRunSeq.current += 1;
@@ -180,199 +165,78 @@ export default function Search() {
       aiRunSeq.current += 1;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, aiScopeKey, aiReady, aiCacheReady, cachedAiResult, aiProvider, aiKey]);
+  }, [user?.id, aiScopeKey, aiReady, aiCacheReady, cachedAiResult]);
 
   /**
    * 实际运行一次 AI 智筛并回存共享缓存。
-   * DeepSeek 主通道由浏览器直连自家模型；Worker AI 免费通道由同源 Worker 多路召回 + 精排。
-   * refresh=true 时是用户主动重筛：Worker 带 refresh 绕过缓存，DeepSeek 绕过本页内存缓存并重新请求模型。
+   * 两个通道都由同源 Worker 完成多路召回 + 精排：默认先用 Worker AI 免费通道，免费额度用完/不可用时再用 GLM 官方。
+   * refresh=true 时是用户主动重筛：带 refresh 绕过共享缓存，重新请求模型并覆盖旧结果。
    */
   async function runAiScreen(
     scope: AiScreenScope,
     key: string,
     refresh: boolean,
-    options: { provider?: SearchAiProviderId; apiKey?: string } = {},
+    options: { provider?: SearchAiProviderId } = {},
   ): Promise<void> {
-    const provider = options.provider ?? aiProvider;
-    const apiKey = options.apiKey ?? aiKey;
     const seq = ++aiRunSeq.current;
     setAiRun({ scopeKey: key, status: 'loading', entry: null, error: null, fromCache: false });
-    try {
-      if (provider === 'worker-ai') {
-        const body: Record<string, unknown> = { q: scope.q, type: scope.type, form: scope.form };
-        if (refresh) body.refresh = true;
-        const res = await api.post<AiWorkerScreenResponse>('/api/materials/ai-screen', body);
+    const providers: SearchAiProviderId[] = options.provider ? [options.provider] : ['worker-ai', 'glm'];
+    let lastErrorMessage = 'AI 智筛暂不可用';
+    let fallbackNotice: string | null = null;
+    for (let index = 0; index < providers.length; index += 1) {
+      const provider = providers[index]!;
+      const body: Record<string, unknown> = { q: scope.q, type: scope.type, form: scope.form };
+      if (refresh) body.refresh = true;
+      try {
+        const res = await api.post<AiWorkerScreenResponse>(
+          provider === 'glm' ? '/api/materials/ai-screen/glm' : '/api/materials/ai-screen',
+          body,
+        );
         if (seq !== aiRunSeq.current) return;
         const entry: AiScreenResult = res;
         setAiRun({ scopeKey: key, status: 'success', entry, error: null, fromCache: res.cached === true });
         setAiCache({ scopeKey: key, status: 'ready', result: entry });
+        if (provider === 'worker-ai') setAiNotice(null);
+        else if (index > 0) setAiNotice(fallbackNotice ?? 'Worker AI 免费通道暂时不可用，已自动切换 GLM 官方通道。');
         return;
-      }
-      if (!apiKey) throw new Error('还没有填写自己的 AI API Key');
-      const res = await api.post<AiCandidatesResponse>('/api/materials/ai-candidates', {
-        q: scope.q,
-        type: scope.type,
-        form: scope.form,
-      });
-      if (seq !== aiRunSeq.current) return;
-      let entry: AiScreenResult;
-      if (res.candidates.length === 0) {
-        entry = {
-          items: [],
-          total: res.total,
-          eligible: res.eligible,
-          recalled: 0,
-          limit: res.limit,
-          model: SEARCH_AI_PROVIDERS.deepseek.model,
-          mode: 'ai_screening',
-          provider: 'deepseek',
-          generated_at: Math.floor(Date.now() / 1000),
-        };
-      } else {
-        const matches = await screenSearchCandidates(
-          scope.q,
-          res.candidates.map((c) => c.profile),
-          { apiKey, bypassCache: refresh },
-        );
+      } catch (err) {
         if (seq !== aiRunSeq.current) return;
-        const selected = selectAiCandidates(
-          res.candidates.map((c) => ({ ref: c.ref, item: c.item })),
-          matches,
-        );
-        entry = {
-          items: selected.map(({ candidate, reason }) => ({ ref: candidate.ref, item: candidate.item, reason })),
-          total: res.total,
-          eligible: res.eligible,
-          recalled: res.candidates.length,
-          limit: res.limit,
-          model: SEARCH_AI_PROVIDERS.deepseek.model,
-          mode: 'ai_screening',
-          provider: 'deepseek',
-          generated_at: Math.floor(Date.now() / 1000),
-        };
+        const message = err instanceof Error ? err.message : 'AI 智筛暂不可用';
+        if (provider === 'worker-ai') {
+          // 429/RATE_LIMITED 表示免费次数或全站每日免费额度已用完；其它错误也回退，但提示措辞区分。
+          fallbackNotice = err instanceof ApiError && err.status === 429
+            ? 'Worker AI 免费额度已用完，已自动切换 GLM 官方通道。'
+            : 'Worker AI 免费通道暂时不可用，已自动切换 GLM 官方通道。';
+        } else {
+          lastErrorMessage = message;
+        }
       }
-      if (seq !== aiRunSeq.current) return;
-      // 成功（包括合法空结果）才回存；只交 id/理由/计数，不交 Key 或资料快照。
-      try {
-        const saved = await api.post<AiScreenCacheSaveResponse>('/api/materials/ai-screen/cache', {
-          q: scope.q,
-          type: scope.type,
-          form: scope.form,
-          items: entry.items.map(({ item, reason }) => ({ id: item.id, reason })),
-          total: entry.total,
-          eligible: entry.eligible,
-          recalled: entry.recalled,
-        });
-        if (seq !== aiRunSeq.current) return;
-        if (saved?.result) entry = saved.result;
-      } catch {
-        // 共享缓存写入失败不妨碍本次结果展示；刷新后可能只能重新筛选。
-        if (seq !== aiRunSeq.current) return;
-      }
-      setAiRun({ scopeKey: key, status: 'success', entry, error: null, fromCache: false });
-      setAiCache({ scopeKey: key, status: 'ready', result: entry });
-    } catch (err) {
-      if (seq !== aiRunSeq.current) return;
-      setAiRun({
-        scopeKey: key,
-        status: 'error',
-        entry: null,
-        error: err instanceof Error ? err.message : 'AI 智筛暂不可用',
-        fromCache: false,
-      });
     }
+    setAiNotice(null);
+    setAiRun({ scopeKey: key, status: 'error', entry: null, error: lastErrorMessage, fromCache: false });
   }
 
-  /** 用户明确决定重新筛选：按当前通道重跑；未启用时尝试直接启用当前通道，缺 Key 则展开设置。 */
+  /** 用户明确决定重新筛选：未启用时先一键启用，再带 refresh 重跑（默认 Worker AI，免费额度用完后再用 GLM 官方）。 */
   function rerunAiScreen(): void {
     if (!aiScope.q || aiLoading) return;
-    if (aiReady) {
-      void runAiScreen(aiScope, aiScopeKey, true);
-      return;
-    }
-    if (aiProvider === 'worker-ai') {
+    if (!aiReady) {
       setAiEnabled(true);
-      setAiNotice('Worker AI 免费通道已启用，正在重新筛选。');
-      void runAiScreen(aiScope, aiScopeKey, true, { provider: 'worker-ai' });
-      return;
+      setAiNotice(null);
     }
-    if (aiKey) {
-      setAiEnabled(true);
-      void runAiScreen(aiScope, aiScopeKey, true, { provider: 'deepseek', apiKey: aiKey });
-      return;
-    }
-    const draft = aiKeyInput.trim();
-    if (draft) {
-      try {
-        const saved = setSearchAiKey(draft);
-        setAiKey(saved);
-        setAiKeyInput('');
-        setAiEnabled(true);
-        setAiNotice('Key 仅保存在本页内存，刷新、退出登录或切换通道后清除。');
-        void runAiScreen(aiScope, aiScopeKey, true, { provider: 'deepseek', apiKey: saved });
-      } catch (err) {
-        setAiOpen(true);
-        setAiNotice(err instanceof Error ? err.message : 'Key 格式有误');
-      }
-      return;
-    }
-    setAiOpen(true);
-    setAiNotice('重新筛选需先启用 AI：填写 DeepSeek API Key，或切换到 Worker AI 免费通道。');
+    void runAiScreen(aiScope, aiScopeKey, true);
   }
 
-  /** 切换通道：清除仅存本页的 DeepSeek Key 与本次运行态；共享缓存仍可查看。 */
-  function chooseSearchAiProvider(next: SearchAiProviderId) {
-    if (next === aiProvider) return;
-    aiRunSeq.current += 1;
-    clearSearchAiKey();
-    setAiProvider(next);
-    setAiKey('');
-    setAiKeyInput('');
-    setAiEnabled(next === 'worker-ai');
-    setAiRun({ scopeKey: aiScopeKey, status: 'idle', entry: null, error: null, fromCache: false });
-    setAiTabState({ scopeKey: aiScopeKey, tab: cachedAiResult ? 'ai' : 'original' });
-    setAiNotice(next === 'worker-ai'
-      ? 'Worker AI 免费通道已启用，无需 Key。'
-      : '已切换到 DeepSeek 官方，请填写自己的 API Key。');
-  }
-
-  /** 把输入框里的 Key 存入本页内存并启用 AI；成功返回 true。 */
-  function saveSearchAiKey(): boolean {
-    const draft = aiKeyInput.trim();
-    if (!draft) {
-      if (aiKey) return true;
-      setAiNotice('请先填写 DeepSeek API Key。');
-      return false;
-    }
-    try {
-      const saved = setSearchAiKey(draft);
-      setAiKey(saved);
-      setAiKeyInput('');
-      setAiEnabled(true);
-      setAiNotice('Key 仅保存在本页内存，刷新、退出登录或切换通道后清除。');
-      return true;
-    } catch (err) {
-      setAiNotice(err instanceof Error ? err.message : 'Key 格式有误');
-      return false;
-    }
-  }
-
-  function forgetSearchAiKey() {
-    aiRunSeq.current += 1;
-    clearSearchAiKey();
-    setAiKey('');
-    setAiKeyInput('');
-    setAiEnabled(false);
-    setAiRun({ scopeKey: aiScopeKey, status: 'idle', entry: null, error: null, fromCache: false });
-    setAiNotice('已清除 Key。');
-  }
-
-  function toggleAiEnabled(checked: boolean) {
-    if (!checked) {
+  /** 一键启用/停用：不再展开通道、Key 等具体配置；启用后缓存未命中会自动筛选。 */
+  function toggleAiEnabled() {
+    if (aiEnabled) {
       aiRunSeq.current += 1;
+      setAiEnabled(false);
       setAiRun({ scopeKey: aiScopeKey, status: 'idle', entry: null, error: null, fromCache: false });
+      setAiNotice(null);
+    } else {
+      setAiEnabled(true);
+      setAiNotice(null);
     }
-    setAiEnabled(checked);
   }
 
   function update(next: Record<string, string>) {
@@ -397,8 +261,6 @@ export default function Search() {
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    // 用户填了 Key 后直接点“搜索”/按回车时自动保存并启用，不再要求先找到保存按钮。
-    if (aiKeyInput.trim()) saveSearchAiKey();
     runSearch(qInput);
   }
 
@@ -449,129 +311,18 @@ export default function Search() {
           </button>
         </form>
         <div className="ai-settings">
-          <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="ai-settings-row">
             <button
               type="button"
-              className="link-btn small"
-              aria-expanded={aiOpen}
-              onClick={() => setAiOpen((v) => !v)}
+              className={`btn btn-sm ai-enable-btn ${aiEnabled ? 'btn-primary' : 'btn-ghost'}`}
+              aria-pressed={aiEnabled}
+              onClick={toggleAiEnabled}
             >
-              {aiOpen ? '收起 AI 智筛设置' : 'AI 智筛设置'}
+              {aiEnabled ? '已启用AI智筛' : '已关闭AI智筛'}
             </button>
-            {aiProvider === 'worker-ai' ? (
-              <>
-                <span className="badge badge-green">Worker AI · 免费</span>
-                <label className="check" style={{ margin: 0 }}>
-                  <input
-                    type="checkbox"
-                    checked={aiEnabled}
-                    onChange={(e) => toggleAiEnabled(e.target.checked)}
-                  />
-                  <span className="small">启用 AI 智筛</span>
-                </label>
-              </>
-            ) : aiKey ? (
-              <>
-                <span className="badge badge-blue">DeepSeek 官方 · Key 仅本页内存</span>
-                <label className="check" style={{ margin: 0 }}>
-                  <input
-                    type="checkbox"
-                    checked={aiEnabled}
-                    onChange={(e) => toggleAiEnabled(e.target.checked)}
-                  />
-                  <span className="small">启用 AI 智筛</span>
-                </label>
-              </>
-            ) : (
-              <span className="tiny muted">
-                {aiKeyInput.trim() ? '已填写，搜索时自动启用' : '未配置'}
-              </span>
-            )}
           </div>
-          {aiOpen ? (
-            <div className="notice mt-1" style={{ marginBottom: 0 }}>
-              <div className="ai-channel-picker" role="radiogroup" aria-label="AI 筛选通道">
-                <span className="tiny muted">通道</span>
-                <div className="ai-channel-options">
-                  {SEARCH_AI_PROVIDER_LIST.map((provider) => (
-                    <label
-                      key={provider.id}
-                      className={`ai-channel-choice${aiProvider === provider.id ? ' active' : ''}`}
-                    >
-                      <input
-                        type="radio"
-                        name="search-ai-channel"
-                        value={provider.id}
-                        checked={aiProvider === provider.id}
-                        onChange={() => chooseSearchAiProvider(provider.id)}
-                      />
-                      <span className="ai-channel-copy">
-                        <span className="ai-channel-name">
-                          {provider.label}
-                          <span className={`badge ${provider.requiresKey ? 'badge-blue' : 'badge-green'}`}>
-                            {provider.badge}
-                          </span>
-                        </span>
-                        <span className="tiny muted">{provider.summary}</span>
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-              {aiProvider === 'worker-ai' ? (
-                <p className="tiny mt-1">
-                  使用站点 Cloudflare Workers AI 免费额度，无需 Key；每日额度有限，用完自动停用。仅发送公开资料画像，不含原文、下载链接或提交者信息。
-                </p>
-              ) : (
-                <>
-                  <p className="tiny mt-1">
-                    浏览器直连 DeepSeek 官方，Key 只存本页内存，不发给传灯；仅发送公开资料画像，不含原文、下载链接或提交者信息。
-                  </p>
-                  {aiKey ? (
-                    <div className="row mt-1" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <span className="tiny muted">DeepSeek 官方 · deepseek-flash</span>
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={forgetSearchAiKey}>
-                        清除 Key
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="row mt-1" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <label htmlFor="search-ai-key" className="tiny">
-                        DeepSeek API Key
-                      </label>
-                      <input
-                        id="search-ai-key"
-                        className="input"
-                        type="password"
-                        autoComplete="off"
-                        spellCheck={false}
-                        value={aiKeyInput}
-                        onChange={(e) => setAiKeyInput(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            saveSearchAiKey();
-                          }
-                        }}
-                        placeholder="sk-…（仅本页内存）"
-                        style={{ flex: '1 1 240px', minWidth: 180 }}
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        onClick={saveSearchAiKey}
-                        disabled={!aiKeyInput.trim()}
-                      >
-                        保存并启用
-                      </button>
-                    </div>
-                  )}
-                </>
-              )}
-              {aiNotice ? (
-                <p className="tiny mt-1 muted">{aiNotice}</p>
-              ) : null}
-            </div>
+          {aiNotice ? (
+            <p className="tiny muted ai-notice" role="status">{aiNotice}</p>
           ) : null}
         </div>
       </Card>
@@ -701,13 +452,16 @@ export default function Search() {
                   <p className="tiny muted ai-result-generated">
                     {aiResultIsPrior ? <span className="badge badge-lamp">此前结果</span> : null}
                     {aiResultIsPrior ? ' ' : ''}
-                    {formatGeneratedAt(aiResult.generated_at)
-                      ? `结果生成于 ${formatGeneratedAt(aiResult.generated_at)}（北京时间）`
-                      : '结果来自共享缓存'}
+                    {formatGeneratedAt(aiResult.generated_at) ? (
+                      <>
+                        结果生成于 <strong className="ai-result-time">{formatGeneratedAt(aiResult.generated_at)}</strong>
+                      </>
+                    ) : (
+                      '结果来自共享缓存'
+                    )}
                     {' · '}
                     {SEARCH_AI_PROVIDERS[aiResult.provider]?.label ?? aiResult.provider}
                   </p>
-                  <p className="tiny muted">从 {aiResult.recalled} 条候选中筛出 {aiResult.items.length} 条，可能漏选或误判。</p>
                 </>
               ) : null}
             </div>

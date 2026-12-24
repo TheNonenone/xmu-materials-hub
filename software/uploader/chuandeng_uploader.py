@@ -56,7 +56,11 @@ import preview_image
 # ---------------------------------------------------------------------------
 
 APP_NAME = "ChuandengUploader"
-APP_TITLE = "传灯 · GitHub 上传助手"
+APP_TITLE = "传灯·GitHub&AI资料上传助手"
+# 上传参数：是否把 ZIP 内的 PDF 拆成独立资料。默认整包上传；该选项已移入「设置 → 上传参数」。
+SPLIT_ZIP_CONFIG_KEY = "split_zip_pdf"
+# 同一次点击「上传到GitHub」产生的记录共用同一个批次号，历史上传记录按它分类。
+UPLOAD_BATCH_KEY = "upload_batch_id"
 DEFAULT_REPO = "xmu-new-materials"
 # 旧版默认仓库名。只用于把历史默认配置平滑迁移到新默认；用户自己改过的其它仓库名保持不动。
 LEGACY_DEFAULT_REPO = "xmu-materials"
@@ -902,6 +906,7 @@ AI_FILL_LABELS = {
 }
 AI_FILL_FORMAT_ERROR_CODE = "AI_OUTPUT_INVALID"
 _AI_FILL_ORDER = {AI_FILL_VALID: 0, AI_FILL_INVALID_FORMAT: 1, AI_FILL_FAILED: 2}
+AI_SETTINGS_TITLE = "AI辅助助手api_key配置"
 
 
 def ai_fill_status(record) -> str:
@@ -932,6 +937,11 @@ def ai_fill_label(record) -> str:
     return AI_FILL_LABELS.get(ai_fill_status(record), "—")
 
 
+def is_refill_pending(record) -> bool:
+    """是否属于「AI重填」板块：格式不正确或其它原因未生成，都可再次重试。"""
+    return ai_fill_status(record) in (AI_FILL_INVALID_FORMAT, AI_FILL_FAILED)
+
+
 def count_ai_fill_statuses(records) -> dict[str, int]:
     """统计有下载链接记录的 AI 填写状态，供分类汇总与按钮可用性判断。"""
     counts = {AI_FILL_VALID: 0, AI_FILL_INVALID_FORMAT: 0, AI_FILL_FAILED: 0, "none": 0}
@@ -948,6 +958,65 @@ def ordered_history_indices(records) -> list[int]:
         range(len(records)),
         key=lambda index: (_AI_FILL_ORDER.get(ai_fill_status(records[index]), len(_AI_FILL_ORDER)), index),
     )
+
+
+def history_batch_key(record, index: int = 0) -> str:
+    """给一条历史上传记录生成所属上传批次的键。
+
+    新记录共用同一个 ``upload_batch_id``；旧记录没有该字段，则用同一个 Release 地址
+    （缺失时退到 repo + tag）与上传时间（秒）共同判断是否属于同一次上传。
+    信息不足以判断时一条记录自成一类，绝不把两次不同上传硬并在一起。
+    """
+    if not isinstance(record, dict):
+        return f"single:{index}"
+    for field in (UPLOAD_BATCH_KEY, "upload_batch", "batch_id"):
+        value = str(record.get(field) or "").strip()
+        if value:
+            return f"batch:{value}"
+    release = str(record.get("release_url") or "").strip()
+    repo = str(record.get("repo") or "").strip()
+    tag = str(record.get("tag") or "").strip()
+    identity = release or (f"{repo}#{tag}" if (repo or tag) else "")
+    when = format_history_time(record.get("time"))
+    if identity or when:
+        return f"legacy:{identity}|{when}"
+    return f"single:{index}"
+
+
+def group_history_records(records) -> list[dict]:
+    """按「是否属于同一次上传」给历史记录分组，保持各组首次出现顺序与组内原顺序。
+
+    返回 ``[{"key": 批次键, "indexes": [原下标...], "records": [记录...]}]``。
+    """
+    groups: list[dict] = []
+    by_key: dict[str, dict] = {}
+    full = list(records or [])
+    for index, record in enumerate(full):
+        if not isinstance(record, dict):
+            continue
+        key = history_batch_key(record, index)
+        group = by_key.get(key)
+        if group is None:
+            group = {"key": key, "indexes": [], "records": []}
+            by_key[key] = group
+            groups.append(group)
+        group["indexes"].append(index)
+        group["records"].append(record)
+    return groups
+
+
+def local_record_file(record) -> Path | None:
+    """记录对应的本机文件；缺失或已不是普通文件时返回 None。"""
+    if not isinstance(record, dict):
+        return None
+    raw = str(record.get("file_path") or "").strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    try:
+        return path if path.is_file() else None
+    except OSError:
+        return None
 
 
 def title_from_file_name(file_name: str) -> str:
@@ -1377,17 +1446,21 @@ class ChuandengUploaderApp:
         self.config = {}
         self.history = []
         self.current_records = []
+        # 「AI重填」板块：AI 未成功生成（格式不正确/其它原因未生成）、等待重填的记录。
+        self.refill_records = []
         self._settings_window = None
         self._settings_notebook = None
         self._settings_account_var = None
         self._settings_repo_var = None
         self._settings_key_var = None
-        self._settings_enabled_var = None
         self._settings_base_var = None
         self._settings_model_var = None
         self._settings_key_state_var = None
         self._settings_tag_var = None
         self._settings_title_var = None
+        self._settings_split_var = None
+        self._history_ai_button = None
+        self._history_tree = None
         self.token_entry = None
         self.show_token_check = None
         self.verify_button = None
@@ -1429,9 +1502,14 @@ class ChuandengUploaderApp:
         self.size_var = tk.StringVar(value="")
         self.progress_var = tk.DoubleVar(value=0.0)
         self.progress_text_var = tk.StringVar(value="—")
+        # 新增的文件数量进度条：已上传成功的文件数 / 本次要上传的文件总数。
+        self.batch_progress_var = tk.DoubleVar(value=0.0)
+        self.upload_count_var = tk.StringVar(value="已上传 0/0 个文件")
         self.status_var = tk.StringVar(value="就绪")
         # 本次上传的 AI 填写分类汇总（格式正确 / 格式不正确）。
         self.ai_summary_var = tk.StringVar(value="")
+        # AI重填板块的待重填数量。
+        self.refill_summary_var = tk.StringVar(value="")
         # 默认整包上传（由 AI 读取本地包内摘要写元数据）；勾选后才把 ZIP 内 PDF 拆成独立资料。
         self.split_archive_var = tk.BooleanVar(value=False)
 
@@ -1444,12 +1522,15 @@ class ChuandengUploaderApp:
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(0, weight=1)
         main.columnconfigure(0, weight=1)
-        main.rowconfigure(3, weight=1)
+        # 「本次上传内容」在上、「AI重填」在下；两个列表都能随窗口高度伸展。
+        main.rowconfigure(3, weight=3)
+        main.rowconfigure(4, weight=1)
 
         self._build_header(main)
         self._build_status_strip(main)
         self._build_upload_frame(main)
         self._build_history_frame(main)
+        self._build_refill_frame(main)
         self._build_status_bar(main)
 
     def _new_card(self, parent, row: int, *, weight: bool = False):
@@ -1459,7 +1540,7 @@ class ChuandengUploaderApp:
                         highlightcolor=p["border"], highlightthickness=1, bd=0,
                         relief="flat")
         card.grid(row=row, column=0, sticky="nsew" if weight else "ew",
-                  pady=(0, self._px(10)))
+                  pady=(0, self._px(6)))
         card.columnconfigure(0, weight=1)
         if weight:
             card.rowconfigure(0, weight=1)
@@ -1472,16 +1553,14 @@ class ChuandengUploaderApp:
 
         brand = ttk.Frame(header)
         brand.grid(row=0, column=0, sticky="w")
-        logo = tk.Label(
-            brand, text="灯", bg=PALETTE["accent"], fg=PALETTE["accent_text"],
-            font=(self.font_family, 15, "bold"), width=2, height=1,
-            padx=self._px(2), pady=self._px(2), bd=0)
-        logo.grid(row=0, column=0, rowspan=2, padx=(0, self._px(12)), sticky="w")
-        ttk.Label(brand, text="传灯", style="Brand.TLabel").grid(row=0, column=1, sticky="w")
-        ttk.Label(
-            brand, text="GitHub 上传助手",
-            style="Subtitle.TLabel",
-        ).grid(row=1, column=1, sticky="w", pady=(self._px(1), 0))
+        # 左上角改为图形化图标（程序内绘制的小灯焰徽标，不是文字），图标与标题只占一行。
+        self.brand_icon = self._make_brand_icon(self._px(34))
+        self.brand_logo = tk.Label(
+            brand, image=self.brand_icon, text="", bg=PALETTE["bg"],
+            bd=0, padx=0, pady=0)
+        self.brand_logo.grid(row=0, column=0, padx=(0, self._px(10)), sticky="w")
+        self.brand_title_label = ttk.Label(brand, text=APP_TITLE, style="Brand.TLabel")
+        self.brand_title_label.grid(row=0, column=1, sticky="w")
 
         # 右上角：帮助是安静按钮；设置是唯一入口，集中全部配置（GitHub、仓库、AI、上传参数）。
         self.help_button = ttk.Button(
@@ -1491,6 +1570,92 @@ class ChuandengUploaderApp:
             header, text="⚙  设置", style="Settings.TButton",
             command=self._open_settings)
         self.settings_button.grid(row=0, column=2, sticky="e")
+
+    def _make_brand_icon(self, size: int) -> tk.PhotoImage:
+        """画圆形的灯焰徽标：墨绿渐变圆底 + 暖金外焰 + 乳白内焰。
+
+        用 4×4 超采样与背景色混合获得平滑边缘，纯 Tk 绘制，不依赖额外图像库。
+        """
+        size = max(16, min(64, int(size)))
+        icon = tk.PhotoImage(width=size, height=size)
+
+        def rgb(value: str) -> tuple[int, int, int]:
+            return (int(value[1:3], 16), int(value[3:5], 16), int(value[5:7], 16))
+
+        def mix(a: tuple[int, int, int], b: tuple[int, int, int], t: float) -> tuple[int, int, int]:
+            t = max(0.0, min(1.0, t))
+            return (round(a[0] + (b[0] - a[0]) * t),
+                    round(a[1] + (b[1] - a[1]) * t),
+                    round(a[2] + (b[2] - a[2]) * t))
+
+        bg = rgb(PALETTE["bg"])
+        # 圆底由左上浅墨绿过渡到右下深墨绿；火焰自上而下由浅金到暖金，内焰乳白。
+        badge_a, badge_b = (86, 152, 126), (47, 102, 80)
+        outer_a, outer_b = (252, 226, 168), (242, 184, 94)
+        inner_a, inner_b = (255, 250, 236), (255, 241, 207)
+
+        def cubic(p0, p1, p2, p3, steps: int = 12):
+            points = []
+            for i in range(steps + 1):
+                t = i / steps
+                u = 1.0 - t
+                points.append((
+                    u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0],
+                    u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1],
+                ))
+            return points
+
+        def flame_polygon(top_y: float, bottom_y: float, half: float, bulge_y: float):
+            """上尖下圆的水滴形火焰轮廓（从左下绕到右上闭合）。"""
+            right = cubic((0.5, top_y),
+                          (0.5 + half * 0.42, top_y + (bulge_y - top_y) * 0.34),
+                          (0.5 + half * 1.02, top_y + (bulge_y - top_y) * 0.70),
+                          (0.5 + half, bulge_y))
+            right += cubic((0.5 + half, bulge_y),
+                           (0.5 + half, bulge_y + (bottom_y - bulge_y) * 0.56),
+                           (0.5 + half * 0.56, bottom_y),
+                           (0.5, bottom_y))[1:]
+            left = [(1.0 - x, y) for x, y in reversed(right[1:-1])]
+            return right + left
+
+        def inside(poly, x: float, y: float) -> bool:
+            odd = False
+            prev = len(poly) - 1
+            for i in range(len(poly)):
+                xi, yi = poly[i]
+                xj, yj = poly[prev]
+                if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+                    odd = not odd
+                prev = i
+            return odd
+
+        outer_poly = flame_polygon(0.155, 0.845, 0.245, 0.600)
+        inner_poly = flame_polygon(0.465, 0.795, 0.140, 0.670)
+        subsamples = 4
+        total = subsamples * subsamples
+        radius = 0.485
+
+        for py in range(size):
+            for px in range(size):
+                r = g = b = 0
+                for sy in range(subsamples):
+                    y = (py + (sy + 0.5) / subsamples) / size
+                    for sx in range(subsamples):
+                        x = (px + (sx + 0.5) / subsamples) / size
+                        dx, dy = x - 0.5, y - 0.5
+                        if dx * dx + dy * dy > radius * radius:
+                            color = bg
+                        else:
+                            color = mix(badge_a, badge_b, (x + y - 0.15) / 0.85)
+                            if inside(outer_poly, x, y):
+                                color = mix(outer_a, outer_b, (y - 0.155) / 0.69)
+                                if inside(inner_poly, x, y):
+                                    color = mix(inner_a, inner_b, (y - 0.465) / 0.33)
+                        r += color[0]
+                        g += color[1]
+                        b += color[2]
+                icon.put("#%02X%02X%02X" % (r // total, g // total, b // total), (px, py))
+        return icon
 
     def _build_status_strip(self, parent) -> None:
         p = PALETTE
@@ -1523,39 +1688,47 @@ class ChuandengUploaderApp:
         card = self._new_card(parent, row=2)
         self.upload_card = card
         inner = ttk.Frame(card, style="Surface.TFrame",
-                          padding=(self._px(18), self._px(12), self._px(18), self._px(12)))
+                          padding=(self._px(18), self._px(8), self._px(18), self._px(8)))
         inner.grid(row=0, column=0, sticky="nsew")
         inner.columnconfigure(0, weight=1)
 
-        ttk.Label(inner, text="上传资料", style="Section.TLabel").grid(
-            row=0, column=0, sticky="w", pady=(0, self._px(8)))
-
-        choose_row = ttk.Frame(inner, style="Surface.TFrame")
-        choose_row.grid(row=1, column=0, sticky="ew")
-        choose_row.columnconfigure(1, weight=1)
+        # 标题、选择/清空、文件信息与上传主操作合并到一行，给文件列表和进度留出高度。
+        head_row = ttk.Frame(inner, style="Surface.TFrame")
+        head_row.grid(row=0, column=0, sticky="ew")
+        head_row.columnconfigure(3, weight=1)
+        ttk.Label(head_row, text="上传资料", style="Section.TLabel").grid(
+            row=0, column=0, sticky="w", padx=(0, self._px(12)))
         self.select_button = ttk.Button(
-            choose_row, text="＋ 选择文件…（可多选）", style="BigFile.TButton",
+            head_row, text="＋ 选择文件…", style="BigFile.TButton",
             command=self._choose_files)
-        self.select_button.grid(row=0, column=0, sticky="w")
+        self.select_button.grid(row=0, column=1, sticky="w")
+        self.clear_button = ttk.Button(
+            head_row, text="清空列表", style="Soft.TButton",
+            command=self._clear_files, state="disabled")
+        self.clear_button.grid(row=0, column=2, sticky="w", padx=(self._px(8), self._px(12)))
         self.file_label = ttk.Label(
-            choose_row, textvariable=self.file_var, style="Surface.TLabel",
-            anchor="w", width=22)
-        self.file_label.grid(row=0, column=1, sticky="ew",
-                             padx=(self._px(14), self._px(8)))
+            head_row, textvariable=self.file_var, style="Surface.TLabel",
+            anchor="w", width=15)
+        self.file_label.grid(row=0, column=3, sticky="w", padx=(0, self._px(6)))
         self.size_label = ttk.Label(
-            choose_row, textvariable=self.size_var, style="HintSurface.TLabel",
-            anchor="e", width=11)
-        self.size_label.grid(row=0, column=2, sticky="e")
+            head_row, textvariable=self.size_var, style="HintSurface.TLabel",
+            anchor="e", width=9)
+        self.size_label.grid(row=0, column=4, sticky="e", padx=(0, self._px(10)))
+        # 「上传到GitHub」从「本次上传内容」移回上传资料板块。
+        self.upload_button = ttk.Button(
+            head_row, text="上传到GitHub", style="Upload.TButton",
+            command=self._start_upload, state="disabled")
+        self.upload_button.grid(row=0, column=5, sticky="e")
 
         list_frame = ttk.Frame(inner, style="Surface.TFrame")
-        list_frame.grid(row=2, column=0, sticky="ew", pady=(self._px(10), 0))
+        list_frame.grid(row=1, column=0, sticky="ew", pady=(self._px(6), 0))
         list_frame.columnconfigure(0, weight=1)
         list_shell = tk.Frame(list_frame, bg=p["surface_alt"], highlightbackground=p["border"],
                               highlightcolor=p["accent"], highlightthickness=1, bd=0)
         list_shell.grid(row=0, column=0, sticky="ew")
         list_shell.columnconfigure(0, weight=1)
         self.file_listbox = tk.Listbox(
-            list_shell, height=3, activestyle="none", exportselection=False,
+            list_shell, height=2, activestyle="none", exportselection=False,
             font=(self.font_family, 10), bg=p["surface_alt"], fg=p["text"],
             selectbackground=p["selection"], selectforeground=p["text"],
             highlightthickness=0, borderwidth=0, relief="flat",
@@ -1567,92 +1740,114 @@ class ChuandengUploaderApp:
         self.file_listbox.configure(yscrollcommand=list_scroll.set)
         list_scroll.grid(row=0, column=1, sticky="ns")
 
-        self.split_archive_check = ttk.Checkbutton(
-            inner,
-            text="拆分 ZIP 内的 PDF（默认整包上传）",
-            variable=self.split_archive_var, style="Surface.TCheckbutton")
-        self.split_archive_check.grid(row=3, column=0, sticky="w",
-                                      pady=(self._px(4), 0))
-
-        action_row = ttk.Frame(inner, style="Surface.TFrame")
-        action_row.grid(row=4, column=0, sticky="ew", pady=(self._px(6), 0))
-        action_row.columnconfigure(1, weight=1)
-        self.clear_button = ttk.Button(
-            action_row, text="清空列表", style="Soft.TButton",
-            command=self._clear_files, state="disabled")
-        self.clear_button.grid(row=0, column=0, sticky="w")
+        # 两条进度条同起点、同长度，较短且上下对齐；文字放到右侧，不再占一整行。
+        progress = ttk.Frame(inner, style="Surface.TFrame")
+        progress.grid(row=2, column=0, sticky="ew", pady=(self._px(6), 0))
+        progress.columnconfigure(1, weight=1)
+        bar_length = self._px(300)
         self.progress_bar = ttk.Progressbar(
-            action_row, variable=self.progress_var, maximum=100.0,
+            progress, variable=self.progress_var, maximum=100.0, length=bar_length,
             mode="determinate", style="Soft.Horizontal.TProgressbar")
-        self.progress_bar.grid(row=0, column=1, sticky="ew",
-                               padx=(self._px(14), self._px(10)))
+        self.progress_bar.grid(row=0, column=0, sticky="w")
         self.progress_text_label = ttk.Label(
-            action_row, textvariable=self.progress_text_var, style="HintSurface.TLabel",
-            anchor="e", width=8)
-        self.progress_text_label.grid(row=0, column=2, sticky="e",
-                                      padx=(0, self._px(12)))
-        self.upload_button = ttk.Button(
-            action_row, text="上传到 GitHub", style="Upload.TButton",
-            command=self._start_upload, state="disabled")
-        self.upload_button.grid(row=0, column=3, sticky="e")
+            progress, textvariable=self.progress_text_var, style="HintSurface.TLabel", anchor="w")
+        self.progress_text_label.grid(row=0, column=1, sticky="w", padx=(self._px(8), 0))
+        # 文件数量进度条：显示已上传成功文件数 / 总文件数，不再额外显示「文件进度」文字。
+        self.batch_progress_bar = ttk.Progressbar(
+            progress, variable=self.batch_progress_var, maximum=100.0, length=bar_length,
+            mode="determinate", style="Soft.Horizontal.TProgressbar")
+        self.batch_progress_bar.grid(row=1, column=0, sticky="w", pady=(self._px(4), 0))
+        self.upload_count_label = ttk.Label(
+            progress, textvariable=self.upload_count_var, style="HintSurface.TLabel", anchor="w")
+        self.upload_count_label.grid(row=1, column=1, sticky="w",
+                                     padx=(self._px(8), 0), pady=(self._px(4), 0))
 
-        buttons_row = ttk.Frame(inner, style="Surface.TFrame")
-        buttons_row.grid(row=5, column=0, sticky="ew", pady=(self._px(6), 0))
-        buttons_row.columnconfigure(1, weight=1)
-        self.ai_generate_button = ttk.Button(
-            buttons_row, text="AI 填写资料", style="Soft.TButton",
-            command=self._generate_ai_suggestions, state="disabled")
-        self.ai_generate_button.grid(row=0, column=0, sticky="w")
+    def _build_refill_frame(self, parent) -> None:
+        """「AI重填」板块（位于本次上传内容下方）：存放 AI 未成功生成、可再次重试的资料。"""
+        p = PALETTE
+        card = self._new_card(parent, row=4, weight=True)
+        self.refill_card = card
+        inner = ttk.Frame(card, style="Surface.TFrame",
+                          padding=(self._px(18), self._px(8), self._px(18), self._px(8)))
+        inner.grid(row=0, column=0, sticky="nsew")
+        inner.columnconfigure(0, weight=1)
+        inner.rowconfigure(1, weight=1)
+
+        head = ttk.Frame(inner, style="Surface.TFrame")
+        head.grid(row=0, column=0, sticky="ew", pady=(0, self._px(4)))
+        head.columnconfigure(2, weight=1)
+        ttk.Label(head, text="AI重填", style="Section.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(head, text="Ctrl / Shift 多选；不选则重填全部", style="HintSurface.TLabel").grid(
+            row=0, column=1, sticky="w", padx=(self._px(10), 0))
+        ttk.Label(
+            head, textvariable=self.refill_summary_var, style="HintSurface.TLabel", anchor="e",
+        ).grid(row=0, column=3, sticky="e", padx=(self._px(10), 0))
+
+        # 列表在左、操作按钮在右，按钮不再占用列表下方的行。
+        content = ttk.Frame(inner, style="Surface.TFrame")
+        content.grid(row=1, column=0, sticky="nsew")
+        content.columnconfigure(0, weight=1)
+        content.rowconfigure(0, weight=1)
+        tree_frame = ttk.Frame(content, style="Surface.TFrame")
+        tree_frame.grid(row=0, column=0, sticky="nsew")
+        tree_frame.columnconfigure(0, weight=1)
+        tree_frame.rowconfigure(0, weight=1)
+        columns = ("time", "file", "ai", "url")
+        self.refill_tree = ttk.Treeview(
+            tree_frame, columns=columns, show="headings", height=3,
+            selectmode="extended")
+        headings = {
+            "time": ("上传时间", self._px(140)),
+            "file": ("文件", self._px(200)),
+            "ai": ("AI填写", self._px(92)),
+            "url": ("下载链接", self._px(200)),
+        }
+        for key, (text, width) in headings.items():
+            self.refill_tree.heading(key, text=text)
+            self.refill_tree.column(key, width=width, minwidth=self._px(56),
+                                    stretch=True, anchor="w")
+        self.refill_tree.column("time", stretch=False)
+        self.refill_tree.tag_configure("ai_bad", foreground=p["danger"])
+        y_scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=self.refill_tree.yview)
+        self.refill_tree.configure(yscrollcommand=y_scroll.set)
+        self.refill_tree.grid(row=0, column=0, sticky="nsew")
+        y_scroll.grid(row=0, column=1, sticky="ns")
+
+        actions = ttk.Frame(content, style="Surface.TFrame")
+        actions.grid(row=0, column=1, sticky="n", padx=(self._px(10), 0))
+        actions.columnconfigure(0, weight=1)
         self.ai_refill_button = ttk.Button(
-            buttons_row, text="AI重填", style="Soft.TButton",
+            actions, text="AI重填", style="Soft.TButton", width=16,
             command=self._refill_ai_suggestions, state="disabled")
-        self.ai_refill_button.grid(row=0, column=1, sticky="w", padx=(self._px(8), 0))
-        self.submit_button = ttk.Button(
-            buttons_row, text="打开上传页并预填",
-            style="AccentSoft.TButton", command=self._open_submit_page)
-        self.submit_button.grid(row=0, column=2, sticky="e")
+        self.ai_refill_button.grid(row=0, column=0, sticky="ew")
 
     def _build_history_frame(self, parent) -> None:
         p = PALETTE
         card = self._new_card(parent, row=3, weight=True)
         inner = ttk.Frame(card, style="Surface.TFrame",
-                          padding=(self._px(18), self._px(12), self._px(18), self._px(12)))
+                          padding=(self._px(18), self._px(8), self._px(18), self._px(8)))
         inner.grid(row=0, column=0, sticky="nsew")
         inner.columnconfigure(0, weight=1)
-        inner.rowconfigure(2, weight=1)
+        inner.rowconfigure(1, weight=1)
         self.history_card = card
 
         history_head = ttk.Frame(inner, style="Surface.TFrame")
         history_head.grid(row=0, column=0, sticky="ew", pady=(0, self._px(6)))
-        history_head.columnconfigure(0, weight=1)
+        history_head.columnconfigure(1, weight=1)
         ttk.Label(history_head, text="本次上传内容", style="Section.TLabel").grid(
             row=0, column=0, sticky="w")
         ttk.Label(
             history_head, textvariable=self.ai_summary_var,
             style="HintSurface.TLabel", anchor="e", justify="right",
-        ).grid(row=0, column=1, sticky="e", padx=(self._px(10), 0))
+        ).grid(row=0, column=2, sticky="e", padx=(self._px(10), 0))
 
-        toolbar = ttk.Frame(inner, style="Surface.TFrame")
-        toolbar.grid(row=1, column=0, sticky="e", pady=(0, self._px(6)))
-        self.batch_history_button = ttk.Button(
-            toolbar, text="历史上传记录", style="Toolbar.TButton",
-            command=self._open_history_window)
-        self.batch_history_button.grid(row=0, column=0, padx=(0, self._px(4)))
-        self.copy_history_button = ttk.Button(
-            toolbar, text="复制链接", style="Toolbar.TButton",
-            command=self._copy_selected_history, state="disabled")
-        self.copy_history_button.grid(row=0, column=1, padx=(0, self._px(4)))
-        self.open_history_button = ttk.Button(
-            toolbar, text="打开链接", style="Toolbar.TButton",
-            command=self._open_selected_history, state="disabled")
-        self.open_history_button.grid(row=0, column=2, padx=(0, self._px(4)))
-        self.delete_history_button = ttk.Button(
-            toolbar, text="删除记录", style="Toolbar.TButton",
-            command=self._delete_selected_history, state="disabled")
-        self.delete_history_button.grid(row=0, column=3)
-
-        tree_frame = ttk.Frame(inner, style="Surface.TFrame")
-        tree_frame.grid(row=2, column=0, sticky="nsew")
+        # 列表在左、操作按钮在右；释放整行工具栏高度给列表显示更多记录。
+        content = ttk.Frame(inner, style="Surface.TFrame")
+        content.grid(row=1, column=0, sticky="nsew")
+        content.columnconfigure(0, weight=1)
+        content.rowconfigure(0, weight=1)
+        tree_frame = ttk.Frame(content, style="Surface.TFrame")
+        tree_frame.grid(row=0, column=0, sticky="nsew")
         tree_frame.columnconfigure(0, weight=1)
         tree_frame.rowconfigure(0, weight=1)
 
@@ -1661,10 +1856,10 @@ class ChuandengUploaderApp:
             tree_frame, columns=columns, show="headings", height=4,
             selectmode="browse")
         headings = {
-            "time": ("上传时间", self._px(150)),
-            "file": ("文件", self._px(160)),
-            "ai": ("AI填写", self._px(92)),
-            "url": ("下载链接", self._px(270)),
+            "time": ("上传时间", self._px(140)),
+            "file": ("文件", self._px(210)),
+            "ai": ("AI填写", self._px(84)),
+            "url": ("下载链接", self._px(200)),
         }
         for key, (text, width) in headings.items():
             self.history_tree.heading(key, text=text)
@@ -1680,13 +1875,29 @@ class ChuandengUploaderApp:
         self.history_tree.grid(row=0, column=0, sticky="nsew")
         y_scroll.grid(row=0, column=1, sticky="ns")
 
+        actions = ttk.Frame(content, style="Surface.TFrame")
+        actions.grid(row=0, column=1, sticky="n", padx=(self._px(10), 0))
+        actions.columnconfigure(0, weight=1)
+        self.ai_generate_button = ttk.Button(
+            actions, text="AI填写资料", style="Soft.TButton", width=16,
+            command=self._generate_ai_suggestions, state="disabled")
+        self.ai_generate_button.grid(row=0, column=0, sticky="ew", pady=(0, self._px(6)))
+        self.submit_button = ttk.Button(
+            actions, text="打开上传页并预填", style="AccentSoft.TButton", width=16,
+            command=self._open_submit_page)
+        self.submit_button.grid(row=1, column=0, sticky="ew", pady=(0, self._px(6)))
+        self.batch_history_button = ttk.Button(
+            actions, text="历史上传记录", style="Toolbar.TButton", width=16,
+            command=self._open_history_window)
+        self.batch_history_button.grid(row=2, column=0, sticky="ew")
+
     def _build_status_bar(self, parent) -> None:
         p = PALETTE
         self.status_label = tk.Label(
             parent, textvariable=self.status_var, anchor="w", bg=p["surface_soft"],
             fg=p["text"], font=(self.font_family, 9), padx=self._px(14),
             pady=self._px(7), bd=0, wraplength=self._px(880), justify="left")
-        self.status_label.grid(row=4, column=0, sticky="ew")
+        self.status_label.grid(row=5, column=0, sticky="ew")
 
     # ---- 本地状态 / 事件绑定 ---------------------------------------------
 
@@ -1700,6 +1911,11 @@ class ChuandengUploaderApp:
         if config_error:
             warnings.append(f"配置文件读取失败：{config_error}")
             log_error(f"读取配置失败 {CONFIG_PATH}: {config_error}")
+
+        try:
+            self.split_archive_var.set(bool(self.config.get(SPLIT_ZIP_CONFIG_KEY, False)))
+        except (AttributeError, tk.TclError):
+            self.split_archive_var.set(False)
 
         token = str(self.config.get("token") or "").strip()
         login = str(self.config.get("login") or "").strip()
@@ -1764,7 +1980,6 @@ class ChuandengUploaderApp:
         self.title_var.trace_add("write", self._on_title_text_changed)
 
         self.history_tree.bind("<Double-1>", self._on_history_double_click)
-        self.history_tree.bind("<<TreeviewSelect>>", self._on_history_select)
         self.root.bind("<Control-Return>",
                        lambda _event: self._start_upload())
 
@@ -2081,6 +2296,10 @@ class ChuandengUploaderApp:
         if self._active_login:
             data["login"] = self._active_login
         data["repo_name"] = self.repo_var.get().strip() or DEFAULT_REPO
+        try:
+            data[SPLIT_ZIP_CONFIG_KEY] = bool(self.split_archive_var.get())
+        except (AttributeError, tk.TclError):
+            pass
         try:
             save_json_file(CONFIG_PATH, data)
         except OSError as exc:
@@ -2468,12 +2687,11 @@ class ChuandengUploaderApp:
         self._update_upload_button()
         if not self.selected_files:
             self._set_progress(0, "—")
-            self._set_status("还没有选择文件。")
+            self._set_status("未选择文件。")
             return
         if all(item.get("ready") for item in self.selected_files):
             self._set_progress(0, "就绪")
-            self._set_status(
-                f"{len(self.selected_files)} 个文件准备好了，可以点「上传到 GitHub」。")
+            self._set_status(f"{len(self.selected_files)} 个文件已就绪，可点「上传到GitHub」。")
         else:
             self._set_progress(0, "—")
             self._set_status("还有文件没有准备好，请重新选择。")
@@ -2536,7 +2754,7 @@ class ChuandengUploaderApp:
             total += int(item.get("size") or 0)
             self.file_listbox.insert(tk.END, self._file_row_text(item))
         count = len(self.selected_files)
-        self.file_var.set(f"已选择 {count} 个文件" if count else "还没有选择文件")
+        self.file_var.set(f"已选择 {count} 个文件" if count else "未选择文件")
         self.size_var.set(human_size(total) if total else "")
         if hasattr(self, "clear_button"):
             self.clear_button.configure(
@@ -2584,7 +2802,7 @@ class ChuandengUploaderApp:
 
         if not self.selected_files:
             messagebox.showwarning("还没有选择文件",
-                                   "请先点「选择文件…（可多选）」。",
+                                   "请先点「选择文件…」。",
                                    parent=self.root)
             return
         items = list(self.selected_files)
@@ -2641,6 +2859,7 @@ class ChuandengUploaderApp:
             asset_names[str(path)] = name
 
         self.current_records = []
+        self.refill_records = []
         self._refresh_history_tree()
         self._upload_running = True
         self._update_ai_buttons()
@@ -2648,6 +2867,7 @@ class ChuandengUploaderApp:
         self.clear_button.configure(state="disabled")
         self.upload_button.configure(state="disabled", text="正在上传…")
         self._set_progress(0, "0%")
+        self._set_upload_count(0, len(items))
         self._set_status(f"正在准备上传 {len(items)} 个文件…")
 
         def work():
@@ -2783,6 +3003,7 @@ class ChuandengUploaderApp:
                         "preview_url": preview_url or None,
                         "preview_error": preview_error,
                     })
+                    self._post(self._on_upload_count_progress, len(results), len(items))
                 except Exception as exc:
                     log_error(
                         f"批量上传失败 {file_name}: {exc!r}\n"
@@ -2806,9 +3027,10 @@ class ChuandengUploaderApp:
         def on_success(payload):
             self._upload_running = False
             self.select_button.configure(state="normal")
-            self.upload_button.configure(text="上传到 GitHub")
+            self.upload_button.configure(text="上传到GitHub")
             results = payload.get("results") or []
             failures = payload.get("failures") or []
+            self._set_upload_count(len(results), len(items))
             preview_ok = sum(1 for result in results if result.get("preview_url"))
             preview_failed = [result for result in results if not result.get("preview_url")]
             preview_note = ""
@@ -2822,8 +3044,11 @@ class ChuandengUploaderApp:
                     preview_note = f"\n预览图：{preview_ok}/{len(results)}。"
 
             new_records = []
+            # 同一次点击上传生成的所有成功记录共用一个批次号，历史窗口据此分组。
+            batch_id = f"{stamp}-{time.time_ns()}"
             for result in results:
                 new_records.append({
+                    UPLOAD_BATCH_KEY: batch_id,
                     "time": now_iso(),
                     "file_name": result.get("file_name"),
                     "file_path": result.get("file_path"),
@@ -2906,7 +3131,7 @@ class ChuandengUploaderApp:
             self.select_button.configure(state="normal")
             self.clear_button.configure(
                 state="normal" if self.selected_files else "disabled")
-            self.upload_button.configure(text="上传到 GitHub")
+            self.upload_button.configure(text="上传到GitHub")
             self.progress_text_var.set("没传完")
             self._refresh_file_list()
             self._update_upload_button()
@@ -2942,6 +3167,18 @@ class ChuandengUploaderApp:
             f"GitHub 限流，等 {int(round(wait))} 秒后自动重试"
             f"（第 {attempt + 1} 次 · {index + 1}/{count}）：{name}")
 
+    def _set_upload_count(self, done: int, total: int) -> None:
+        """更新「已上传文件数 / 要上传文件数」进度条与文字。"""
+        total = max(0, int(total))
+        done = min(max(0, int(done)), total)
+        self.batch_progress_var.set((done / total * 100.0) if total else 0.0)
+        self.upload_count_var.set(f"已上传 {done}/{total} 个文件")
+
+    def _on_upload_count_progress(self, done: int, total: int) -> None:
+        if self._closing:
+            return
+        self._set_upload_count(done, total)
+
     # ---- 历史记录 ----------------------------------------------------------
 
     def _record_values(self, record: dict):
@@ -2953,18 +3190,22 @@ class ChuandengUploaderApp:
         )
 
     def _update_ai_summary(self, records=None) -> None:
-        """刷新「本次上传内容」上方的 AI 分类汇总。"""
+        """刷新 AI 填写分类汇总：同时统计本次上传内容与 AI重填板块的待重填资料。"""
         if not hasattr(self, "ai_summary_var"):
             return
-        counts = count_ai_fill_statuses(self.current_records if records is None else records)
-        total = counts[AI_FILL_VALID] + counts[AI_FILL_INVALID_FORMAT]
+        pool = (
+            list(self.current_records) + list(self.refill_records)
+            if records is None else list(records)
+        )
+        counts = count_ai_fill_statuses(pool)
+        pending = sum(1 for record in self.refill_records if is_refill_pending(record))
+        self.refill_summary_var.set(f"待重填 {pending} 份" if pending else "")
+        total = counts[AI_FILL_VALID] + pending
         if not total:
             self.ai_summary_var.set("")
             return
-        text = f"AI填写：格式正确 {counts[AI_FILL_VALID]} 份 · 格式不正确 {counts[AI_FILL_INVALID_FORMAT]} 份"
-        if counts[AI_FILL_INVALID_FORMAT]:
-            text += "（可点「AI重填」）"
-        self.ai_summary_var.set(text)
+        self.ai_summary_var.set(
+            f"AI 填写：正确 {counts[AI_FILL_VALID]} 份 · 待重填 {pending} 份")
 
     def _refresh_history_tree(self) -> None:
         if not hasattr(self, "history_tree"):
@@ -2972,26 +3213,42 @@ class ChuandengUploaderApp:
         children = self.history_tree.get_children()
         if children:
             self.history_tree.delete(*children)
-        # 按 AI 填写结果分类展示：格式正确在前、格式不正确其后，未使用/未生成在最后；组内保持上传顺序。
-        # iid 仍用原始下标，选中/删除/复制等操作不受展示排序影响。
+        # 「本次上传内容」只展示当前归属这里的记录（未成功生成的已移入「AI重填」板块）。
+        # 组内仍按格式正确 → 未生成/未使用等稳定顺序展示；iid 保持记录在 current_records 中的原始下标。
         for index in ordered_history_indices(self.current_records):
             record = self.current_records[index]
             if not isinstance(record, dict):
                 continue
             status = ai_fill_status(record)
             tags = ()
-            if status == AI_FILL_INVALID_FORMAT:
-                tags = ("ai_bad",)
-            elif status == AI_FILL_FAILED:
+            if status == AI_FILL_FAILED:
                 tags = ("ai_wait",)
             try:
                 self.history_tree.insert("", "end", iid=str(index),
                                          values=self._record_values(record), tags=tags)
             except tk.TclError:
                 continue
+        self._refresh_refill_tree()
         self._update_ai_summary()
         self._update_history_buttons()
         self._update_ai_buttons()
+
+    def _refresh_refill_tree(self) -> None:
+        """刷新「AI重填」板块：显示格式不正确或其它原因未生成、可再重试的资料。"""
+        if not hasattr(self, "refill_tree"):
+            return
+        children = self.refill_tree.get_children()
+        if children:
+            self.refill_tree.delete(*children)
+        for index, record in enumerate(self.refill_records):
+            if not isinstance(record, dict) or not is_refill_pending(record):
+                continue
+            tag = "ai_bad" if ai_fill_status(record) == AI_FILL_INVALID_FORMAT else "ai_wait"
+            try:
+                self.refill_tree.insert("", "end", iid=str(index),
+                                        values=self._record_values(record), tags=(tag,))
+            except tk.TclError:
+                continue
 
     def _add_history_record(self, record: dict) -> None:
         self._add_history_records([record])
@@ -3038,25 +3295,6 @@ class ChuandengUploaderApp:
         self._refresh_history_tree()
         self._set_status(f"历史记录已刷新，共 {len(self.history)} 条。")
 
-    def _selected_history_index(self):
-        selection = self.history_tree.selection()
-        if not selection:
-            return None
-        try:
-            index = int(selection[0])
-        except (TypeError, ValueError):
-            return None
-        if 0 <= index < len(self.current_records) and isinstance(
-                self.current_records[index], dict):
-            return index
-        return None
-
-    def _selected_history_record(self):
-        index = self._selected_history_index()
-        if index is None:
-            return None
-        return self.current_records[index]
-
     def _save_history_or_warn(self) -> bool:
         try:
             save_json_file(HISTORY_PATH, self.history)
@@ -3070,47 +3308,10 @@ class ChuandengUploaderApp:
             )
             return False
 
-    def _delete_selected_history(self) -> None:
-        index = self._selected_history_index()
-        if index is None:
-            messagebox.showinfo("请先选择记录",
-                                "请在下方表格中选中一条本次上传的记录。",
-                                parent=self.root)
-            return
-        record = self.current_records[index]
-        name = one_line(record.get("file_name"), 120) or "这条记录"
-        if not messagebox.askyesno(
-            "删除这条记录",
-            f"只删除本机的这条记录，不会删除 GitHub 上的文件。\n\n"
-            f"{name}\n\n本次上传内容和历史记录里都会删除，确定吗？",
-            parent=self.root,
-        ):
-            return
-        removed_current = self.current_records.pop(index)
-        history_index = None
-        try:
-            history_index = self.history.index(record)
-            self.history.pop(history_index)
-        except ValueError:
-            history_index = None
-        if not self._save_history_or_warn():
-            self.current_records.insert(index, removed_current)
-            if history_index is not None:
-                self.history.insert(history_index, record)
-            return
-        self._refresh_history_tree()
-        self._update_history_buttons()
-        self._set_status(f"已删除记录：{name}")
-
-    def _on_history_select(self, _event=None) -> None:
-        self._update_history_buttons()
-
     def _update_history_buttons(self) -> None:
-        record = self._selected_history_record()
-        state = "normal" if record is not None else "disabled"
-        self.copy_history_button.configure(state=state)
-        self.open_history_button.configure(state=state)
-        self.delete_history_button.configure(state=state)
+        """主窗口只保留「历史上传记录」入口；复制/打开/删除按钮已移除。"""
+        if not hasattr(self, "batch_history_button"):
+            return
         has_history = any(isinstance(item, dict) for item in self.history)
         self.batch_history_button.configure(
             state="normal" if has_history else "disabled")
@@ -3118,48 +3319,26 @@ class ChuandengUploaderApp:
     def _update_ai_buttons(self) -> None:
         if not hasattr(self, "ai_generate_button"):
             return
-        ready = bool(self.ai_settings.enabled and self.ai_key and not self._ai_running and not self._upload_running)
+        # task_11：AI 辅助默认启用（没有启用开关）；只需已保存 Key 且当前没有进行中的任务。
+        ready = bool(self.ai_key and not self._ai_running and not self._upload_running)
         usable = False
         refillable = False
         if ready:
             for record in self.current_records:
                 if not isinstance(record, dict) or not str(record.get("url") or "").strip():
                     continue
-                local_file_exists = Path(str(record.get("file_path") or "")).is_file()
-                if local_file_exists:
+                if local_record_file(record):
                     usable = True
-                    if ai_fill_status(record) == AI_FILL_INVALID_FORMAT:
-                        refillable = True
-                if usable and refillable:
+                    break
+            for record in self.refill_records:
+                if (isinstance(record, dict)
+                        and is_refill_pending(record)
+                        and local_record_file(record)):
+                    refillable = True
                     break
         self.ai_generate_button.configure(state="normal" if usable else "disabled")
         if hasattr(self, "ai_refill_button"):
             self.ai_refill_button.configure(state="normal" if refillable else "disabled")
-
-    def _copy_selected_history(self) -> None:
-        record = self._selected_history_record()
-        if record is None:
-            messagebox.showinfo("请先选择记录",
-                                "请在下方表格中选中一条本次上传的记录。",
-                                parent=self.root)
-            return
-        url = str(record.get("url") or "").strip()
-        if not url:
-            messagebox.showerror("没有链接", "这条记录里没有下载链接。",
-                                 parent=self.root)
-            return
-        self._copy_text(url, "已复制这条记录的下载链接，可以去粘贴了。")
-
-    def _open_selected_history(self) -> None:
-        record = self._selected_history_record()
-        if record is None:
-            messagebox.showinfo("请先选择记录",
-                                "请在下方表格中选中一条本次上传的记录。",
-                                parent=self.root)
-            return
-        url = str(record.get("url") or "").strip()
-        if url:
-            self._open_url(url)
 
     def _on_history_double_click(self, event) -> None:
         row_id = self.history_tree.identify_row(event.y)
@@ -3206,12 +3385,14 @@ class ChuandengUploaderApp:
 
         ttk.Label(
             body,
-            text="选中记录后可复制链接，或打开上传页并预填；AI 填写格式不正确的文件不会被预填。",
+            text="按上传批次分组；选中文件或整个批次后可复制链接、预填或点「AI填写资料」重新填写。",
             style="Hint.TLabel", justify="left",
-            wraplength=self._px(720),
+            wraplength=self._px(900),
         ).grid(row=0, column=0, sticky="w")
 
-        hint_var = tk.StringVar(value=f"共 {len(records)} 条历史记录")
+        history_groups = group_history_records(records)
+        group_indexes: dict[str, list[int]] = {}
+        hint_var = tk.StringVar(value=f"共 {len(records)} 条历史记录 · {len(history_groups)} 次上传")
         ttk.Label(body, textvariable=hint_var, style="Hint.TLabel").grid(
             row=1, column=0, sticky="w", pady=(self._px(4), self._px(6)))
 
@@ -3221,8 +3402,13 @@ class ChuandengUploaderApp:
         tree_frame.rowconfigure(0, weight=1)
 
         columns = ("time", "file", "ai", "url")
-        tree = ttk.Treeview(tree_frame, columns=columns, show="headings",
+        # 树形表格：顶层节点是一次上传（批次），子节点是该次上传的文件记录。
+        tree = ttk.Treeview(tree_frame, columns=columns, show="tree headings",
                             selectmode="extended", height=14)
+        self._history_tree = tree
+        tree.heading("#0", text="上传批次")
+        tree.column("#0", width=self._px(340), minwidth=self._px(160),
+                    stretch=True, anchor="w")
         headings = {
             "time": ("上传时间", self._px(140)),
             "file": ("文件", self._px(220)),
@@ -3234,16 +3420,30 @@ class ChuandengUploaderApp:
             tree.column(key, width=width, minwidth=self._px(56),
                         stretch=True, anchor="w")
         tree.column("time", stretch=False)
+        tree.tag_configure("group", background=PALETTE["surface_soft"], foreground=PALETTE["text"])
         tree.tag_configure("ai_bad", foreground=PALETTE["danger"])
         tree.tag_configure("ai_wait", foreground=PALETTE["warning"])
-        for index, record in enumerate(records):
-            status = ai_fill_status(record)
-            tags = ("ai_bad",) if status == AI_FILL_INVALID_FORMAT else (("ai_wait",) if status == AI_FILL_FAILED else ())
+        for group_number, group in enumerate(history_groups, 1):
+            indexes = list(group["indexes"])
+            parent_iid = f"group:{group_number - 1}"
+            group_indexes[parent_iid] = indexes
+            first_record = records[indexes[0]]
+            when = format_history_time(first_record.get("time")) or "时间未知"
             try:
-                tree.insert("", "end", iid=str(index),
-                            values=self._record_values(record), tags=tags)
+                tree.insert(
+                    "", "end", iid=parent_iid, text=f"第{group_number}次上传 · {when} · {len(indexes)} 份",
+                    values=("", "", "", ""), open=True, tags=("group",))
             except tk.TclError:
                 continue
+            for index in indexes:
+                record = records[index]
+                status = ai_fill_status(record)
+                tags = ("ai_bad",) if status == AI_FILL_INVALID_FORMAT else (("ai_wait",) if status == AI_FILL_FAILED else ())
+                try:
+                    tree.insert(parent_iid, "end", iid=str(index), text="",
+                                values=self._record_values(record), tags=tags)
+                except tk.TclError:
+                    continue
 
         y_scroll = ttk.Scrollbar(tree_frame, orient="vertical",
                                  command=tree.yview)
@@ -3277,7 +3477,7 @@ class ChuandengUploaderApp:
                                f"已复制 {len(urls)} 条链接（一行一个）。"):
                 hint_var.set(
                     f"已复制 {len(urls)} 条链接，粘贴出来一行一个；"
-                    f"共 {len(records)} 条记录。")
+                    f"共 {len(records)} 条记录 · {len(history_groups)} 次上传。")
 
         def copy_all():
             copy_urls(range(len(records)), "这些记录里都没有下载链接。")
@@ -3287,12 +3487,17 @@ class ChuandengUploaderApp:
             copy_urls(indexes, "先在列表里选中要复制的记录。")
 
         def selected_indexes() -> list[int]:
-            indexes = []
+            indexes: set[int] = set()
             for iid in tree.selection():
+                if iid in group_indexes:
+                    indexes.update(group_indexes[iid])
+                    continue
                 try:
-                    indexes.append(int(iid))
+                    index = int(iid)
                 except (TypeError, ValueError):
                     continue
+                if 0 <= index < len(records):
+                    indexes.add(index)
             return sorted(indexes)
 
         def fill_selected():
@@ -3308,12 +3513,25 @@ class ChuandengUploaderApp:
                 chosen = records
             self._open_submit_with_records(chosen, parent=window)
 
+        def fill_ai_selected():
+            """历史上传记录的「AI填写资料」：只重填选中且本地文件仍在的记录。"""
+            indexes = selected_indexes()
+            if not indexes:
+                messagebox.showinfo(
+                    "请先选择文件",
+                    "请先在列表中选中要 AI 填写的历史记录（可按 Ctrl / Shift 多选，或选中整个上传批次）。",
+                    parent=window,
+                )
+                return
+            chosen = [records[index] for index in indexes if 0 <= index < len(records)]
+            self._fill_ai_from_history(chosen, parent=window, close_callback=close)
+
         def update_hint(_event=None):
-            count = len(tree.selection())
+            count = len(selected_indexes())
             if count:
-                hint_var.set(f"共 {len(records)} 条历史记录，已选 {count} 条")
+                hint_var.set(f"共 {len(records)} 条历史记录 · {len(history_groups)} 次上传，已选 {count} 条")
             else:
-                hint_var.set(f"共 {len(records)} 条历史记录")
+                hint_var.set(f"共 {len(records)} 条历史记录 · {len(history_groups)} 次上传")
 
         tree.bind("<<TreeviewSelect>>", update_hint)
 
@@ -3322,13 +3540,18 @@ class ChuandengUploaderApp:
                 window.grab_release()
             except tk.TclError:
                 pass
+            self._history_ai_button = None
+            self._history_tree = None
             window.destroy()
             self._history_window = None
 
-        ttk.Button(buttons, text="打开上传页并预填",
-                   command=fill_selected).grid(
-            row=0, column=0, columnspan=3, sticky="w",
-            pady=(0, self._px(8)))
+        action_row = ttk.Frame(buttons)
+        action_row.grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, self._px(8)))
+        ttk.Button(action_row, text="打开上传页并预填",
+                   command=fill_selected).grid(row=0, column=0, sticky="w", padx=(0, self._px(8)))
+        self._history_ai_button = ttk.Button(
+            action_row, text="AI填写资料", command=fill_ai_selected)
+        self._history_ai_button.grid(row=0, column=1, sticky="w")
         ttk.Button(buttons, text="复制全部", width=13,
                    command=copy_all).grid(row=1, column=0,
                                           padx=(0, self._px(6)))
@@ -3341,7 +3564,7 @@ class ChuandengUploaderApp:
         window.protocol("WM_DELETE_WINDOW", close)
         window.bind("<Escape>", lambda _event: close())
         window.update_idletasks()
-        width = max(self._px(780), window.winfo_reqwidth())
+        width = max(self._px(900), window.winfo_reqwidth())
         height = max(self._px(520), window.winfo_reqheight())
         screen_w = window.winfo_screenwidth()
         screen_h = window.winfo_screenheight()
@@ -3398,28 +3621,18 @@ class ChuandengUploaderApp:
         window.resizable(False, False)
         window.configure(bg=p["bg"])
 
-        outer = ttk.Frame(window, padding=(self._px(22), self._px(18),
-                                            self._px(22), self._px(16)))
+        # 窗口标题栏已经说明是「设置」，不再在内容区顶部放一块大标题卡片占高度。
+        outer = ttk.Frame(window, padding=(self._px(22), self._px(12),
+                                            self._px(22), self._px(14)))
         outer.grid(row=0, column=0, sticky="nsew")
         outer.columnconfigure(0, weight=1)
         window.columnconfigure(0, weight=1)
-
-        # 顶部说明卡
-        head_card = tk.Frame(outer, bg=p["surface"], highlightbackground=p["border"],
-                             highlightcolor=p["border"], highlightthickness=1, bd=0)
-        head_card.grid(row=0, column=0, sticky="ew", pady=(0, self._px(12)))
-        head_card.columnconfigure(0, weight=1)
-        head_inner = ttk.Frame(head_card, style="Surface.TFrame",
-                               padding=(self._px(20), self._px(14), self._px(20), self._px(14)))
-        head_inner.grid(row=0, column=0, sticky="ew")
-        ttk.Label(head_inner, text="设置", style="DialogTitle.TLabel").grid(
-            row=0, column=0, sticky="w")
 
         self._settings_account_var = tk.StringVar(value=self.account_status_label.cget("text"))
         self._settings_repo_var = tk.StringVar(value=self.repo_status_label.cget("text"))
 
         notebook = ttk.Notebook(outer)
-        notebook.grid(row=1, column=0, sticky="nsew")
+        notebook.grid(row=0, column=0, sticky="nsew")
         self._settings_notebook = notebook
 
         # ---------------- GitHub 与仓库 ----------------
@@ -3494,30 +3707,24 @@ class ChuandengUploaderApp:
         ai_tab.columnconfigure(1, weight=1)
         notebook.add(ai_tab, text="AI 助手")
 
-        enabled_var = tk.BooleanVar(value=bool(self.ai_settings.enabled))
         base_var = tk.StringVar(value=self.ai_settings.base_url)
         model_var = tk.StringVar(value=self.ai_settings.model)
         key_var = tk.StringVar(value="")
         key_state_var = tk.StringVar(
             value=("已保存，留空不变。" if self.ai_key else "未保存。"))
         self._settings_key_var = key_var
-        self._settings_enabled_var = enabled_var
         self._settings_base_var = base_var
         self._settings_model_var = model_var
         self._settings_key_state_var = key_state_var
 
-        ttk.Label(ai_tab, text="AI 辅助（可选）", style="Section.TLabel").grid(
-            row=0, column=0, columnspan=3, sticky="w")
+        # task_11：删去「启用 AI 辅助」开关（默认启用），页面描述改为 AI 辅助助手 API Key 配置。
+        self._settings_ai_title = ttk.Label(ai_tab, text=AI_SETTINGS_TITLE, style="Section.TLabel")
+        self._settings_ai_title.grid(row=0, column=0, columnspan=3, sticky="w")
         ttk.Label(
             ai_tab,
-            text="仅将少量摘录发给你配置的服务商；草稿需你确认。",
+            text="仅发送少量摘录；生成的草稿需你确认。",
             style="HintSurface.TLabel",
         ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(self._px(4), self._px(2)))
-
-        ttk.Checkbutton(
-            ai_tab, text="启用 AI 辅助",
-            variable=enabled_var, style="Surface.TCheckbutton",
-        ).grid(row=2, column=0, columnspan=3, sticky="w", pady=(0, self._px(4)))
 
         ttk.Label(ai_tab, text="API 地址", style="Surface.TLabel").grid(
             row=3, column=0, sticky="w", padx=(0, self._px(12)), pady=self._px(4))
@@ -3536,9 +3743,6 @@ class ChuandengUploaderApp:
                 preset_row, text=preset["label"], style="AccentSoft.TButton",
                 command=lambda item=preset: (base_var.set(item["base_url"]), model_var.set(item["model"])),
             ).grid(row=0, column=preset_index, padx=(0, self._px(6)))
-        ttk.Label(ai_tab, text="首选不可用时请切换备选。",
-                  style="HintSurface.TLabel").grid(row=6, column=1, columnspan=2, sticky="w", pady=(self._px(4), self._px(8)))
-
         ttk.Label(ai_tab, text="API Key", style="Surface.TLabel").grid(
             row=7, column=0, sticky="w", padx=(0, self._px(12)), pady=self._px(4))
         key_entry = ttk.Entry(ai_tab, textvariable=key_var, width=46, show="•")
@@ -3546,7 +3750,7 @@ class ChuandengUploaderApp:
         ttk.Label(ai_tab, textvariable=key_state_var, style="HintSurface.TLabel").grid(
             row=8, column=1, columnspan=2, sticky="w", pady=(0, self._px(4)))
 
-        ttk.Label(ai_tab, text="Key 加密保存在本机，不进入链接或日志。",
+        ttk.Label(ai_tab, text="Key 仅本机加密保存。",
                   style="HintSurface.TLabel").grid(
             row=9, column=0, columnspan=3, sticky="w", pady=(self._px(4), self._px(6)))
 
@@ -3558,10 +3762,9 @@ class ChuandengUploaderApp:
                 return
             self.ai_key = ""
             key_var.set("")
-            enabled_var.set(False)
-            # 立即关闭 AI 开关并保存非秘密配置；不留在内存里的旧 key 继续可用。
+            # AI 辅助保持默认启用；只清除密钥，保存非秘密配置。
             self.ai_settings = ai_assist.AISettings(
-                enabled=False, base_url=base_var.get().strip() or ai_assist.DEFAULT_BASE_URL,
+                enabled=True, base_url=base_var.get().strip() or ai_assist.DEFAULT_BASE_URL,
                 model=model_var.get().strip() or ai_assist.DEFAULT_MODEL)
             try:
                 data = dict(self.config)
@@ -3570,7 +3773,7 @@ class ChuandengUploaderApp:
                 self.config = data
             except (OSError, ValueError):
                 pass
-            key_state_var.set("已清除，AI 已关闭。")
+            key_state_var.set("已清除；填入新 Key 后即可继续使用。")
             self._update_ai_buttons()
             self._set_status("已清除 AI Key。")
 
@@ -3609,6 +3812,19 @@ class ChuandengUploaderApp:
             style="HintSurface.TLabel",
         ).grid(row=4, column=1, sticky="w", pady=(self._px(10), 0))
 
+        # task_11：拆分 ZIP 内 PDF 的选项从主窗口移到这里，并随配置持久化。
+        split_var = tk.BooleanVar(value=bool(self.split_archive_var.get()))
+        self._settings_split_var = split_var
+        ttk.Checkbutton(
+            upload_tab, text="拆分 ZIP 内的 PDF（默认整包上传）",
+            variable=split_var, style="Surface.TCheckbutton",
+        ).grid(row=6, column=0, columnspan=2, sticky="w", pady=(self._px(14), 0))
+        ttk.Label(
+            upload_tab,
+            text="不勾选整包上传；勾选后把包内 PDF 拆成独立资料。",
+            style="HintSurface.TLabel", wraplength=self._px(640), justify="left",
+        ).grid(row=7, column=0, columnspan=2, sticky="w", pady=(self._px(4), 0))
+
         # 底部操作区
         footer = ttk.Frame(outer)
         footer.grid(row=2, column=0, sticky="ew", pady=(self._px(14), 0))
@@ -3635,7 +3851,7 @@ class ChuandengUploaderApp:
             self._settings_account_var = None
             self._settings_repo_var = None
             self._settings_key_var = None
-            self._settings_enabled_var = None
+            self._settings_split_var = None
             self._settings_base_var = None
             self._settings_model_var = None
             self._settings_key_state_var = None
@@ -3679,7 +3895,7 @@ class ChuandengUploaderApp:
                 return
             try:
                 settings = ai_assist.AISettings(
-                    enabled=bool(enabled_var.get()),
+                    enabled=True,
                     base_url=base_var.get().strip(),
                     model=model_var.get().strip(),
                 ).normalized()
@@ -3689,11 +3905,10 @@ class ChuandengUploaderApp:
                     self.ai_key_store.save(checked)
                     self.ai_key = checked
                     key_var.set("")
-                if settings.enabled and not self.ai_key:
-                    raise ai_assist.KeyStoreError("启用 AI 前请先填入你的 API Key")
                 data = dict(self.config)
                 data["ai"] = settings.to_config()
                 data["repo_name"] = repo_name
+                data[SPLIT_ZIP_CONFIG_KEY] = bool(split_var.get())
                 if self._active_token and typed_token == self._active_token:
                     data["token"] = self._active_token
                     if self._active_login:
@@ -3705,6 +3920,7 @@ class ChuandengUploaderApp:
                 self._tag_auto = False
                 self._set_var(self.title_var, title)
                 self._title_auto = False
+                self.split_archive_var.set(bool(split_var.get()))
             except (ValueError, ai_assist.KeyStoreError, OSError) as exc:
                 messagebox.showerror(
                     "设置没有保存",
@@ -3714,10 +3930,7 @@ class ChuandengUploaderApp:
                 return
             close()
             self._update_ai_buttons()
-            if settings.enabled:
-                self._set_status("设置已保存，AI 已启用。")
-            else:
-                self._set_status("设置已保存。")
+            self._set_status("设置已保存，AI 辅助默认启用。" if self.ai_key else "设置已保存；填写 API Key 后即可使用 AI 辅助。")
 
         window.protocol("WM_DELETE_WINDOW", close)
         window.bind("<Escape>", lambda _event: close())
@@ -3769,32 +3982,98 @@ class ChuandengUploaderApp:
         except OSError as exc:
             log_error(f"清除 GitHub 令牌配置失败 {CONFIG_PATH}: {exc}")
             messagebox.showerror("清除失败", "本机配置文件写入失败，请稍后重试。", parent=parent)
-    def _ready_ai_settings(self):
-        """检查 AI 是否已启用并有 Key；未就绪时提示用户并返回 None。"""
+    def _ready_ai_settings(self, parent=None):
+        """AI 辅助默认启用；只检查是否已保存 API Key。"""
         if not self.ai_key:
             messagebox.showinfo(
                 "未配置 AI",
-                "请到右上角「设置 → AI 助手」填写 Key 并启用。",
-                parent=self.root,
+                f"请到右上角「设置 → AI 助手」的「{AI_SETTINGS_TITLE}」填写 API Key；AI 辅助默认启用。",
+                parent=parent or self.root,
             )
             return None
-        settings = self.ai_settings.normalized()
-        if not settings.enabled:
-            messagebox.showinfo(
-                "AI 辅助未启用",
-                "请到右上角「设置 → AI 助手」启用。",
-                parent=self.root,
-            )
-            return None
-        return settings
+        return self.ai_settings.normalized()
 
     def _local_ai_records(self) -> list[dict]:
-        """本次上传且本地文件仍在的记录（AI 填写与 AI重填的候选集合）。"""
+        """本次上传内容中本地文件仍在的记录（「AI填写资料」的候选集合）。"""
         return [
             record for record in self.current_records
             if isinstance(record, dict) and str(record.get("url") or "").strip()
-            and Path(str(record.get("file_path") or "")).is_file()
+            and local_record_file(record) is not None
         ]
+
+    @staticmethod
+    def _contains_record(records, record) -> bool:
+        return any(item is record for item in records)
+
+    @staticmethod
+    def _remove_record(records, record) -> bool:
+        for index, item in enumerate(records):
+            if item is record:
+                records.pop(index)
+                return True
+        return False
+
+    def _move_to_refill(self, record: dict) -> None:
+        """把格式不正确或其它原因未生成的记录移入「AI重填」板块（同一对象只保留一次）。"""
+        self._remove_record(self.current_records, record)
+        if not self._contains_record(self.refill_records, record):
+            self.refill_records.append(record)
+
+    def _move_to_current(self, record: dict) -> None:
+        """把重填成功的记录追加到「本次上传内容」末尾（已在其中则保持原位置）。"""
+        self._remove_record(self.refill_records, record)
+        if not self._contains_record(self.current_records, record):
+            self.current_records.append(record)
+
+    def _selected_refill_records(self) -> list[dict]:
+        """「AI重填」板块当前选中的记录（按板块内顺序）。"""
+        if not hasattr(self, "refill_tree"):
+            return []
+        indexes: list[int] = []
+        for iid in self.refill_tree.selection():
+            try:
+                index = int(iid)
+            except (TypeError, ValueError):
+                continue
+            if 0 <= index < len(self.refill_records):
+                indexes.append(index)
+        return [self.refill_records[index] for index in sorted(set(indexes))]
+
+    def _fill_ai_from_history(self, records, parent=None, close_callback=None) -> None:
+        """历史上传记录窗口的「AI填写资料」：重填选中的本机文件，成功的内容追加到本次上传内容。"""
+        parent = parent or self.root
+        if self._ai_running:
+            messagebox.showinfo("AI 正在分析", "等这次 AI 填充结束再试。", parent=parent)
+            return
+        settings = self._ready_ai_settings(parent=parent)
+        if settings is None:
+            return
+        chosen: list[dict] = []
+        for record in records or []:
+            if isinstance(record, dict) and not self._contains_record(chosen, record):
+                chosen.append(record)
+        targets = [
+            record for record in chosen
+            if str(record.get("url") or "").strip() and local_record_file(record) is not None
+        ]
+        if not targets:
+            messagebox.showinfo(
+                "没有可分析的资料",
+                "选中的历史记录里没有仍在本地可读取的文件，无法进行 AI 填写。",
+                parent=parent,
+            )
+            return
+        skipped = len(chosen) - len(targets)
+        prompt = (
+            f"将用 AI 重新填写选中的 {len(targets)} 份历史资料并发送到 {settings.model}，会消耗 API 额度。"
+            + (f"另有 {skipped} 份本地文件不在，将跳过。" if skipped else "")
+            + "重填后格式正确的内容会追加到「本次上传内容」板块。是否继续？"
+        )
+        if not messagebox.askyesno("AI填写资料", prompt, parent=parent):
+            return
+        if close_callback is not None:
+            close_callback()
+        self._start_ai_fill(settings, targets, refilling=True, origin="history")
 
     def _generate_ai_suggestions(self) -> None:
         """对本次上传成功的本地资料逐份生成草稿；仅由用户点击并确认后联网。"""
@@ -3820,35 +4099,60 @@ class ChuandengUploaderApp:
         self._start_ai_fill(settings, records, refilling=False)
 
     def _refill_ai_suggestions(self) -> None:
-        """只把 AI 返回格式不正确的本次资料重新发送给 AI 填写。"""
+        """「AI重填」板块：重发选中的（未选则为全部可重填的）未成功资料，成功后追加到本次上传内容。"""
         if self._ai_running:
             return
         settings = self._ready_ai_settings()
         if settings is None:
             return
-        targets = [record for record in self._local_ai_records() if ai_fill_status(record) == AI_FILL_INVALID_FORMAT]
-        if not targets:
+        eligible = [
+            record for record in self.refill_records
+            if isinstance(record, dict)
+            and is_refill_pending(record)
+            and local_record_file(record) is not None
+        ]
+        if not eligible:
             messagebox.showinfo(
                 "没有需要重填的资料",
-                "本次上传中没有「AI 返回格式不正确」且本地文件仍在的资料。",
+                "「AI重填」板块中没有格式不正确或未生成、且本地文件仍在的资料。",
                 parent=self.root,
             )
             return
+        selected = self._selected_refill_records()
+        if selected:
+            targets = [record for record in selected if self._contains_record(eligible, record)]
+            if not targets:
+                messagebox.showinfo(
+                    "选中的资料无法重填",
+                    "选中的资料本地文件已不存在或已不在待重填状态，请重新选择。",
+                    parent=self.root,
+                )
+                return
+        else:
+            targets = eligible
         if not messagebox.askyesno(
             "AI重填",
-            f"将把 {len(targets)} 份 AI 返回格式不正确的资料重新发送到 {settings.model} 填写，"
-            "会再次消耗你的 API 额度。是否继续？",
+            f"将把 {len(targets)} 份未成功生成的资料重新发送到 {settings.model} 填写（绕过草稿缓存），"
+            "会再次消耗你的 API 额度。成功后会追加到「本次上传内容」板块。是否继续？",
             parent=self.root,
         ):
             return
-        self._start_ai_fill(settings, targets, refilling=True)
+        self._start_ai_fill(settings, targets, refilling=True, origin="refill")
 
-    def _start_ai_fill(self, settings, records: list[dict], *, refilling: bool) -> None:
-        """后台逐份请求 AI；refilling=True 时绕过本机草稿缓存，确保真实重发。"""
+    def _start_ai_fill(self, settings, records: list[dict], *, refilling: bool, origin: str = "current") -> None:
+        """后台逐份请求 AI；origin=refill/history 时绕过本机草稿缓存，确保真实重发。
+
+        origin 同时决定结果归属：「current」初次填写、「refill」AI重填板块、「history」历史上传记录重填。
+        """
+        bypass_cache = refilling or origin in ("refill", "history")
+        progress_prefix = "AI重填" if origin == "refill" else ("AI填写" if origin == "history" else "AI")
         self._ai_running = True
         self._update_ai_buttons()
-        self._set_progress(0, "AI 重填中" if refilling else "AI 准备中")
-        self._set_status("AI 正在重新填写格式不正确的资料…" if refilling else "AI 正在生成草稿…")
+        self._set_progress(0, f"{progress_prefix} 准备中")
+        self._set_status(
+            "AI 正在重新填写历史资料…" if origin == "history"
+            else ("AI 正在重新填写未成功的资料…" if origin == "refill" else "AI 正在生成草稿…")
+        )
         api_key = self.ai_key
         total = len(records)
 
@@ -3858,7 +4162,7 @@ class ChuandengUploaderApp:
                 path = Path(str(record.get("file_path") or ""))
                 try:
                     result = ai_assist.analyze_file(
-                        path, settings, api_key, cache=self.ai_cache, bypass_cache=refilling)
+                        path, settings, api_key, cache=self.ai_cache, bypass_cache=bypass_cache)
                 except ai_assist.KeyStoreError as exc:
                     result = ai_assist.AnalysisResult(ok=False, error_code="BAD_KEY", error_message=str(exc))
                 except Exception as exc:
@@ -3874,26 +4178,26 @@ class ChuandengUploaderApp:
                     outcome = AI_FILL_FAILED
                 self._post(
                     self._on_ai_progress, index + 1, total,
-                    str(record.get("file_name") or path.name), outcome, refilling,
+                    str(record.get("file_name") or path.name), outcome, origin,
                 )
             return results
 
         self._spawn(
             work,
-            lambda results: self._on_ai_done(results, refilling=refilling),
+            lambda results: self._on_ai_done(results, refilling=refilling, origin=origin),
             "ai",
             lambda: self._on_ai_error(),
         )
 
-    def _on_ai_progress(self, index: int, total: int, name: str, outcome: str, refilling: bool = False) -> None:
+    def _on_ai_progress(self, index: int, total: int, name: str, outcome: str, origin: str = "current") -> None:
         if self._closing:
             return
         percent = index / total * 100.0 if total else 100.0
-        prefix = "AI重填" if refilling else "AI"
+        prefix = "AI重填" if origin == "refill" else ("AI填写" if origin == "history" else "AI")
         short_label = {
             AI_FILL_VALID: "格式正确",
             AI_FILL_INVALID_FORMAT: "格式不正确",
-            AI_FILL_FAILED: "需手填",
+            AI_FILL_FAILED: "未生成",
         }.get(outcome, "需手填")
         self._set_progress(percent, f"{prefix} {index}/{total} · {short_label}")
         self._set_status(f"{prefix} {index}/{total}：{one_line(name, 60)} · {short_label}")
@@ -3905,12 +4209,13 @@ class ChuandengUploaderApp:
         self._update_ai_buttons()
         self._set_progress(0, "AI 未完成")
 
-    def _on_ai_done(self, results, *, refilling: bool = False) -> None:
+    def _on_ai_done(self, results, *, refilling: bool = False, origin: str = "current") -> None:
         self._ai_running = False
         if self._closing:
             return
         ok_count = 0
         invalid_count = 0
+        failed_count = 0
         uncertain_count = 0
         cached_count = 0
         prompt_tokens = 0
@@ -3924,6 +4229,7 @@ class ChuandengUploaderApp:
                     # 极端情况下连交付前的白名单复核都未通过，也归入格式不正确，等待重填。
                     record.pop("ai_assist", None)
                     record[AI_FILL_STATUS_KEY] = AI_FILL_INVALID_FORMAT
+                    self._move_to_refill(record)
                     invalid_count += 1
                     prompt_tokens += result.usage.prompt_tokens
                     completion_tokens += result.usage.completion_tokens
@@ -3931,6 +4237,8 @@ class ChuandengUploaderApp:
                     continue
                 record["ai_assist"] = payload
                 record[AI_FILL_STATUS_KEY] = AI_FILL_VALID
+                # 初次填写：留在本次上传内容；AI重填/历史上传重填：从 AI重填板块移出并追加到本次上传内容。
+                self._move_to_current(record)
                 ok_count += 1
                 if result.unresolved():
                     uncertain_count += 1
@@ -3945,11 +4253,14 @@ class ChuandengUploaderApp:
                     record[AI_FILL_STATUS_KEY] = AI_FILL_INVALID_FORMAT
                     invalid_count += 1
                 else:
-                    # 「AI重填」时遇到网络/额度等临时失败，仍保留原“格式不正确”身份，之后可再重填。
+                    # 「AI重填」时遇到网络/额度等临时失败，仍保留原来的“格式不正确”身份。
                     if record.get(AI_FILL_STATUS_KEY) != AI_FILL_INVALID_FORMAT:
                         record[AI_FILL_STATUS_KEY] = AI_FILL_FAILED
+                    failed_count += 1
                     msg = result.error_message or "这份资料未能自动识别，请手填"
                     failures[msg] = failures.get(msg, 0) + 1
+                # 未生成的记录也放入「AI重填」板块，主列表只保留格式正确的资料。
+                self._move_to_refill(record)
         # 即使没有成功草稿，也要把“格式不正确”的失败状态写入历史，预填过滤与 AI重填才能跨会话生效。
         saved = self._save_history_or_warn() if results else True
         self._refresh_history_tree()
@@ -3962,7 +4273,7 @@ class ChuandengUploaderApp:
             progress_text = "格式不正确"
         else:
             progress_text = "需手填"
-        self._set_progress(100 if ok_count and not invalid_count else 0, progress_text)
+        self._set_progress(100 if ok_count and not invalid_count and not failed_count else 0, progress_text)
         lines = []
         if ok_count:
             lines.append(
@@ -3972,47 +4283,58 @@ class ChuandengUploaderApp:
             if cached_count:
                 lines.append(f"其中 {cached_count} 份来自本机缓存。")
         if invalid_count:
-            lines.append(f"AI 返回格式不正确：{invalid_count} 份（不会带入上传页）。")
-            lines.append("可点「AI重填」只把这些格式不正确的资料重新发给 AI 填写。")
+            lines.append(f"AI 返回格式不正确：{invalid_count} 份（不会带入上传页），已放入「AI重填」板块。")
+            lines.append("可在「AI重填」板块选择这些资料再次重填。")
         if ok_count:
+            if origin in ("refill", "history"):
+                lines.append(f"重填成功的 {ok_count} 份资料已追加放入「本次上传内容」板块。")
             lines.append("点「打开上传页并预填」只会填入格式正确的文件（及未使用 AI 的资料），核对后再提交。"
-                         if invalid_count else "点「打开上传页并预填」带出草稿，核对后再提交。")
+                         if invalid_count or failed_count else "点「打开上传页并预填」带出草稿，核对后再提交。")
         if prompt_tokens or completion_tokens:
             usage_text = f"用量：{prompt_tokens} 输入 / {completion_tokens} 输出 tokens。"
             if cache_hit_tokens:
                 usage_text += f"服务端缓存命中 {cache_hit_tokens} tokens。"
             lines.append(usage_text)
         if failures:
-            lines.append("其他原因未生成（需手工填写）：")
+            lines.append(f"其他原因未生成：{failed_count} 份（已放入「AI重填」板块，可重试或手填）：")
             lines.extend(f"· {msg}（{count} 份）" for msg, count in list(failures.items())[:6])
-        remaining_invalid = sum(1 for record in self.current_records if ai_fill_status(record) == AI_FILL_INVALID_FORMAT)
-        if failures and remaining_invalid and not invalid_count:
-            lines.append(f"仍有 {remaining_invalid} 份格式不正确的资料未重填成功，可稍后再次点「AI重填」。")
+        remaining_refill = sum(1 for record in self.refill_records if is_refill_pending(record))
+        if failures and remaining_refill and not invalid_count:
+            lines.append(f"仍有 {remaining_refill} 份未成功生成的资料未重填成功，可稍后再次点「AI重填」。")
         if not saved:
             lines.append("AI 填写结果未能保存到本机历史。")
         if ok_count:
-            title = "AI重填完成" if refilling else "AI 草稿已生成"
+            if origin == "history":
+                title = "AI填写完成"
+            else:
+                title = "AI重填完成" if refilling else "AI 草稿已生成"
         elif invalid_count:
             title = "AI 返回格式不正确"
         else:
             title = "AI 未生成草稿"
         messagebox.showinfo(title, "\n".join(lines), parent=self.root)
-        if ok_count and invalid_count:
-            self._set_status(f"AI 完成：格式正确 {ok_count} 份，格式不正确 {invalid_count} 份；格式不正确的可点「AI重填」。")
+        if ok_count and (invalid_count or failed_count):
+            self._set_status(
+                f"AI 完成：格式正确 {ok_count} 份，未成功 {invalid_count + failed_count} 份已放入「AI重填」板块。")
         elif ok_count:
-            self._set_status(("AI重填完成：" if refilling else "AI 草稿已生成：")
-                             + f"{ok_count} 份格式正确，请核对。" + ("仍有格式不正确的资料可再次重填。" if refilling and any(ai_fill_status(r) == AI_FILL_INVALID_FORMAT for r in self.current_records) else ""))
+            prefix = (
+                "AI填写完成：" if origin == "history"
+                else ("AI重填完成：" if refilling or origin == "refill" else "AI 草稿已生成：")
+            )
+            appended = "已追加到「本次上传内容」。" if origin in ("refill", "history") else ""
+            more = "仍有未成功生成的资料可再次重填。" if remaining_refill else ""
+            self._set_status(prefix + f"{ok_count} 份格式正确，请核对。" + appended + more)
         elif invalid_count:
-            self._set_status(f"AI 返回格式不正确：{invalid_count} 份暂不预填，可点「AI重填」。")
-        elif remaining_invalid:
-            self._set_status(f"AI重填未成功：{remaining_invalid} 份格式不正确的资料仍可再次点「AI重填」。")
+            self._set_status(f"AI 返回格式不正确：{invalid_count} 份已放入「AI重填」板块，暂不预填。")
+        elif remaining_refill:
+            self._set_status(f"AI重填未成功：{remaining_refill} 份未成功生成的资料仍在「AI重填」板块，可再次重填。")
         else:
             self._set_status("AI 未生成草稿。")
 
     def _open_submit_page(self) -> None:
-        """打开上传页，并把「本次上传内容」的链接和标题一起填进去。"""
+        """打开上传页，并把本次上传与 AI重填中可手填的链接和标题一起填进去。"""
         records = [
-            record for record in self.current_records
+            record for record in list(self.current_records) + list(self.refill_records)
             if isinstance(record, dict) and str(record.get("url") or "").strip()
         ]
         if not records:
@@ -4031,10 +4353,10 @@ class ChuandengUploaderApp:
                 messagebox.showinfo(
                     "格式不正确的文件暂不预填",
                     f"选中的 {skipped_invalid} 份资料 AI 返回格式不正确，本次不会填入上传页。\n\n"
-                    "请先在主窗口点「AI重填」，重填并返回格式正确后再预填。",
+                    "请先在主窗口「AI重填」板块选择后重填，返回格式正确后再预填。",
                     parent=parent,
                 )
-                self._set_status("AI 返回格式不正确的文件不会预填，请先点「AI重填」。")
+                self._set_status("AI 返回格式不正确的文件不会预填，请先在「AI重填」板块重填。")
             else:
                 messagebox.showinfo(
                     "没有可填的链接",
@@ -4056,7 +4378,7 @@ class ChuandengUploaderApp:
                 "已跳过格式不正确的文件",
                 f"选中的资料里有 {skipped_invalid} 份 AI 返回格式不正确，本次不会填入上传页；"
                 f"其余 {len(rows)} 条照常填入。\n\n"
-                "格式不正确的资料请先在主窗口点「AI重填」，成功后再预填。",
+                    "格式不正确的资料请先在主窗口「AI重填」板块重填，成功后再预填。",
                 parent=parent,
             )
         if assist_dropped:
@@ -4117,7 +4439,8 @@ class ChuandengUploaderApp:
         width = max(self._px(WINDOW_WIDTH), self.root.winfo_reqwidth())
         height = max(self._px(WINDOW_HEIGHT), self.root.winfo_reqheight())
         max_width = max(self._px(600), screen_w - self._px(40))
-        max_height = max(self._px(480), screen_h - self._px(80))
+        # 主窗口新增了「AI重填」板块；在 1366×768 / 1536×864 等常见屏幕上留出 56px 系统边距即可放下。
+        max_height = max(self._px(480), screen_h - self._px(56))
         width = min(width, max_width)
         height = min(height, max_height)
 

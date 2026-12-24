@@ -127,6 +127,13 @@ class UploaderUiTests(unittest.TestCase):
         self.assertIsNone(app.repo_entry)
         self.assertIsNone(app.verify_button)
         self.assertFalse(hasattr(app, "advanced_button"))
+        # task_11：左上角 logo 改为图形图标，标题改为完整名称，图标与文字只在一行。
+        self.assertEqual(str(app.brand_title_label.cget("text")), "传灯·GitHub&AI资料上传助手")
+        self.assertEqual(str(app.brand_logo.cget("text")), "")
+        self.assertTrue(str(app.brand_logo.cget("image")))
+        self.assertEqual(int(app.brand_logo.grid_info()["row"]), 0)
+        self.assertEqual(int(app.brand_title_label.grid_info()["row"]), 0)
+        self.assertEqual(int(app.brand_logo.grid_info()["rowspan"]), 1)
         self.assertIn("设置", str(app.settings_button.cget("text")))
         self.assertEqual(int(app.settings_button.grid_info()["column"]), 2)
         self.assertEqual(int(app.help_button.grid_info()["column"]), 1)
@@ -134,14 +141,32 @@ class UploaderUiTests(unittest.TestCase):
         button_texts = [str(w.cget("text")) for w in _walk(self.root) if isinstance(w, up.ttk.Button)]
         self.assertIn("使用说明", button_texts)
         self.assertIn("⚙  设置", button_texts)
-        for forbidden in ("AI 助手设置", "高级设置（一般不用改）", "连接 GitHub", "创建/检查仓库", "清空列表", "上传到 GitHub"):
-            if forbidden in ("清空列表", "上传到 GitHub"):
-                self.assertIn(forbidden, button_texts)  # 上传操作仍留在主窗
-            else:
-                self.assertNotIn(forbidden, button_texts)
+        for forbidden in (
+            "AI 助手设置", "高级设置（一般不用改）", "连接 GitHub", "创建/检查仓库",
+            "上传到 GitHub", "AI 填写资料", "复制链接", "打开链接", "删除记录",
+            "AI 智筛设置", "启用 AI 智筛",
+        ):
+            self.assertNotIn(forbidden, button_texts)
+        for expected in (
+            "清空列表", "上传到GitHub", "AI填写资料", "打开上传页并预填", "历史上传记录", "AI重填",
+        ):
+            self.assertIn(expected, button_texts)
         # 主窗仍保留核心上传/历史操作与进度条，不是简单隐藏功能。
-        for attr in ("select_button", "upload_button", "ai_generate_button", "submit_button", "batch_history_button", "progress_bar", "history_tree", "status_label"):
+        for attr in (
+            "select_button", "upload_button", "ai_generate_button", "submit_button", "ai_refill_button",
+            "batch_history_button", "progress_bar", "batch_progress_bar", "upload_count_var",
+            "history_tree", "refill_tree", "refill_card", "status_label",
+        ):
             self.assertTrue(hasattr(app, attr), attr)
+        for gone in ("copy_history_button", "open_history_button", "delete_history_button", "split_archive_check"):
+            self.assertFalse(hasattr(app, gone), gone)
+        # task_12：上传到GitHub 回到上传资料卡；其余主操作仍在「本次上传内容」卡片右侧。
+        history_widgets = list(_walk(app.history_card))
+        self.assertIn(app.upload_button, list(_walk(app.upload_card)))
+        self.assertNotIn(app.upload_button, history_widgets)
+        for widget in (app.ai_generate_button, app.submit_button, app.batch_history_button):
+            self.assertIn(widget, history_widgets)
+        self.assertIn(app.ai_refill_button, list(_walk(app.refill_card)))
         # task_4：截图指定的「上传成功后…」提示 + 只读结果框 + 大复制按钮整块已删除。
         for attr in ("copy_button", "result_entry", "result_title_label", "result_var", "result_title_var"):
             self.assertFalse(hasattr(app, attr), attr)
@@ -150,7 +175,8 @@ class UploaderUiTests(unittest.TestCase):
         self.assertNotIn("复制下载链接", all_text)
         self.assertNotIn("文件直接上传到你的 GitHub 仓库，不经过传灯服务器", all_text)
         self.assertNotIn("账号与仓库可在 设置 中更改", all_text)
-        self.assertIn("拆分 ZIP 内的 PDF（默认整包上传）", all_text)
+        # 拆分 ZIP 内的 PDF 选项已从主窗移入设置，主窗不显示。
+        self.assertNotIn("拆分 ZIP 内的 PDF（默认整包上传）", all_text)
         self.assertIn("打开上传页并预填", all_text)
 
     def test_settings_dialog_has_all_three_tabs_and_holds_all_config_widgets(self):
@@ -169,13 +195,19 @@ class UploaderUiTests(unittest.TestCase):
         self.assertEqual(win, app.verify_button.winfo_toplevel())
         self.assertEqual(win, app.repo_button.winfo_toplevel())
         texts = _texts(win)
-        for expected in ("连接 GitHub", "创建 / 检查仓库", "清除本机令牌", "清除 Key", "取消", "保存设置"):
+        for expected in (
+            "连接 GitHub", "创建 / 检查仓库", "清除本机令牌", "清除 Key", "取消", "保存设置",
+            "AI辅助助手api_key配置", "拆分 ZIP 内的 PDF（默认整包上传）",
+        ):
             self.assertIn(expected, texts)
+        self.assertNotIn("启用 AI 辅助", texts)
         self.assertEqual(app._settings_base_var.get(), ai_assist.DEFAULT_BASE_URL)
         self.assertEqual(app._settings_model_var.get(), ai_assist.DEFAULT_MODEL)
         self.assertEqual(app._settings_tag_var.get(), "v1.0")
         self.assertEqual(app._settings_title_var.get(), "传灯文件上传")
-        self.assertTrue(app._settings_enabled_var is not None)
+        self.assertFalse(hasattr(app, "_settings_enabled_var"))
+        self.assertIsNotNone(app._settings_split_var)
+        self.assertEqual(app._settings_split_var.get(), False)
         # 打开指定页并复用同一个窗口（不叠加弹窗）。
         app._open_settings("ai")
         self.root.update()
@@ -192,9 +224,9 @@ class UploaderUiTests(unittest.TestCase):
         app._open_settings("ai")
         self.root.update()
         app.repo_var.set("paper-notes")
-        app._settings_enabled_var.set(True)
         app._settings_base_var.set(ai_assist.DEEPSEEK_BASE_URL)
         app._settings_model_var.set(ai_assist.DEEPSEEK_MODEL)
+        app._settings_split_var.set(True)
         fake_key = "sk-fake-ui-settings-only"
         app._settings_key_var.set(fake_key)
         app._settings_tag_var.set("v2.3")
@@ -208,6 +240,8 @@ class UploaderUiTests(unittest.TestCase):
         cfg = json.loads(up.CONFIG_PATH.read_text(encoding="utf-8"))
         self.assertEqual(cfg["repo_name"], "paper-notes")
         self.assertEqual(cfg["ai"], {"provider": "deepseek", "enabled": True, "base_url": ai_assist.DEEPSEEK_BASE_URL, "model": ai_assist.DEEPSEEK_MODEL})
+        self.assertTrue(cfg[up.SPLIT_ZIP_CONFIG_KEY])
+        self.assertTrue(app.split_archive_var.get())
         raw_config = up.CONFIG_PATH.read_text(encoding="utf-8")
         self.assertNotIn(fake_key, raw_config)
         self.assertEqual(app.ai_key, fake_key)
@@ -220,7 +254,7 @@ class UploaderUiTests(unittest.TestCase):
         self.assertFalse(app._tag_auto)
         self.assertFalse(app._title_auto)
 
-    def test_save_blocks_unverified_token_and_disabling_ai_does_not_require_key(self):
+    def test_save_blocks_unverified_token_and_ai_is_enabled_by_default_without_toggle(self):
         app = self.make_app()
         app._open_settings("github")
         self.root.update()
@@ -232,9 +266,8 @@ class UploaderUiTests(unittest.TestCase):
         self.assertEqual(warn.call_args.args[0], "GitHub 令牌尚未验证")
         self.assertIsNotNone(app._settings_window)
         self.assertFalse(up.CONFIG_PATH.exists())
-        # 清空未验证令牌并关闭 AI 后，可正常保存上传参数。
+        # 清空未验证令牌后即可保存；现在没有启用开关，AI 默认启用但没填 Key 也允许保存上传参数。
         app.token_var.set("")
-        app._settings_enabled_var.set(False)
         app._settings_tag_var.set("v9.0")
         app._settings_title_var.set("只改上传参数")
         app._settings_key_var.set("")
@@ -244,7 +277,9 @@ class UploaderUiTests(unittest.TestCase):
         self.assertFalse(err.called)
         self.assertIsNone(app._settings_window)
         cfg = json.loads(up.CONFIG_PATH.read_text(encoding="utf-8"))
-        self.assertFalse(cfg["ai"]["enabled"])
+        self.assertTrue(cfg["ai"]["enabled"])
+        self.assertTrue(app.ai_settings.enabled)
+        self.assertFalse(cfg[up.SPLIT_ZIP_CONFIG_KEY])
         self.assertTrue(cfg["ai"]["base_url"].startswith("https://"))
         self.assertEqual(cfg["repo_name"], up.DEFAULT_REPO)
         self.assertEqual(app.tag_var.get(), "v9.0")
@@ -355,6 +390,10 @@ class UploaderUiTests(unittest.TestCase):
         self.assertEqual(len(app.current_records), 1)
         self.assertEqual(app.current_records[0]["file_name"], "upload-sample.md")
         self.assertEqual(app.current_records[0]["url"], uploaded["browser_download_url"])
+        self.assertTrue(app.current_records[0].get(up.UPLOAD_BATCH_KEY))
+        self.assertEqual(str(app.upload_button.cget("text")), "上传到GitHub")
+        self.assertEqual(app.upload_count_var.get(), "已上传 1/1 个文件")
+        self.assertAlmostEqual(float(app.batch_progress_var.get()), 100.0)
         self.assertEqual(upload_mock.call_count, 1)
         self.assertIn("已上传 1 个文件", app.status_var.get())
         self.assertEqual(info_calls[0][0], "上传成功")

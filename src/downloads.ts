@@ -4,11 +4,27 @@ import type { Env } from './env';
 const DEV_SIDECAR_KEY = 'dev-sidecar/dev-sidecar-2.3.5-x64.zip';
 const DEV_SIDECAR_NAME = 'dev-sidecar.zip';
 /** 带第一页预览渲染依赖的上传助手较大（超过静态资产单文件上限），可由 R2 托管。 */
-export const UPLOADER_ARCHIVE_KEY = 'uploader/chuandeng-uploader-20261222-ai-refill.zip';
+export const UPLOADER_ARCHIVE_KEY = 'uploader/chuandeng-uploader-20261224-task12-fix1.zip';
+/** 上一版保留，旧链接仍可下载。 */
+const PREV_UPLOADER_ARCHIVE_KEY = 'uploader/chuandeng-uploader-20261224-task12.zip';
+const LEGACY_UPLOADER_ARCHIVE_KEY = 'uploader/chuandeng-uploader-20261224-task11.zip';
 
 const DOWNLOADS: Record<string, { key: string; filename: string }> = {
   '/downloads/dev-sidecar.zip': { key: DEV_SIDECAR_KEY, filename: DEV_SIDECAR_NAME },
   '/downloads/chuandeng-uploader.zip': { key: UPLOADER_ARCHIVE_KEY, filename: 'chuandeng-uploader.zip' },
+  // 固定路径曾被边缘缓存过一份回退 HTML；带版本的站内路径不经过旧缓存，默认下载改用这个。
+  '/downloads/chuandeng-uploader-20261224-task12.zip': {
+    key: PREV_UPLOADER_ARCHIVE_KEY,
+    filename: 'chuandeng-uploader.zip',
+  },
+  '/downloads/chuandeng-uploader-20261224-task12-fix1.zip': {
+    key: UPLOADER_ARCHIVE_KEY,
+    filename: 'chuandeng-uploader.zip',
+  },
+  '/downloads/chuandeng-uploader-20261224-task11.zip': {
+    key: LEGACY_UPLOADER_ARCHIVE_KEY,
+    filename: 'chuandeng-uploader.zip',
+  },
 };
 
 function notFound(): Response {

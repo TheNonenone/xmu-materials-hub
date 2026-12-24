@@ -58,10 +58,9 @@ const routes: Route[] = [
 
   // 浏览
   { method: 'GET', path: '/api/materials', handler: materials.listMaterials },
-  { method: 'POST', path: '/api/materials/ai-candidates', handler: materials.listAiCandidates },
   { method: 'POST', path: '/api/materials/ai-screen', handler: materials.screenWithWorkersAi },
+  { method: 'POST', path: '/api/materials/ai-screen/glm', handler: materials.screenWithGlmOfficial },
   { method: 'GET', path: '/api/materials/ai-screen/cache', handler: materials.getAiScreenCache },
-  { method: 'POST', path: '/api/materials/ai-screen/cache', handler: materials.saveAiScreenCache },
   { method: 'GET', path: '/api/courses', handler: materials.courseSuggest },
   { method: 'GET', path: '/api/courses/:code', handler: materials.coursePage },
   { method: 'GET', path: '/api/me/stats', handler: userStats.myStats },
@@ -152,8 +151,8 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   // 预览图可由上传助手上传到分享者自己的 GitHub Release；只允许 GitHub 图片域。
   "img-src 'self' data: https://github.com https://*.githubusercontent.com",
-  // 浏览器只直连默认主通道 DeepSeek 官方（用户自带 Key）；Worker AI 免费通道经同源 Worker 调用，不暴露平台 Key。
-  "connect-src 'self' https://challenges.cloudflare.com https://api.deepseek.com",
+  // 所有 AI 智筛通道（GLM 官方 / Worker AI）都在同源 Worker 内调用，浏览器不直连模型、不接触平台 Key。
+  "connect-src 'self' https://challenges.cloudflare.com",
   "frame-src https://challenges.cloudflare.com",
   "font-src 'self'",
   "base-uri 'self'",
@@ -230,7 +229,7 @@ export default {
       return withHeaders(await serveDownload(request, env, url.pathname), url);
     }
     // 上传助手带预览渲染组件后超过静态资产大小上限：R2 有新版时由 R2 直出；否则继续走静态旧包/自定义外链兜底。
-    if (url.pathname === '/downloads/chuandeng-uploader.zip' && env.DOWNLOADS) {
+    if (url.pathname.startsWith('/downloads/chuandeng-uploader') && env.DOWNLOADS) {
       try {
         if (await env.DOWNLOADS.head(UPLOADER_ARCHIVE_KEY)) {
           return withHeaders(await serveDownload(request, env, url.pathname), url);

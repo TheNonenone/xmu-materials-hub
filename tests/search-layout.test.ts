@@ -24,4 +24,10 @@ describe('找资料页结果切换按钮布局', () => {
     expect(buttons).toMatch(/font-size:\s*15px/);
     expect(buttons).toMatch(/font-weight:\s*600/);
   });
+
+  it('AI 结果时间使用加粗的强调色，不再附加「北京时间」文字', () => {
+    const time = rulesFor('.ai-result-generated .ai-result-time').join('\n');
+    expect(time).toMatch(/font-weight:\s*700/);
+    expect(time).toMatch(/color:\s*var\(--ink\)/);
+  });
 });

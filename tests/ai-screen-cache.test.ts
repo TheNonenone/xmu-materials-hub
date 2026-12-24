@@ -3,7 +3,6 @@ import type { ApiContext, Env } from '../src/env';
 import type { SubmissionListRow } from '../src/db/map';
 import type {
   AiScreenCacheResponse,
-  AiScreenCacheSaveResponse,
   AiWorkerScreenResponse,
 } from '../shared/ai-screening';
 import { aiScreenCacheKey, parseAiScreenScope } from '../shared/ai-screen-cache';
@@ -12,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
   listPublished: vi.fn(),
   rerank: vi.fn(),
+  glmRerank: vi.fn(),
   consume: vi.fn(),
 }));
 
@@ -25,9 +25,13 @@ vi.mock('../src/ai/workers-ai', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/ai/workers-ai')>();
   return { ...actual, rerankWithWorkersAi: mocks.rerank };
 });
+vi.mock('../src/ai/glm-official', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/ai/glm-official')>();
+  return { ...actual, rerankWithGlmOfficial: mocks.glmRerank };
+});
 
 import { readAiScreenCache, sanitizeAiScreenMatches, writeAiScreenCache } from '../src/ai/screen-cache';
-import { getAiScreenCache, saveAiScreenCache, screenWithWorkersAi } from '../src/api/materials';
+import { getAiScreenCache, screenWithGlmOfficial, screenWithWorkersAi } from '../src/api/materials';
 
 function submissionRow(overrides: Partial<SubmissionListRow> = {}): SubmissionListRow {
   return {
@@ -181,7 +185,11 @@ class FakeD1 {
 }
 
 function envWith(db: FakeD1): Env {
-  return { DB: db.asD1(), KV: {} as KVNamespace } as unknown as Env;
+  return {
+    DB: db.asD1(),
+    KV: {} as KVNamespace,
+    GLM_API_KEY: 'fake-glm-key-for-tests-never-real',
+  } as unknown as Env;
 }
 
 function apiContext(
@@ -294,23 +302,23 @@ describe('D1 共享缓存：最近一次成功结果、跨用户读取与安全�
     expect(readByAnotherUser!.items[0]!.item.title).toBe('大学物理 期末复习提纲');
     expect(readByAnotherUser!.items[0]!.reason).not.toMatch(/[<>]/);
 
-    // DeepSeek BYOK 的更新结果覆盖同一条 Worker 结果；不保存历史版本。
+    // GLM 官方通道的更新结果覆盖同一条 Worker 结果；不保存历史版本。
     const secondAt = firstAt + 300;
     expect(await writeAiScreenCache(env, scope, {
       matches: [{ id: 'm2', reason: '第二轮新依据' }],
       total: 35,
       eligible: 35,
       recalled: 48,
-      provider: 'deepseek',
-      model: 'deepseek-flash',
+      provider: 'glm',
+      model: 'glm-4.7-flash',
       generated_at: secondAt,
     })).toBe(true);
     expect(db.cache.size).toBe(1);
     const latest = await readAiScreenCache(env, scope);
     expect(latest).toMatchObject({
-      provider: 'deepseek',
+      provider: 'glm',
       mode: 'ai_screening',
-      model: 'deepseek-flash',
+      model: 'glm-4.7-flash',
       generated_at: secondAt,
       total: 35,
       recalled: 48,
@@ -364,7 +372,7 @@ describe('D1 共享缓存：最近一次成功结果、跨用户读取与安全�
   });
 });
 
-describe('AI 智筛 API：缓存优先、显式重筛、BYOK 回存校验', () => {
+describe('AI 智筛 API：缓存优先、显式重筛、GLM 官方 / Worker AI', () => {
   it('Worker AI 默认先读共享缓存且不扣次数；显式 refresh:true 才重新精排并覆盖', async () => {
     const db = new FakeD1();
     const row = submissionRow();
@@ -432,104 +440,122 @@ describe('AI 智筛 API：缓存优先、显式重筛、BYOK 回存校验', () =
     expect(readFresh!.items[0]!.reason).toBe('第二轮:重新精排的新依据');
   });
 
-  it('BYOK 回存只接受已发布资料的 id/理由：忽略伪造快照与未发布项，服务端写来源/时间，GET 可共享读取', async () => {
+  it('GLM 官方通道：Worker 内调用、Key 不回传/不落共享缓存，GET 可跨用户共享读取', async () => {
     const db = new FakeD1();
-    db.submissions.set('m1', submissionRow());
-    db.submissions.set('m2', submissionRow({ id: 'm2', status: 'pending', title: '尚未发布，不应进入缓存' }));
+    const row = submissionRow();
+    db.submissions.set('m1', row);
     const env = envWith(db);
-    const saveRes = await saveAiScreenCache(apiContext(env, '/api/materials/ai-screen/cache', {
-      method: 'POST',
-      body: {
-        q: '大物',
-        type: '',
-        form: '',
-        items: [
-          { id: 'm1', reason: '<b>相关</b>\u200b', title: '伪造标题', item: { title: '伪造快照' } },
-          { id: 'm2', reason: '未发布，应忽略' },
-          { id: 'missing', reason: '不存在' },
-          { id: 'm1', reason: '重复应忽略' },
-        ],
-        total: 34,
-        eligible: 35,
-        recalled: 999,
-        provider: 'worker-ai',
-        model: 'evil-model',
-        generated_at: 1,
-        apiKey: 'sk-client-secret-never-store',
-      },
+    mocks.listPublished.mockResolvedValue({ items: [row], total: 1 });
+    mocks.glmRerank.mockResolvedValue([{ ref: 'c1', reason: 'GLM 判定物理提纲符合需求' }]);
+    const bodyIn = { q: '　大物　', type: '', form: '' };
+
+    const res = await screenWithGlmOfficial(apiContext(env, '/api/materials/ai-screen/glm', {
+      method: 'POST', body: bodyIn,
     }));
-    expect(saveRes.status).toBe(200);
-    const saved = await saveRes.json() as AiScreenCacheSaveResponse;
-    expect(saved.result).toMatchObject({
-      provider: 'deepseek',
-      model: 'deepseek-flash',
-      mode: 'ai_screening',
-      total: 34,
-      eligible: 35,
-      recalled: 80,
-      limit: 80,
+    expect(res.status).toBe(200);
+    const body = await res.json() as AiWorkerScreenResponse;
+    expect(body).toMatchObject({
+      provider: 'glm', mode: 'ai_screening', model: 'glm-4.7-flash',
+      total: 1, eligible: 1, recalled: 1, cached: false,
     });
-    expect(saved.result.generated_at).toBeGreaterThan(1_700_000_000);
-    expect(saved.result.items).toHaveLength(1);
-    expect(saved.result.items[0]!.item.id).toBe('m1');
-    expect(saved.result.items[0]!.item.title).toBe('大学物理 期末复习提纲');
-    expect(saved.result.items[0]!.reason).not.toMatch(/[<>]|\u200b/);
-    expect(saved.result.items[0]!.reason).toContain('相关');
+    expect(body.generated_at).toBeGreaterThan(1_700_000_000);
+    expect(body.items.map((x) => [x.item.id, x.reason])).toEqual([['m1', 'GLM 判定物理提纲符合需求']]);
+    expect(mocks.glmRerank).toHaveBeenCalledTimes(1);
+    const [passedEnv, passedQuery, passedProfiles] = mocks.glmRerank.mock.calls[0]!;
+    expect(passedEnv.GLM_API_KEY).toBe(env.GLM_API_KEY);
+    expect(passedQuery).toBe('大物');
+    expect(passedProfiles.map((p: { ref: string }) => p.ref)).toEqual(['c1']);
+    expect(mocks.rerank).not.toHaveBeenCalled();
+    // GLM 官方通道每次真实调用前做「全站每日 + 每用户」两次 KV 计数。
+    expect(mocks.consume).toHaveBeenCalledTimes(2);
+    expect(mocks.consume.mock.calls.map((c) => c[1])).toEqual(expect.arrayContaining([
+      expect.stringMatching(/^glm-official:global:/),
+      'glm-official:user:u-reader',
+    ]));
     expect(db.cache.size).toBe(1);
     const stored = [...db.cache.values()][0]!;
-    expect(stored.provider).toBe('deepseek');
-    expect(stored.model).toBe('deepseek-flash');
-    expect(stored.generated_at).toBe(saved.result.generated_at);
-    expect(stored.matches_json).not.toContain('伪造');
-    expect(stored.matches_json).not.toContain('sk-client-secret');
-    expect(stored.matches_json).not.toContain('m2');
+    expect(stored.provider).toBe('glm');
+    expect(stored.model).toBe('glm-4.7-flash');
+    expect(stored.matches_json).toContain('GLM 判定物理提纲符合需求');
+    expect(JSON.stringify(stored)).not.toContain(env.GLM_API_KEY!);
+    expect(JSON.stringify(body)).not.toContain(env.GLM_API_KEY!);
+    expect(JSON.stringify(body)).not.toContain('fake-glm-key');
 
-    // 另一位已登录用户只读查询；全角/大小写/空白规范化后仍命中同一键。
-    mocks.requireUser.mockResolvedValue({ id: 'u-b', status: 'active' });
+    // 另一个用户同一查询：默认缓存优先，直接返回保存结果，不再调用 GLM、不扣次数、不再召回。
+    mocks.requireUser.mockResolvedValue({ id: 'u-second', status: 'active' });
+    const hitRes = await screenWithGlmOfficial(apiContext(env, '/api/materials/ai-screen/glm', {
+      method: 'POST', body: { q: '大物', type: '', form: '' },
+    }));
+    const hit = await hitRes.json() as AiWorkerScreenResponse;
+    expect(hit).toMatchObject({ cached: true, generated_at: body.generated_at, provider: 'glm' });
+    expect(mocks.consume).toHaveBeenCalledTimes(2);
+    expect(mocks.glmRerank).toHaveBeenCalledTimes(1);
+    expect(mocks.listPublished).toHaveBeenCalledTimes(1);
+
+    // 只读共享缓存接口（登录可读）同样返回 GLM 来源，规范化后命中同一个键。
+    mocks.requireUser.mockResolvedValue({ id: 'u-c', status: 'active' });
     const getRes = await getAiScreenCache(apiContext(
-      env,
-      `/api/materials/ai-screen/cache?q=${encodeURIComponent('  大物  ')}&type=&form=`,
+      env, `/api/materials/ai-screen/cache?q=${encodeURIComponent('  大物  ')}&type=&form=`,
     ));
     expect(getRes.status).toBe(200);
     const fetched = await getRes.json() as AiScreenCacheResponse;
     expect(fetched.result).toMatchObject({
-      provider: 'deepseek',
-      generated_at: saved.result.generated_at,
-      total: 34,
+      provider: 'glm', model: 'glm-4.7-flash', generated_at: body.generated_at, total: 1,
     });
     expect(fetched.result!.items.map((x) => x.item.id)).toEqual(['m1']);
-    expect(mocks.listPublished).not.toHaveBeenCalled();
-
-    // 合法空结果覆盖旧的命中：同一键仍然只有一行，读取返回空数组而不是旧结果。
-    const emptyRes = await saveAiScreenCache(apiContext(env, '/api/materials/ai-screen/cache', {
-      method: 'POST',
-      body: { q: '大物', type: '', form: '', items: [], total: 34, eligible: 35, recalled: 0 },
-    }));
-    expect(emptyRes.status).toBe(200);
-    expect(db.cache.size).toBe(1);
-    const afterEmpty = await readAiScreenCache(env, parseAiScreenScope({ q: '大物' }));
-    expect(afterEmpty!.items).toEqual([]);
-    expect(afterEmpty!.generated_at).toBeGreaterThanOrEqual(saved.result.generated_at);
+    expect(JSON.stringify(fetched)).not.toContain(env.GLM_API_KEY!);
   });
 
-  it('缺失查询、伪造结构/仅未发布项/超限条目都拒绝，不写坏全局缓存', async () => {
+  it('GLM 官方通道：未配置 Key 或超限时不调用模型；无候选时写合法空结果缓存', async () => {
     const db = new FakeD1();
-    db.submissions.set('m1', submissionRow());
-    db.submissions.set('m2', submissionRow({ id: 'm2', status: 'pending' }));
+    const row = submissionRow();
+    db.submissions.set('m1', row);
     const env = envWith(db);
-    const save = (body: Record<string, unknown>) => saveAiScreenCache(apiContext(env, '/api/materials/ai-screen/cache', {
-      method: 'POST',
-      body,
-    }));
-    await expect(save({ q: '  ', items: [] })).rejects.toMatchObject({ status: 400 });
-    await expect(save({ q: '大物', items: 'bad' })).rejects.toMatchObject({ status: 400 });
-    await expect(save({ q: '大物', items: [{ id: 'm2', reason: '未发布' }] })).rejects.toMatchObject({ status: 400 });
-    await expect(save({ q: '大物', items: [{ title: '没有 id' }] })).rejects.toMatchObject({ status: 400 });
-    await expect(save({
-      q: '大物',
-      items: Array.from({ length: 21 }, (_, i) => ({ id: i === 0 ? 'm1' : `x${i}`, reason: '相关' })),
-    })).rejects.toMatchObject({ status: 400 });
+
+    const noKey = { ...env, GLM_API_KEY: '' } as Env;
+    await expect(screenWithGlmOfficial(apiContext(noKey, '/api/materials/ai-screen/glm', {
+      method: 'POST', body: { q: '大物' },
+    }))).rejects.toMatchObject({ status: 503 });
+    expect(mocks.glmRerank).not.toHaveBeenCalled();
+    expect(mocks.consume).not.toHaveBeenCalled();
+
+    // 全站每日限额用尽：429，且不进入召回/模型调用。
+    mocks.consume.mockResolvedValueOnce({ allowed: false, count: 301 });
+    await expect(screenWithGlmOfficial(apiContext(env, '/api/materials/ai-screen/glm', {
+      method: 'POST', body: { q: '大物' },
+    }))).rejects.toMatchObject({ status: 429 });
+    expect(mocks.glmRerank).not.toHaveBeenCalled();
+
+    // 每人次数用尽：429，且不写缓存。
+    mocks.consume.mockReset();
+    mocks.consume.mockResolvedValueOnce({ allowed: true, count: 1 }).mockResolvedValueOnce({ allowed: false, count: 31 });
+    await expect(screenWithGlmOfficial(apiContext(env, '/api/materials/ai-screen/glm', {
+      method: 'POST', body: { q: '大物' },
+    }))).rejects.toMatchObject({ status: 429 });
+    expect(mocks.glmRerank).not.toHaveBeenCalled();
     expect(db.cache.size).toBe(0);
+
+    // 没有候选：不调模型，缓存合法空结果，其他用户可读到空数组而非报错。
+    mocks.consume.mockReset();
+    mocks.consume.mockResolvedValue({ allowed: true, count: 1 });
+    mocks.listPublished.mockResolvedValue({ items: [], total: 0 });
+    const emptyRes = await screenWithGlmOfficial(apiContext(env, '/api/materials/ai-screen/glm', {
+      method: 'POST', body: { q: '冷门课程', type: '', form: '' },
+    }));
+    expect(emptyRes.status).toBe(200);
+    const empty = await emptyRes.json() as AiWorkerScreenResponse;
+    expect(empty).toMatchObject({ items: [], provider: 'glm', mode: 'ai_screening', recalled: 0, cached: false });
+    expect(mocks.glmRerank).not.toHaveBeenCalled();
+    expect(db.cache.size).toBe(1);
+    const readEmpty = await readAiScreenCache(env, parseAiScreenScope({ q: '冷门课程' }));
+    expect(readEmpty).not.toBeNull();
+    expect(readEmpty!.items).toEqual([]);
+    expect(readEmpty!.provider).toBe('glm');
+
+    // 缺少查询目标 / 非 JSON / 旧的客户端回存 POST 已删除，不写坏全局缓存。
+    await expect(screenWithGlmOfficial(apiContext(env, '/api/materials/ai-screen/glm', {
+      method: 'POST', body: { q: '   ' },
+    }))).rejects.toMatchObject({ status: 400 });
     await expect(getAiScreenCache(apiContext(env, '/api/materials/ai-screen/cache?q='))).rejects.toMatchObject({ status: 400 });
   });
 });

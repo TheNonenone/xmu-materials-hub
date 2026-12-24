@@ -5,7 +5,6 @@ import { MemoryRouter } from 'react-router-dom';
 import App from '../web/src/App';
 import { AuthProvider } from '../web/src/auth';
 import { setPendingPrefill } from '../web/src/lib/uploader-prefill';
-import { clearSearchAiKey } from '../web/src/lib/ai-search';
 
 const user = {
   id: 'u1',
@@ -216,7 +215,6 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  clearSearchAiKey();
   vi.unstubAllGlobals();
   document.documentElement.removeAttribute('data-theme');
 });
@@ -469,7 +467,7 @@ describe('前端页面冒烟测试', () => {
     expect(submit.disabled).toBe(false);
   });
 
-  it('搜索页精简：未配置 AI 时只显示原词结果，不再请求或展示受控别名补充', async () => {
+  it('搜索页精简：未启用时只显示原词结果与「已关闭AI智筛」按钮，不展开通道/Key 配置，也不再出现 DeepSeek 通道', async () => {
     renderAt('/search?q=高数');
     await waitFor(() => expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy());
     expect(screen.getByText('原词结果 · 共 1 条')).toBeTruthy();
@@ -477,8 +475,24 @@ describe('前端页面冒烟测试', () => {
     expect(screen.queryByText('实际检索的受控别名')).toBeNull();
     expect(screen.queryByRole('button', { name: '原词搜索' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'AI智筛' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'AI 智筛设置' })).toBeTruthy();
-    expect(screen.queryByText('AI 智能筛选（可选，用自己的 API）')).toBeNull();
+    const idleButton = screen.getByRole('button', { name: '已关闭AI智筛' });
+    expect(idleButton.getAttribute('aria-pressed')).toBe('false');
+    expect(document.querySelector('.ai-settings')).toBeTruthy();
+    // 按钮右侧不再有解释文字，只保留这一个开关。
+    expect(document.querySelector('.ai-settings')?.textContent?.trim()).toBe('已关闭AI智筛');
+    expect(screen.queryByRole('button', { name: '启用AI智筛' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '停用AI智筛' })).toBeNull();
+    expect(document.body.textContent).not.toContain('DeepSeek');
+    expect(document.body.textContent).not.toContain('AI 智筛设置');
+    expect(document.body.textContent).not.toContain('优先 GLM 官方');
+    expect(document.body.textContent).not.toContain('无需填写 Key');
+    expect(screen.queryByRole('button', { name: 'AI 智筛设置' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '保存并启用' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: '启用 AI 智筛' })).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(document.querySelector('input[type="password"]')).toBeNull();
+    expect(document.querySelector('.ai-settings [aria-expanded]')).toBeNull();
+    expect(screen.queryByText('硅基流动')).toBeNull();
     const urls = vi.mocked(fetch).mock.calls.map(([input]) => {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       return new URL(raw, 'http://127.0.0.1:8787').pathname;
@@ -486,501 +500,437 @@ describe('前端页面冒烟测试', () => {
     expect(urls).not.toContain('/api/materials/related');
   });
 
-  it('DeepSeek 主通道：搜索后显示「原词搜索」「AI智筛」两个按钮并切换结果，成功结果回存；清除 Key 后仍可查看此前结果', async () => {
-    const aiCalls: { url: string; init?: RequestInit }[] = [];
-    const candidateBodies: Record<string, unknown>[] = [];
-    const cacheSaveBodies: Record<string, unknown>[] = [];
-    const paths: string[] = [];
-    const fakeKey = 'sk-browser-test-only';
-    const aiHit = { ...material, id: 'm-ai', title: 'AI 判定命中的微积分资料' };
-    const aiMiss = { ...material, id: 'm-no', title: '不相关的线性代数试卷' };
-    const baseGeneratedAt = Math.floor(new Date('2026-12-21T03:45:00+08:00').getTime() / 1000);
+  it('「已关闭AI智筛」是一键开关：不弹任何详细配置；没有查询时不调用接口，随后搜索时默认走 Worker AI 免费通道', async () => {
+    const aiCalls: string[] = [];
+    const glmPosts: Record<string, unknown>[] = [];
+    const workerPosts: Record<string, unknown>[] = [];
+    const externalCalls: string[] = [];
+    const aiHit = { ...material, id: 'm-worker', title: 'Worker AI 免费通道命中的微积分资料' };
+    const generatedAt = Math.floor(new Date('2026-12-21T03:45:00+08:00').getTime() / 1000);
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      if (raw.startsWith('https://api.deepseek.com/')) {
-        aiCalls.push({ url: raw, init });
-        return json({ choices: [{ message: { content: '{"matches":[{"ref":"c1","reason":"标题与简介符合微积分复习需求"},{"ref":"c99","reason":"伪造的编号"}]}' } }] });
+      if (raw.startsWith('https://')) {
+        externalCalls.push(raw);
+        throw new Error('浏览器不应直连外部 AI 服务');
       }
       const url = new URL(raw, 'http://127.0.0.1:8787');
-      paths.push(url.pathname);
-      const bodyText = typeof init?.body === 'string' ? init.body : '';
-      expect(bodyText).not.toContain(fakeKey);
-      if (url.pathname === '/api/materials/ai-screen/cache') {
-        if ((init?.method ?? 'GET') === 'GET') return json({ result: null });
-        const saveBody = JSON.parse(bodyText || '{}') as Record<string, unknown>;
-        cacheSaveBodies.push(saveBody);
-        const saveNo = cacheSaveBodies.length;
-        return json({
-          result: {
-            items: [{ ref: 'c1', item: aiHit, reason: '标题与简介符合微积分复习需求' }],
-            total: saveBody.total,
-            eligible: saveBody.eligible,
-            recalled: saveBody.recalled,
-            limit: 80,
-            model: 'deepseek-flash',
-            mode: 'ai_screening',
-            provider: 'deepseek',
-            generated_at: baseGeneratedAt + (saveNo - 1) * 60,
-          },
-        });
+      const method = init?.method ?? 'GET';
+      if (url.pathname.startsWith('/api/materials/ai-screen')) {
+        aiCalls.push(`${method} ${url.pathname}`);
       }
-      if (url.pathname === '/api/materials/ai-candidates') {
-        candidateBodies.push(JSON.parse(bodyText || '{}') as Record<string, unknown>);
-        return json({
-          candidates: [
-            { ref: 'c1', item: aiHit, profile: { ref: 'c1', title: aiHit.title, type: '笔记', course: '高等数学 A · math101', college: '数学科学学院', tags: ['微积分', '期末'], description: '按章节整理极限与微积分速成要点。' } },
-            { ref: 'c2', item: aiMiss, profile: { ref: 'c2', title: aiMiss.title, type: '试卷', course: '线性代数 · math102', college: '数学科学学院', tags: ['期末'], description: '线代历年真题。' } },
-          ],
-          total: 2,
-          eligible: 200,
-          recalled: 2,
-          limit: 80,
-          mode: 'ai_screening',
-        });
+      if (url.pathname === '/api/materials/ai-screen/cache' && method === 'GET') return json({ result: null });
+      if (url.pathname === '/api/materials/ai-screen/glm') {
+        glmPosts.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        throw new Error('Worker AI 成功时不应调用 GLM 官方');
       }
-      return route(url);
-    }));
-    renderAt('/search?q=高数');
-    await waitFor(() => expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy());
-    expect(aiCalls).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'AI 智筛设置' }));
-    const deepRadio = screen.getByRole('radio', { name: /DeepSeek 官方/ }) as HTMLInputElement;
-    const workerRadio = screen.getByRole('radio', { name: /Worker AI/ }) as HTMLInputElement;
-    expect(deepRadio.checked).toBe(true);
-    expect(workerRadio.checked).toBe(false);
-    expect(screen.queryByRole('radio', { name: /硅基流动/ })).toBeNull();
-    expect(document.body.textContent).not.toContain('硅基流动');
-    fireEvent.change(screen.getByLabelText('DeepSeek API Key'), { target: { value: fakeKey } });
-    fireEvent.click(screen.getByRole('button', { name: '保存并启用' }));
-    await waitFor(() => expect(aiCalls).toHaveLength(1));
-    // 启用后搜索页出现两个按钮，默认停在原词结果；点击 AI智筛才展示 AI 结果。
-    expect((screen.getByRole('button', { name: '原词搜索' }) as HTMLButtonElement).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: /AI 智筛结果/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'AI智筛' }));
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 智筛结果（1 条）' })).toBeTruthy());
-    expect(screen.getByText('AI 判定命中的微积分资料')).toBeTruthy();
-    expect(screen.queryByText('不相关的线性代数试卷')).toBeNull();
-    expect(screen.getByText(/依据：.*标题与简介符合微积分复习需求/)).toBeTruthy();
-    expect(screen.getByText('从 2 条候选中筛出 1 条，可能漏选或误判。')).toBeTruthy();
-    expect(screen.getByText(/结果生成于 2026-12-21 03:45（北京时间）/)).toBeTruthy();
-    expect(screen.queryByText('此前结果')).toBeNull();
-    expect(screen.getByRole('button', { name: '重新 AI 智筛' })).toBeTruthy();
-    expect(screen.queryByText('高数 A 期末复习提纲')).toBeNull();
-    expect((screen.getByRole('button', { name: 'AI智筛' }) as HTMLButtonElement).getAttribute('aria-pressed')).toBe('true');
-    // 点回原词搜索，原词结果与分页照旧，不与 AI 结果混在一起。
-    fireEvent.click(screen.getByRole('button', { name: '原词搜索' }));
-    expect(screen.getByText('原词结果 · 共 1 条')).toBeTruthy();
-    expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: /AI 智筛结果/ })).toBeNull();
-    expect(paths).not.toContain('/api/materials/related');
-    expect(candidateBodies).toHaveLength(1);
-    expect(candidateBodies[0]!.q).toBe('高数');
-    expect('college' in candidateBodies[0]!).toBe(false);
-    expect(JSON.stringify(candidateBodies)).not.toContain(fakeKey);
-    expect(cacheSaveBodies).toHaveLength(1);
-    expect(cacheSaveBodies[0]).toMatchObject({
-      q: '高数',
-      type: '',
-      form: '',
-      items: [{ id: 'm-ai', reason: '标题与简介符合微积分复习需求' }],
-      total: 2,
-      eligible: 200,
-      recalled: 2,
-    });
-    expect(Object.keys((cacheSaveBodies[0]!.items as Record<string, unknown>[])[0]!).sort()).toEqual(['id', 'reason']);
-    expect(JSON.stringify(cacheSaveBodies)).not.toContain(fakeKey);
-    // 用户明确点击“重新 AI 智筛”：绕过本页 10 分钟内存缓存，真实再次请求模型并覆盖共享缓存。
-    fireEvent.click(screen.getByRole('button', { name: 'AI智筛' }));
-    fireEvent.click(screen.getByRole('button', { name: '重新 AI 智筛' }));
-    await waitFor(() => expect(aiCalls).toHaveLength(2));
-    await waitFor(() => expect(screen.getByText(/结果生成于 2026-12-21 03:46（北京时间）/)).toBeTruthy());
-    expect(candidateBodies).toHaveLength(2);
-    expect(cacheSaveBodies).toHaveLength(2);
-    expect(cacheSaveBodies[1]).toMatchObject({
-      q: '高数',
-      items: [{ id: 'm-ai', reason: '标题与简介符合微积分复习需求' }],
-    });
-    expect(screen.getByText('AI 判定命中的微积分资料')).toBeTruthy();
-    expect(screen.queryByText('此前结果')).toBeNull();
-    expect(aiCalls[0]!.url).toBe('https://api.deepseek.com/chat/completions');
-    const requestBody = JSON.parse(String(aiCalls[0]!.init?.body));
-    expect(requestBody.model).toBe('deepseek-flash');
-    expect(requestBody.thinking).toEqual({ type: 'disabled' });
-    expect(requestBody.response_format).toEqual({ type: 'json_object' });
-    expect(requestBody.messages[1].content).toContain('按章节整理极限与微积分速成要点');
-    const aiUserPayload = JSON.parse(requestBody.messages[1].content.slice(requestBody.messages[1].content.indexOf('{')));
-    expect(aiUserPayload.queryAliases).toEqual(['高等数学']);
-    expect(new Headers(aiCalls[0]!.init?.headers).get('authorization')).toBe(`Bearer ${fakeKey}`);
-    expect(String(aiCalls[0]!.init?.body)).not.toContain(fakeKey);
-    expect(document.body.textContent).not.toContain(fakeKey);
-    // 清除 Key 后仅停用再次调用 AI 的能力；刚生成的共享缓存结果仍可查看，并标为“此前结果”。
-    fireEvent.click(screen.getByRole('button', { name: '清除 Key' }));
-    await waitFor(() => expect(screen.getByText('未配置')).toBeTruthy());
-    expect(screen.getByRole('button', { name: '原词搜索' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'AI智筛' })).toBeTruthy();
-    expect(screen.getByText('AI 判定命中的微积分资料')).toBeTruthy();
-    expect(screen.getByText('此前结果')).toBeTruthy();
-    expect(screen.getByText(/结果生成于 2026-12-21 03:46（北京时间）/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: '重新 AI 智筛' })).toBeTruthy();
-    expect(aiCalls).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: '原词搜索' }));
-    expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: /AI 智筛结果/ })).toBeNull();
-  });
-
-  it('只填写 Key 不点保存，直接搜索会自动启用，出现两个按钮并可切到 AI智筛（计网场景）', async () => {
-    const fakeKey = 'sk-browser-test-only';
-    const target = { ...material, id: 'm-net', title: '计算机网络与通信期中试卷及部分答案解析资料包', course_code: 'cl1joas', course_name: '计算机网络' };
-    const aiCalls: RequestInit[] = [];
-    const candidateBodies: Record<string, unknown>[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      if (raw.startsWith('https://api.deepseek.com/')) {
-        aiCalls.push(init ?? {});
-        return json({ choices: [{ message: { content: '{"matches":[{"ref":"c1","reason":"计算机网络即计网，期中试卷符合需求"}]}' } }] });
-      }
-      const url = new URL(raw, 'http://127.0.0.1:8787');
-      const bodyText = typeof init?.body === 'string' ? init.body : '';
-      expect(bodyText).not.toContain(fakeKey);
-      if (url.pathname === '/api/materials') return json({ items: [], total: 0, page: 1, size: 24 });
-      if (url.pathname === '/api/materials/ai-candidates') {
-        candidateBodies.push(JSON.parse(bodyText || '{}') as Record<string, unknown>);
+      if (url.pathname === '/api/materials/ai-screen') {
+        workerPosts.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
         return json({
-          candidates: [{
-            ref: 'c1',
-            item: target,
-            profile: { ref: 'c1', title: target.title, type: '试卷', course: '计算机网络 · cl1joas', college: '信息学院', tags: ['计算机网络', '期中试卷'], description: '计算机网络与通信课程期中复习材料。' },
-          }],
-          total: 34,
-          eligible: 34,
-          recalled: 34,
-          limit: 80,
-          mode: 'ai_screening',
+          items: [{ ref: 'c1', item: aiHit, reason: '标题与简介符合微积分复习需求' }],
+          total: 34, eligible: 34, recalled: 34, limit: 80,
+          model: 'GLM-4.7-Flash', mode: 'worker_ai_rerank', provider: 'worker-ai',
+          generated_at: generatedAt, cached: false,
         });
       }
       return route(url);
     }));
     renderAt('/search');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'AI 智筛设置' })).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'AI 智筛设置' }));
-    fireEvent.change(screen.getByLabelText('DeepSeek API Key'), { target: { value: fakeKey } });
-    expect(screen.getByText('已填写，搜索时自动启用')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('关键词'), { target: { value: '计网' } });
+    const button = await screen.findByRole('button', { name: '已关闭AI智筛' });
+    expect(aiCalls).toEqual([]);
+    fireEvent.click(button);
+    const enabled = await screen.findByRole('button', { name: '已启用AI智筛' });
+    expect(enabled.getAttribute('aria-pressed')).toBe('true');
+    // 一键启用，没有任何可展开的详细配置或输入控件、没有旧通道。
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(document.querySelector('.ai-settings input')).toBeNull();
+    expect(document.querySelector('.ai-settings [aria-expanded]')).toBeNull();
+    expect(screen.queryByText('AI 智筛设置')).toBeNull();
+    expect(document.body.textContent).not.toContain('DeepSeek');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(aiCalls).toEqual([]);
+    expect(workerPosts).toHaveLength(0);
+
+    // 保持启用并提交搜索：缓存未命中 → 默认调用 Worker AI 免费通道；不调用 GLM 官方。
+    fireEvent.change(screen.getByLabelText('关键词'), { target: { value: '高数' } });
     fireEvent.click(screen.getByRole('button', { name: '搜索' }));
-    await waitFor(() => expect(aiCalls).toHaveLength(1));
-    expect(screen.getByRole('button', { name: '原词搜索' })).toBeTruthy();
+    await waitFor(() => expect(workerPosts).toHaveLength(1));
+    expect(workerPosts[0]).toEqual({ q: '高数', type: '', form: '' });
+    expect(glmPosts).toHaveLength(0);
+    expect(externalCalls).toHaveLength(0);
+    expect(screen.getByRole('button', { name: '已启用AI智筛' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'AI智筛' }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 智筛结果（1 条）' })).toBeTruthy());
-    expect(screen.getByText(target.title)).toBeTruthy();
-    expect(screen.getByText(/依据：.*计算机网络即计网/)).toBeTruthy();
-    expect(candidateBodies).toHaveLength(1);
-    expect(candidateBodies[0]).toMatchObject({ q: '计网' });
-    const requestBody = JSON.parse(String(aiCalls[0]!.body));
-    const aiUserPayload = JSON.parse(requestBody.messages[1].content.slice(requestBody.messages[1].content.indexOf('{')));
-    expect(aiUserPayload.query).toBe('计网');
-    expect(aiUserPayload.queryAliases).toEqual(['计算机网络']);
-    expect(String(aiCalls[0]!.body)).not.toContain(fakeKey);
-    expect(document.body.textContent).not.toContain(fakeKey);
+    expect(screen.getByText('Worker AI 免费通道命中的微积分资料')).toBeTruthy();
+
+    // 再点一次停用；已产出的结果仍可查看并标为「此前结果」。
+    fireEvent.click(screen.getByRole('button', { name: '已启用AI智筛' }));
+    const again = await screen.findByRole('button', { name: '已关闭AI智筛' });
+    expect(again.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByText('已停用 AI 智筛。')).toBeNull();
+    expect(screen.getByText('Worker AI 免费通道命中的微积分资料')).toBeTruthy();
+    expect(screen.getByText('此前结果')).toBeTruthy();
   });
 
-  it('Worker AI 免费通道：缓存未命中时自动同源精排；切回主通道停用后仍保留此前结果供查看', async () => {
-    const workerCalls: { url: string; init?: RequestInit }[] = [];
-    const paths: string[] = [];
-    const deepCalls: string[] = [];
-    const workerHit = { ...material, id: 'm-worker', title: 'Worker AI 精排命中的高数资料' };
-    const generatedAt = Math.floor(new Date('2026-12-21T04:10:00+08:00').getTime() / 1000);
+  it('Worker AI 免费通道：启用后自动同源筛选并展示结果；时间加粗且无北京时间/候选计数；重新 AI 智筛带 refresh；停用后保留此前结果，点重筛自动启用', async () => {
+    const workerCalls: { body: Record<string, unknown>; init?: RequestInit }[] = [];
+    const glmCalls: Record<string, unknown>[] = [];
+    const externalCalls: string[] = [];
+    const cacheRequests: string[] = [];
+    const fakeKey = 'sk-browser-test-must-never-be-needed';
+    const aiHit = { ...material, id: 'm-worker', title: 'Worker AI 判定命中的微积分资料' };
+    const baseGeneratedAt = Math.floor(new Date('2026-12-21T03:45:00+08:00').getTime() / 1000);
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      if (raw.startsWith('https://api.deepseek.com/')) {
-        deepCalls.push(raw);
-        throw new Error('Worker AI 通道不应调用 DeepSeek');
+      if (raw.startsWith('https://')) {
+        externalCalls.push(raw);
+        throw new Error('AI 通道必须经同源 Worker，不向浏览器暴露 Key');
       }
       const url = new URL(raw, 'http://127.0.0.1:8787');
-      paths.push(url.pathname);
+      const method = init?.method ?? 'GET';
+      if (url.pathname === '/api/materials/ai-screen/cache') {
+        cacheRequests.push(method);
+        if (method === 'GET') return json({ result: null });
+        throw new Error('客户端不再直接回存 AI 结果');
+      }
       if (url.pathname === '/api/materials/ai-screen') {
-        workerCalls.push({ url: raw, init });
+        expect(method).toBe('POST');
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        workerCalls.push({ body, init });
+        const n = workerCalls.length;
         return json({
-          items: [{ ref: 'c3', item: workerHit, reason: '期末复习资料与高数目标匹配' }],
-          total: 34,
-          eligible: 34,
-          recalled: 34,
-          limit: 80,
-          model: 'GLM-4.7-Flash',
-          mode: 'worker_ai_rerank',
-          provider: 'worker-ai',
-          generated_at: generatedAt,
-          cached: false,
+          items: [{ ref: 'c1', item: aiHit, reason: `Worker 第${n}轮判定：符合微积分复习需求` }],
+          total: 34, eligible: 34, recalled: 34, limit: 80,
+          model: 'GLM-4.7-Flash', mode: 'worker_ai_rerank', provider: 'worker-ai',
+          generated_at: baseGeneratedAt + (n - 1) * 60, cached: false,
         });
+      }
+      if (url.pathname === '/api/materials/ai-screen/glm') {
+        glmCalls.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        throw new Error('Worker AI 成功时不应走 GLM 官方');
       }
       return route(url);
     }));
     renderAt('/search?q=高数');
     await waitFor(() => expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'AI 智筛设置' }));
-    const deepRadio = screen.getByRole('radio', { name: /DeepSeek 官方/ }) as HTMLInputElement;
-    const workerRadio = screen.getByRole('radio', { name: /Worker AI/ }) as HTMLInputElement;
-    expect(deepRadio.checked).toBe(true);
-    expect(workerRadio.checked).toBe(false);
-    expect(screen.queryByRole('radio', { name: /硅基流动/ })).toBeNull();
-    fireEvent.click(workerRadio);
+    expect(workerCalls).toHaveLength(0);
+    expect(glmCalls).toHaveLength(0);
+    expect(document.body.textContent).not.toContain('DeepSeek');
+    expect(document.body.textContent).not.toContain('BigModel API Key');
+    fireEvent.click(screen.getByRole('button', { name: '已关闭AI智筛' }));
     await waitFor(() => expect(workerCalls).toHaveLength(1));
-    expect(workerRadio.checked).toBe(true);
-    expect(deepRadio.checked).toBe(false);
-    expect(screen.getByText('Worker AI 免费通道已启用，无需 Key。')).toBeTruthy();
-    expect((screen.getByRole('checkbox', { name: '启用 AI 智筛' }) as HTMLInputElement).checked).toBe(true);
-    expect(screen.queryByLabelText('DeepSeek API Key')).toBeNull();
-    expect(screen.getByText(/Cloudflare Workers AI 免费额度/)).toBeTruthy();
-    expect(screen.getByText(/用完自动停用/)).toBeTruthy();
-    const workerBody = JSON.parse(String(workerCalls[0]!.init?.body));
-    expect(workerBody).toMatchObject({ q: '高数', type: '', form: '' });
-    expect('refresh' in workerBody).toBe(false);
-    expect(deepCalls).toHaveLength(0);
+    expect(await screen.findByRole('button', { name: '已启用AI智筛' })).toBeTruthy();
+    // 启用后出现「原词搜索」「AI智筛」两个按钮，仍在原词视图，点 AI智筛才展示结果。
+    expect((screen.getByRole('button', { name: '原词搜索' }) as HTMLButtonElement).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: /AI 智筛结果/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'AI智筛' }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 智筛结果（1 条）' })).toBeTruthy());
-    expect(screen.getByText('Worker AI 精排命中的高数资料')).toBeTruthy();
-    expect(screen.getByText('依据：期末复习资料与高数目标匹配')).toBeTruthy();
-    expect(screen.getByText('从 34 条候选中筛出 1 条，可能漏选或误判。')).toBeTruthy();
-    expect(screen.getByText(/结果生成于 2026-12-21 04:10（北京时间）/)).toBeTruthy();
+    expect(screen.getByText('Worker AI 判定命中的微积分资料')).toBeTruthy();
+    expect(screen.getByText(/依据：.*Worker 第1轮判定：符合微积分复习需求/)).toBeTruthy();
+    const generated = document.querySelector('.ai-result-generated') as HTMLElement;
+    expect(generated.textContent).toContain('结果生成于 2026-12-21 03:45');
+    expect(generated.textContent).not.toContain('北京时间');
+    expect(generated.querySelector('strong.ai-result-time')?.textContent).toBe('2026-12-21 03:45');
+    expect(screen.queryByText(/从 34 条候选中筛出/)).toBeNull();
+    expect(document.body.textContent).not.toContain('可能漏选或误判');
+    expect(screen.getByText(/· Worker AI$/)).toBeTruthy();
     expect(screen.queryByText('此前结果')).toBeNull();
     expect(screen.getByRole('button', { name: '重新 AI 智筛' })).toBeTruthy();
-    expect(paths).toContain('/api/materials/ai-screen');
-    expect(paths).not.toContain('/api/materials/ai-candidates');
-    expect(paths).not.toContain('/api/materials/related');
-    expect(document.body.textContent).not.toContain('硅基流动');
-    expect(document.body.textContent).not.toContain('Qwen3-8B');
-    // 切回主通道：AI 停用、等待重新填 DeepSeek Key；成功结果已在共享缓存，仍可查看并显示此前产生日期。
-    fireEvent.click(deepRadio);
-    await waitFor(() => expect(screen.getByLabelText('DeepSeek API Key')).toBeTruthy());
-    expect(screen.getByText('Worker AI 精排命中的高数资料')).toBeTruthy();
+    expect(screen.queryByText('高数 A 期末复习提纲')).toBeNull();
+    expect((screen.getByRole('button', { name: 'AI智筛' }) as HTMLButtonElement).getAttribute('aria-pressed')).toBe('true');
+    // 点击原词搜索可以切回，不与 AI 结果混在一起。
+    fireEvent.click(screen.getByRole('button', { name: '原词搜索' }));
+    expect(screen.getByText('原词结果 · 共 1 条')).toBeTruthy();
+    expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: /AI 智筛结果/ })).toBeNull();
+
+    // 首次自动筛选不带 refresh；同源请求体只有查询/筛选条件，不含任何 Key 或渠道模型参数。
+    expect(workerCalls[0]!.body).toEqual({ q: '高数', type: '', form: '' });
+    expect(Object.keys(workerCalls[0]!.body).sort()).toEqual(['form', 'q', 'type']);
+    expect(JSON.stringify(workerCalls.map((c) => c.body))).not.toContain(fakeKey);
+    expect(glmCalls).toHaveLength(0);
+    expect(externalCalls).toHaveLength(0);
+    expect(document.body.textContent).not.toContain(fakeKey);
+
+    // 明确重新 AI 智筛：带 refresh:true 继续默认请求 Worker AI，更新结果、依据与产生时间。
+    fireEvent.click(screen.getByRole('button', { name: 'AI智筛' }));
+    fireEvent.click(screen.getByRole('button', { name: '重新 AI 智筛' }));
+    await waitFor(() => expect(workerCalls).toHaveLength(2));
+    await waitFor(() => {
+      const node = document.querySelector('.ai-result-generated') as HTMLElement | null;
+      expect(node?.textContent).toContain('结果生成于 2026-12-21 03:46');
+    });
+    expect(workerCalls[1]!.body).toEqual({ q: '高数', type: '', form: '', refresh: true });
+    expect(screen.getByText(/依据：.*Worker 第2轮判定：符合微积分复习需求/)).toBeTruthy();
+    expect(screen.queryByText('此前结果')).toBeNull();
+    expect(glmCalls).toHaveLength(0);
+
+    // 停用：按钮回到「已关闭AI智筛」，不再自动调用；已经产出的结果仍在共享缓存中，继续显示并标为「此前结果」。
+    fireEvent.click(screen.getByRole('button', { name: '已启用AI智筛' }));
+    const idle = await screen.findByRole('button', { name: '已关闭AI智筛' });
+    expect(idle.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByText('Worker AI 判定命中的微积分资料')).toBeTruthy();
     expect(screen.getByText('此前结果')).toBeTruthy();
-    expect(screen.getByText(/结果生成于 2026-12-21 04:10（北京时间）/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: '原词搜索' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'AI智筛' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '重新 AI 智筛' })).toBeTruthy();
-    expect(screen.queryByRole('checkbox', { name: '启用 AI 智筛' })).toBeNull();
-    expect(deepCalls).toHaveLength(0);
-    expect(workerCalls).toHaveLength(1);
+    await waitFor(() => {
+      const node = document.querySelector('.ai-result-generated') as HTMLElement | null;
+      expect(node?.textContent).toContain('结果生成于 2026-12-21 03:46');
+    });
+    expect(workerCalls).toHaveLength(2);
+    // 停用状态下点「重新 AI 智筛」会自动重新启用并真实重筛。
+    fireEvent.click(screen.getByRole('button', { name: '重新 AI 智筛' }));
+    await waitFor(() => expect(workerCalls).toHaveLength(3));
+    await waitFor(() => {
+      const node = document.querySelector('.ai-result-generated') as HTMLElement | null;
+      expect(node?.textContent).toContain('结果生成于 2026-12-21 03:47');
+    });
+    expect(workerCalls[2]!.body).toEqual({ q: '高数', type: '', form: '', refresh: true });
+    expect((await screen.findByRole('button', { name: '已启用AI智筛' })).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText(/依据：.*Worker 第3轮判定：符合微积分复习需求/)).toBeTruthy();
+    expect(screen.queryByText('此前结果')).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(document.querySelector('input[type="password"]')).toBeNull();
+    expect(glmCalls).toHaveLength(0);
+    expect(cacheRequests.every((m) => m === 'GET')).toBe(true);
   });
 
-  it('未启用 AI 的 B 搜索同一关键词也直接看到共享缓存与产生日期；点重筛只提示启用，不调用模型', async () => {
-    const cachedAt = Math.floor(new Date('2026-12-21T02:05:00+08:00').getTime() / 1000);
-    const sharedHit = { ...material, id: 'm-shared', title: 'A 用 AI 智筛留下的大物结果' };
-    const cached = {
-      items: [{ ref: 'c1', item: sharedHit, reason: 'A 此前确认符合大物复习目标' }],
-      total: 34,
-      eligible: 34,
-      recalled: 34,
-      limit: 80,
-      model: 'GLM-4.7-Flash',
-      mode: 'worker_ai_rerank',
-      provider: 'worker-ai',
-      generated_at: cachedAt,
-    };
-    const apiCalls: { method: string; path: string }[] = [];
+  it('Worker AI 免费额度用完（429）后自动切换 GLM 官方通道；重筛时两个通道都带 refresh，且不调用任何外部 AI 域名', async () => {
+    const workerCalls: { body: Record<string, unknown>; init?: RequestInit }[] = [];
+    const glmCalls: { body: Record<string, unknown>; init?: RequestInit }[] = [];
+    const paths: string[] = [];
+    const externalCalls: string[] = [];
+    const glmHit = { ...material, id: 'm-glm', title: 'GLM 官方兜底命中的物理资料' };
+    const generatedAt = Math.floor(new Date('2026-12-21T04:10:00+08:00').getTime() / 1000);
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      if (raw.startsWith('https://api.deepseek.com/')) throw new Error('未启用 AI 不应调用外部模型');
+      if (raw.startsWith('https://')) {
+        externalCalls.push(raw);
+        throw new Error('AI 通道都在同源 Worker 内调用');
+      }
       const url = new URL(raw, 'http://127.0.0.1:8787');
       const method = init?.method ?? 'GET';
-      apiCalls.push({ method, path: url.pathname });
-      if (url.pathname === '/api/materials/ai-screen/cache') {
-        expect(method).toBe('GET');
-        return json({ result: cached });
+      paths.push(url.pathname);
+      if (url.pathname === '/api/materials/ai-screen/cache') return json({ result: null });
+      if (url.pathname === '/api/materials/ai-screen') {
+        expect(method).toBe('POST');
+        workerCalls.push({ body: JSON.parse(String(init?.body ?? '{}')), init });
+        return json({ error: { code: 'RATE_LIMITED', message: 'Worker AI 今日免费额度已用完，请稍后重试' } }, 429);
+      }
+      if (url.pathname === '/api/materials/ai-screen/glm') {
+        expect(method).toBe('POST');
+        glmCalls.push({ body: JSON.parse(String(init?.body ?? '{}')), init });
+        const n = glmCalls.length;
+        return json({
+          items: [{ ref: 'c3', item: glmHit, reason: `GLM 官方第${n}轮兜底依据：与物理复习目标匹配` }],
+          total: 34, eligible: 34, recalled: 34, limit: 80,
+          model: 'glm-4.7-flash', mode: 'ai_screening', provider: 'glm',
+          generated_at: generatedAt + (n - 1) * 60, cached: false,
+        });
       }
       return route(url);
     }));
     renderAt('/search?q=大物');
-    await waitFor(() => expect(screen.getByText('A 用 AI 智筛留下的大物结果')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: '已关闭AI智筛' }));
+    await waitFor(() => expect(workerCalls).toHaveLength(1));
+    await waitFor(() => expect(glmCalls).toHaveLength(1));
+    expect(glmCalls[0]!.body).toEqual({ q: '大物', type: '', form: '' });
+    expect(workerCalls[0]!.body).toEqual({ q: '大物', type: '', form: '' });
+    expect('refresh' in glmCalls[0]!.body).toBe(false);
+    expect('refresh' in workerCalls[0]!.body).toBe(false);
+    expect(await screen.findByText('Worker AI 免费额度已用完，已自动切换 GLM 官方通道。')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'AI智筛' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 智筛结果（1 条）' })).toBeTruthy());
+    expect(screen.getByText('GLM 官方兜底命中的物理资料')).toBeTruthy();
+    expect(screen.getByText(/依据：.*GLM 官方第1轮兜底依据：与物理复习目标匹配/)).toBeTruthy();
+    expect(screen.queryByText(/从 34 条候选中筛出/)).toBeNull();
+    expect(document.body.textContent).not.toContain('可能漏选或误判');
+    expect(screen.getByText(/· GLM 官方$/)).toBeTruthy();
+    expect(screen.queryByText('此前结果')).toBeNull();
+    expect(screen.getByRole('button', { name: '重新 AI 智筛' })).toBeTruthy();
+    expect(paths).toContain('/api/materials/ai-screen/glm');
+    expect(paths).toContain('/api/materials/ai-screen');
+    expect(paths).not.toContain('/api/materials/ai-candidates');
+    expect(paths).not.toContain('/api/materials/related');
+    expect(document.body.textContent).not.toContain('硅基流动');
+    expect(document.body.textContent).not.toContain('DeepSeek');
+
+    // 用户主动重筛：Worker AI 仍 429 后，自动切换的 GLM 官方也必须带 refresh:true 真实重算。
+    fireEvent.click(screen.getByRole('button', { name: '重新 AI 智筛' }));
+    await waitFor(() => expect(workerCalls).toHaveLength(2));
+    await waitFor(() => expect(glmCalls).toHaveLength(2));
+    await waitFor(() => {
+      const node = document.querySelector('.ai-result-generated') as HTMLElement | null;
+      expect(node?.textContent).toContain('结果生成于 2026-12-21 04:11');
+    });
+    expect(glmCalls[1]!.body).toEqual({ q: '大物', type: '', form: '', refresh: true });
+    expect(workerCalls[1]!.body).toEqual({ q: '大物', type: '', form: '', refresh: true });
+    expect(screen.getByText(/依据：.*GLM 官方第2轮兜底依据：与物理复习目标匹配/)).toBeTruthy();
+    expect(screen.queryByText('此前结果')).toBeNull();
+    expect(externalCalls).toHaveLength(0);
+  });
+
+  it('Worker AI 临时失败（非额度）时也回退 GLM 官方，并区分提示措辞', async () => {
+    const workerCalls: Record<string, unknown>[] = [];
+    const glmHit = { ...material, id: 'm-glm-temp', title: 'GLM 临时兜底命中的化学资料' };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url = new URL(raw, 'http://127.0.0.1:8787');
+      if (url.pathname === '/api/materials/ai-screen/cache') return json({ result: null });
+      if (url.pathname === '/api/materials/ai-screen') {
+        workerCalls.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return json({ error: { code: 'UPSTREAM_ERROR', message: 'Worker AI 暂时不可用，请稍后重试' } }, 503);
+      }
+      if (url.pathname === '/api/materials/ai-screen/glm') {
+        return json({
+          items: [{ ref: 'c2', item: glmHit, reason: '与化学复习目标匹配' }],
+          total: 34, eligible: 34, recalled: 34, limit: 80,
+          model: 'glm-4.7-flash', mode: 'ai_screening', provider: 'glm',
+          generated_at: Math.floor(new Date('2026-12-21T05:00:00+08:00').getTime() / 1000), cached: false,
+        });
+      }
+      return route(url);
+    }));
+    renderAt('/search?q=化学');
+    fireEvent.click(await screen.findByRole('button', { name: '已关闭AI智筛' }));
+    expect(await screen.findByText('Worker AI 免费通道暂时不可用，已自动切换 GLM 官方通道。')).toBeTruthy();
+    expect(workerCalls).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'AI智筛' }));
+    await waitFor(() => expect(screen.getByText('GLM 临时兜底命中的化学资料')).toBeTruthy());
+  });
+
+  it('共享缓存优先：未启用 AI 的用户也能看此前结果、来源与产生时间；一键启用不自动重筛，手动重筛才带 refresh 默认调用 Worker AI', async () => {
+    const cachedAt = Math.floor(new Date('2026-12-21T02:05:00+08:00').getTime() / 1000);
+    const sharedHit = { ...material, id: 'm-shared', title: 'A 此前留下的物理复习结果' };
+    const freshAt = cachedAt + 1800;
+    const freshHit = { ...material, id: 'm-fresh', title: '手动重筛后的新物理结果' };
+    const cached = {
+      items: [{ ref: 'c1', item: sharedHit, reason: 'A 此前确认符合物理复习目标' }],
+      total: 34, eligible: 34, recalled: 34, limit: 80,
+      model: 'glm-4.7-flash', mode: 'ai_screening', provider: 'glm', generated_at: cachedAt,
+    };
+    const workerPosts: Record<string, unknown>[] = [];
+    const glmPosts: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      expect(raw.startsWith('https://')).toBe(false);
+      const url = new URL(raw, 'http://127.0.0.1:8787');
+      const method = init?.method ?? 'GET';
+      if (url.pathname === '/api/materials/ai-screen/cache') {
+        expect(method).toBe('GET');
+        return json({ result: cached });
+      }
+      if (url.pathname === '/api/materials/ai-screen') {
+        workerPosts.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return json({
+          items: [{ ref: 'c1', item: freshHit, reason: 'Worker 重新判定为物理目标匹配' }],
+          total: 34, eligible: 34, recalled: 34, limit: 80,
+          model: 'GLM-4.7-Flash', mode: 'worker_ai_rerank', provider: 'worker-ai', generated_at: freshAt, cached: false,
+        });
+      }
+      if (url.pathname === '/api/materials/ai-screen/glm') {
+        glmPosts.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        throw new Error('Worker AI 成功时不应调用 GLM 官方');
+      }
+      return route(url);
+    }));
+    renderAt('/search?q=大物');
+    await waitFor(() => expect(screen.getByText('A 此前留下的物理复习结果')).toBeTruthy());
     expect(screen.getByRole('heading', { name: 'AI 智筛结果（1 条）' })).toBeTruthy();
     expect(screen.getByText('此前结果')).toBeTruthy();
-    expect(screen.getByText(/结果生成于 2026-12-21 02:05（北京时间）/)).toBeTruthy();
-    expect(screen.getByText(/依据：.*A 此前确认符合大物复习目标/)).toBeTruthy();
+    const cachedGenerated = document.querySelector('.ai-result-generated') as HTMLElement;
+    expect(cachedGenerated.textContent).toContain('结果生成于 2026-12-21 02:05');
+    expect(cachedGenerated.textContent).not.toContain('北京时间');
+    expect(cachedGenerated.querySelector('strong.ai-result-time')?.textContent).toBe('2026-12-21 02:05');
+    expect(screen.getByText(/· GLM 官方$/)).toBeTruthy();
+    expect(screen.getByText(/依据：.*A 此前确认符合物理复习目标/)).toBeTruthy();
     expect(screen.getByRole('button', { name: '原词搜索' }).getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByRole('button', { name: 'AI智筛' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: '已关闭AI智筛' }).getAttribute('aria-pressed')).toBe('false');
     expect(screen.queryByText('高数 A 期末复习提纲')).toBeNull();
-    expect(apiCalls.some((c) => c.method === 'POST' && c.path.startsWith('/api/materials/ai-screen'))).toBe(false);
+    expect(workerPosts).toHaveLength(0);
+    expect(glmPosts).toHaveLength(0);
     expect(screen.queryByRole('radio')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: '重新 AI 智筛' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: '收起 AI 智筛设置' })).toBeTruthy());
-    expect(screen.getByText(/重新筛选需先启用 AI：填写 DeepSeek API Key，或切换到 Worker AI 免费通道/)).toBeTruthy();
-    expect(screen.getByText('A 用 AI 智筛留下的大物结果')).toBeTruthy();
-    expect(screen.getByText(/结果生成于 2026-12-21 02:05（北京时间）/)).toBeTruthy();
-    expect(apiCalls.some((c) => c.method === 'POST' && c.path.startsWith('/api/materials/ai-screen'))).toBe(false);
+    // 一键启用不会立刻重复消耗：命中共享缓存时仍保留旧结果与旧日期。
+    fireEvent.click(screen.getByRole('button', { name: '已关闭AI智筛' }));
+    expect(await screen.findByRole('button', { name: '已启用AI智筛' })).toBeTruthy();
+    expect(workerPosts).toHaveLength(0);
+    expect(glmPosts).toHaveLength(0);
+    expect(screen.getByText('A 此前留下的物理复习结果')).toBeTruthy();
+    expect(screen.getByText('此前结果')).toBeTruthy();
+    expect(document.querySelector('.ai-result-generated')?.textContent).toContain('结果生成于 2026-12-21 02:05');
 
+    // 只有用户明确点击重新 AI 智筛才带 refresh:true 默认请求 Worker AI 并覆盖结果/日期。
+    fireEvent.click(screen.getByRole('button', { name: '重新 AI 智筛' }));
+    await waitFor(() => expect(workerPosts).toHaveLength(1));
+    expect(workerPosts[0]).toEqual({ q: '大物', type: '', form: '', refresh: true });
+    await waitFor(() => expect(screen.getByText('手动重筛后的新物理结果')).toBeTruthy());
+    expect(screen.getByText(/依据：.*Worker 重新判定为物理目标匹配/)).toBeTruthy();
+    const freshGenerated = document.querySelector('.ai-result-generated') as HTMLElement;
+    expect(freshGenerated.textContent).toContain('结果生成于 2026-12-21 02:35');
+    expect(screen.queryByText('此前结果')).toBeNull();
+    expect(glmPosts).toHaveLength(0);
+
+    // 切到原词搜索仍照常显示原词结果。
     fireEvent.click(screen.getByRole('button', { name: '原词搜索' }));
     expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
     expect(screen.getByText('原词结果 · 共 1 条')).toBeTruthy();
   });
 
-  it('B 开启 Worker AI 且存在共享缓存时先显示旧结果不自动重筛；点击重新 AI 智筛才带 refresh:true 调用并覆盖', async () => {
-    const firstAt = Math.floor(new Date('2026-12-21T03:45:00+08:00').getTime() / 1000);
-    const secondAt = Math.floor(new Date('2026-12-21T04:20:00+08:00').getTime() / 1000);
-    const oldHit = { ...material, id: 'm-old-ai', title: 'A 之前筛出的旧结果' };
-    const newHit = { ...material, id: 'm-new-ai', title: 'B 重筛后的新结果' };
-    const cached = {
-      items: [{ ref: 'c1', item: oldHit, reason: 'A 当时给出的旧依据' }],
-      total: 34,
-      eligible: 34,
-      recalled: 34,
-      limit: 80,
-      model: 'GLM-4.7-Flash',
-      mode: 'worker_ai_rerank',
-      provider: 'worker-ai',
-      generated_at: firstAt,
-    };
-    const fresh = {
-      ...cached,
-      items: [{ ref: 'c1', item: newHit, reason: 'B 重筛后的新依据' }],
-      generated_at: secondAt,
-      cached: false,
-    };
-    const screenPosts: Record<string, unknown>[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      if (raw.startsWith('https://api.deepseek.com/')) throw new Error('Worker AI 不应调用 DeepSeek');
-      const url = new URL(raw, 'http://127.0.0.1:8787');
-      if (url.pathname === '/api/materials/ai-screen/cache') {
-        expect(init?.method ?? 'GET').toBe('GET');
-        return json({ result: cached });
-      }
-      if (url.pathname === '/api/materials/ai-screen') {
-        const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as Record<string, unknown>;
-        screenPosts.push(body);
-        return json(fresh);
-      }
-      return route(url);
-    }));
-    renderAt('/search?q=大物');
-    await waitFor(() => expect(screen.getByText('A 之前筛出的旧结果')).toBeTruthy());
-    expect(screen.getByText('此前结果')).toBeTruthy();
-    expect(screen.getByText(/结果生成于 2026-12-21 03:45（北京时间）/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'AI智筛' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.queryByRole('checkbox', { name: '启用 AI 智筛' })).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: 'AI 智筛设置' }));
-    fireEvent.click(screen.getByRole('radio', { name: /Worker AI/ }));
-    await waitFor(() => expect((screen.getByRole('checkbox', { name: '启用 AI 智筛' }) as HTMLInputElement).checked).toBe(true));
-    // 已开启 AI 但命中缓存：不自动重新精排，仍优先展示旧结果与旧日期。
-    expect(screenPosts).toHaveLength(0);
-    expect(screen.getByText('A 之前筛出的旧结果')).toBeTruthy();
-    expect(screen.getByText('此前结果')).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: '重新 AI 智筛' }));
-    await waitFor(() => expect(screen.getByText('B 重筛后的新结果')).toBeTruthy());
-    expect(screenPosts).toHaveLength(1);
-    expect(screenPosts[0]).toMatchObject({ q: '大物', type: '', form: '', refresh: true });
-    expect(screen.queryByText('A 之前筛出的旧结果')).toBeNull();
-    expect(screen.getByText(/依据：B 重筛后的新依据/)).toBeTruthy();
-    expect(screen.getByText(/结果生成于 2026-12-21 04:20（北京时间）/)).toBeTruthy();
-    expect(screen.queryByText('此前结果')).toBeNull();
-  });
-
-  it('DeepSeek 已启用且命中缓存时先显示旧结果、不请求模型；主动重筛失败后保留旧结果并提示', async () => {
+  it('Worker AI 与 GLM 官方都失败时只提示脱敏原因、保留此前共享结果，不显示上游响应体', async () => {
     const cachedAt = Math.floor(new Date('2026-12-21T02:30:00+08:00').getTime() / 1000);
     const oldHit = { ...material, id: 'm-cached-physics', title: '此前缓存的物理复习提纲' };
     const cached = {
-      items: [{ ref: 'c1', item: oldHit, reason: 'A 之前用 DeepSeek 筛出的依据' }],
-      total: 34,
-      eligible: 34,
-      recalled: 34,
-      limit: 80,
-      model: 'deepseek-flash',
-      mode: 'ai_screening',
-      provider: 'deepseek',
-      generated_at: cachedAt,
+      items: [{ ref: 'c1', item: oldHit, reason: 'A 之前留下的物理依据' }],
+      total: 34, eligible: 34, recalled: 34, limit: 80,
+      model: 'GLM-4.7-Flash', mode: 'worker_ai_rerank', provider: 'worker-ai', generated_at: cachedAt,
     };
-    const fakeKey = 'sk-browser-test-only';
-    const aiCalls: RequestInit[] = [];
-    const candidatePosts: Record<string, unknown>[] = [];
-    const cacheSaves: Record<string, unknown>[] = [];
+    const workerPosts: Record<string, unknown>[] = [];
+    const glmPosts: Record<string, unknown>[] = [];
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      if (raw.startsWith('https://api.deepseek.com/')) {
-        aiCalls.push(init ?? {});
-        return json({ error: { message: 'temporary upstream outage' } }, 503);
-      }
+      if (raw.startsWith('https://')) throw new Error('不应直连外部 AI 服务');
       const url = new URL(raw, 'http://127.0.0.1:8787');
-      const bodyText = typeof init?.body === 'string' ? init.body : '';
-      expect(bodyText).not.toContain(fakeKey);
+      const method = init?.method ?? 'GET';
       if (url.pathname === '/api/materials/ai-screen/cache') {
-        if ((init?.method ?? 'GET') === 'GET') return json({ result: cached });
-        cacheSaves.push(JSON.parse(bodyText || '{}') as Record<string, unknown>);
-        throw new Error('重筛失败不应回存覆盖');
+        expect(method).toBe('GET');
+        return json({ result: cached });
       }
-      if (url.pathname === '/api/materials/ai-candidates') {
-        candidatePosts.push(JSON.parse(bodyText || '{}') as Record<string, unknown>);
-        return json({
-          candidates: [{
-            ref: 'c1',
-            item: oldHit,
-            profile: { ref: 'c1', title: oldHit.title, type: '笔记', course: '大学物理 · phys101', college: '物理科学与技术学院', tags: ['物理'], description: '大学物理复习。' },
-          }],
-          total: 34, eligible: 34, recalled: 1, limit: 80, mode: 'ai_screening',
-        });
+      if (url.pathname === '/api/materials/ai-screen') {
+        workerPosts.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return json({ error: { code: 'UPSTREAM_ERROR', message: 'Worker AI 暂时不可用，请稍后重试' } }, 503);
+      }
+      if (url.pathname === '/api/materials/ai-screen/glm') {
+        glmPosts.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return json({ error: { code: 'UPSTREAM_ERROR', message: 'GLM 官方通道暂时不可用，请稍后再试' } }, 503);
       }
       return route(url);
     }));
     renderAt('/search?q=大物');
     await waitFor(() => expect(screen.getByText('此前缓存的物理复习提纲')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'AI 智筛设置' }));
-    fireEvent.change(screen.getByLabelText('DeepSeek API Key'), { target: { value: fakeKey } });
-    fireEvent.click(screen.getByRole('button', { name: '保存并启用' }));
-    await waitFor(() => expect(screen.getByRole('checkbox', { name: '启用 AI 智筛' })).toBeTruthy());
-    // 已启用 DeepSeek 但命中共享缓存：不自动调用候选接口或 DeepSeek，继续展示旧结果。
-    expect(screen.getByText('此前缓存的物理复习提纲')).toBeTruthy();
     expect(screen.getByText('此前结果')).toBeTruthy();
-    expect(screen.getByText(/结果生成于 2026-12-21 02:30（北京时间）/)).toBeTruthy();
-    expect(aiCalls).toHaveLength(0);
-    expect(candidatePosts).toHaveLength(0);
-    expect(document.body.textContent).not.toContain(fakeKey);
+    expect(screen.getByText(/· Worker AI$/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '已关闭AI智筛' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '已启用AI智筛' })).toBeTruthy());
+    // 已启用且命中共享缓存时不自动调用任何模型。
+    expect(glmPosts).toHaveLength(0);
+    expect(workerPosts).toHaveLength(0);
+    expect(screen.getByText('此前缓存的物理复习提纲')).toBeTruthy();
+    expect(document.querySelector('.ai-result-generated')?.textContent).toContain('结果生成于 2026-12-21 02:30');
 
     fireEvent.click(screen.getByRole('button', { name: '重新 AI 智筛' }));
-    await waitFor(() => expect(screen.getByText(/重新筛选未成功：.*已保留此前结果/)).toBeTruthy());
-    expect(aiCalls).toHaveLength(1);
-    expect(candidatePosts).toHaveLength(1);
-    expect(candidatePosts[0]).toMatchObject({ q: '大物', type: '', form: '' });
-    expect(cacheSaves).toHaveLength(0);
+    await waitFor(() => expect(screen.getByText(/重新筛选未成功：GLM 官方通道暂时不可用，请稍后再试。已保留此前结果/)).toBeTruthy());
+    expect(workerPosts).toEqual([{ q: '大物', type: '', form: '', refresh: true }]);
+    expect(glmPosts).toEqual([{ q: '大物', type: '', form: '', refresh: true }]);
     expect(screen.getByRole('heading', { name: 'AI 智筛结果（1 条）' })).toBeTruthy();
     expect(screen.getByText('此前缓存的物理复习提纲')).toBeTruthy();
     expect(screen.getByText('此前结果')).toBeTruthy();
-    expect(screen.getByText(/结果生成于 2026-12-21 02:30（北京时间）/)).toBeTruthy();
+    expect(document.querySelector('.ai-result-generated')?.textContent).toContain('结果生成于 2026-12-21 02:30');
+    expect(screen.getByText(/· Worker AI$/)).toBeTruthy();
     expect(screen.getByRole('button', { name: '重新 AI 智筛' })).toBeTruthy();
-    expect(document.body.textContent).not.toContain(fakeKey);
-    expect(document.body.textContent).not.toContain('temporary upstream outage');
-  });
-
-  it('AI 智筛失败只提示原因，原词结果仍可切回查看', async () => {
-    const fakeKey = 'sk-browser-test-only';
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      if (raw.startsWith('https://api.deepseek.com/')) {
-        return new Response('{"error":{"message":"bad key sk-browser-test-only"}}', { status: 401 });
-      }
-      const url = new URL(raw, 'http://127.0.0.1:8787');
-      if (url.pathname === '/api/materials/ai-candidates') {
-        return json({
-          candidates: [{ ref: 'c1', item: { ...material, id: 'm-maybe' }, profile: { ref: 'c1', title: material.title, type: '笔记', course: '高等数学 A · math101', college: '数学科学学院', tags: ['期末'], description: '按章节整理' } }],
-          total: 1, eligible: 1, recalled: 1, limit: 80, mode: 'ai_screening',
-        });
-      }
-      return route(url);
-    }));
-    renderAt('/search?q=高数');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'AI 智筛设置' })).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'AI 智筛设置' }));
-    fireEvent.change(screen.getByLabelText('DeepSeek API Key'), { target: { value: fakeKey } });
-    fireEvent.click(screen.getByRole('button', { name: '保存并启用' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'AI智筛' })).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'AI智筛' }));
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'AI 智筛暂不可用' })).toBeTruthy());
-    expect(screen.getByText(/AI 智筛暂不可用：.*无效或无权/)).toBeTruthy();
-    expect(screen.queryByText('高数 A 期末复习提纲')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '原词搜索' }));
-    expect(screen.getByText('高数 A 期末复习提纲')).toBeTruthy();
-    expect(screen.queryByText(/m-maybe/)).toBeNull();
-    expect(document.body.textContent).not.toContain(fakeKey);
+    expect(document.body.textContent).not.toContain('upstream-secret');
+    expect(document.querySelector('input[type="password"]')).toBeNull();
   });
 
   it('个人中心渲染（空状态）', async () => {

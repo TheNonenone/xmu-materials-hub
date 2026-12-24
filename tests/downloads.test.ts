@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Env } from '../src/env';
-import { serveDownload } from '../src/downloads';
+import { serveDownload, UPLOADER_ARCHIVE_KEY } from '../src/downloads';
+import { DEFAULT_UPLOADER_URL } from '../src/api/uploader';
 
 const SIZE = 1024;
 
@@ -26,6 +27,11 @@ function makeEnv(options: { missing?: boolean } = {}): { env: Env; calls: Array<
 }
 
 describe('R2 站内下载路由', () => {
+  it('上传助手默认下载指向 task_12 版本化路径与同一 R2 对象', () => {
+    expect(UPLOADER_ARCHIVE_KEY).toBe('uploader/chuandeng-uploader-20261224-task12-fix1.zip');
+    expect(DEFAULT_UPLOADER_URL).toBe('/downloads/chuandeng-uploader-20261224-task12-fix1.zip');
+  });
+
   it('返回 zip 附件头与完整长度', async () => {
     const { env } = makeEnv();
     const res = await serveDownload(

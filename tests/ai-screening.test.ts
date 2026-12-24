@@ -101,7 +101,9 @@ describe('AI 筛选提示词与白名单解析', () => {
     expect(messages).toHaveLength(2);
     expect(messages[0]!.role).toBe('system');
     expect(messages[0]!.content).toContain('不可信');
-    expect(messages[0]!.content).toContain('{"matches":[{"ref":"c1","reason":"简短依据"}]}');
+    expect(messages[0]!.content).toContain('按相关度从高到低');
+    expect(messages[0]!.content).toContain('score');
+    expect(messages[0]!.content).toContain('{"matches":[{"ref":"c1","reason":"简短依据","score":92}]}');
     const user = JSON.parse(messages[1]!.content.slice(messages[1]!.content.indexOf('{')));
     expect(user.query).toBe('找高数速成');
     expect(user.candidates.map((c: { ref: string }) => c.ref)).toEqual(['c1', 'c2']);
@@ -157,5 +159,37 @@ describe('AI 筛选提示词与白名单解析', () => {
       [{ ref: 'c2', reason: '试卷相关' }, { ref: 'c9', reason: '伪造' }, { ref: 'c2', reason: '重复' }],
     );
     expect(picked).toEqual([{ candidate: { ref: 'c2', item: 'B' }, reason: '试卷相关' }]);
+  });
+
+  it('按模型给出的相关度分数从高到低排序；缺分数的结果垫后，非法/越界分数被清洗', () => {
+    const content = JSON.stringify({
+      matches: [
+        { ref: 'c1', reason: '一般相关', score: 35 },
+        { ref: 'c2', reason: '最相关', score: 96 },
+        { ref: 'c3', reason: '较相关', score: '78' },
+        { ref: 'c4', reason: '没有分数' },
+        { ref: 'c5', reason: '越界分数', score: 150 },
+        { ref: 'c6', reason: '坏分数', score: 'high' },
+      ],
+    });
+    const matches = parseAiScreeningContent(content, ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']);
+    expect(matches.map((match) => match.ref)).toEqual(['c5', 'c2', 'c3', 'c1', 'c4', 'c6']);
+    expect(matches.find((match) => match.ref === 'c5')?.score).toBe(100);
+    expect(matches.find((match) => match.ref === 'c4')?.score).toBeUndefined();
+    expect(matches.find((match) => match.ref === 'c6')?.score).toBeUndefined();
+
+    const picked = selectAiCandidates(
+      [
+        { ref: 'c1', item: 'A' },
+        { ref: 'c2', item: 'B' },
+        { ref: 'c3', item: 'C' },
+      ],
+      [
+        { ref: 'c1', reason: '一般', score: 20 },
+        { ref: 'c3', reason: '最相关', score: 90 },
+        { ref: 'c2', reason: '较相关', score: 60 },
+      ],
+    );
+    expect(picked.map((entry) => entry.candidate.ref)).toEqual(['c3', 'c2', 'c1']);
   });
 });

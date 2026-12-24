@@ -6,7 +6,8 @@ import { normalizeAiSearchQuery } from './ai-screening';
 import { LINK_FORM_VALUES } from './link-form';
 import { MATERIAL_TYPE_VALUES } from './types';
 
-export const AI_SCREEN_CACHE_VERSION = 1;
+// v2：AI 结果改为按相关度分数排序；旧 v1 缓存顺序可能不准确，自动失效。
+export const AI_SCREEN_CACHE_VERSION = 2;
 
 export interface AiScreenScope {
   /** 已规范化（NFKC、去控制字符、合并空白、最多 300 字）的检索目标。 */
