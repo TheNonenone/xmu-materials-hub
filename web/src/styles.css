@@ -682,6 +682,28 @@ select.input {
   gap: 6px;
 }
 
+/* 标签与控件同一行：标签占左列，输入框/选择器/文本框占右列，提示与错误仍落在控件下方。 */
+.field.field-inline {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: 8px;
+  row-gap: 3px;
+}
+
+.field.field-inline > .field-label {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: start;
+  min-height: 36px;
+  white-space: nowrap;
+}
+
+.field.field-inline > *:not(.field-label) {
+  grid-column: 2;
+  min-width: 0;
+}
+
 .field-label {
   font-size: 13.5px;
   font-weight: 600;
@@ -4181,8 +4203,12 @@ html[data-theme='dark'] .seg button.active {
 .upload-page .ai-candidate-btn[aria-pressed='true'] {
   border-style: solid;
 }
-.upload-page .field {
-  gap: 3px;
+.upload-page .field.field-inline {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: 6px;
+  row-gap: 3px;
 }
 .upload-page .field-label {
   gap: 6px;
@@ -4216,7 +4242,9 @@ html[data-theme='dark'] .seg button.active {
   gap: 8px;
 }
 .upload-page .upload-fields-primary {
-  grid-template-columns: minmax(0, 1.55fr) minmax(0, 2.8fr) 80px;
+  /* 每个字段的标签都占左列，类型列需要放得下「类型 必填 + 下拉框」。 */
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 2.8fr) minmax(136px, 1.1fr);
+  align-items: start;
 }
 .upload-page .upload-fields-meta {
   gap: 8px;
@@ -4260,9 +4288,10 @@ html[data-theme='dark'] .seg button.active {
 }
 .upload-page .upload-description textarea {
   width: 100%;
-  min-height: 40px;
+  /* task_10：简介方框加高，减少写多行简介时的滚动。 */
+  min-height: 88px;
   height: auto;
-  max-height: 180px;
+  max-height: 220px;
   padding-top: 5px;
   padding-bottom: 5px;
   resize: vertical;

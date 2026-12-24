@@ -177,6 +177,7 @@ export function Field({
   children,
   error,
   group,
+  inline,
 }: {
   label: string;
   hint?: ReactNode;
@@ -185,6 +186,8 @@ export function Field({
   error?: string | null;
   /** 组合控件（如学院多选：内部有多个按钮/输入）用 div 分组，避免被 label 激活机制误触内部按钮。 */
   group?: boolean;
+  /** 标签与控件并排同一行（上传页链接、标题、类型等字段）。 */
+  inline?: boolean;
 }) {
   const body = (
     <>
@@ -199,13 +202,13 @@ export function Field({
   );
   if (group) {
     return (
-      <div className={cx('field', error && 'field-error')} role="group" aria-label={label}>
+      <div className={cx('field', inline && 'field-inline', error && 'field-error')} role="group" aria-label={label}>
         {body}
       </div>
     );
   }
   return (
-    <label className={cx('field', error && 'field-error')}>
+    <label className={cx('field', inline && 'field-inline', error && 'field-error')}>
       {body}
     </label>
   );

@@ -313,11 +313,22 @@ describe('前端页面冒烟测试', () => {
 
   it('上传页默认一个链接一个方框，并提供批量上传', async () => {
     const view = renderAt('/submit');
-    await waitFor(() =>
-      expect(
-        view.container.querySelector('input[aria-label="链接"]'),
-      ).toBeTruthy(),
-    );
+    const linkInput = await waitFor(() => {
+      const el = view.container.querySelector('input[aria-label="链接"]') as HTMLInputElement | null;
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    // task_10：链接、标题、类型、学院、系别、课程、标签、简介、预览图等字段全部改为标签与控件同一行。
+    const linkField = linkInput.closest('.field');
+    expect(linkField?.classList.contains('field-inline')).toBe(true);
+    expect(linkField?.querySelector('.field-label')?.textContent).toContain('链接');
+    expect(linkField?.contains(linkInput)).toBe(true);
+    const rowFields = [...view.container.querySelectorAll<HTMLElement>('.upload-page .link-row .field')];
+    expect(rowFields.length).toBeGreaterThanOrEqual(9);
+    expect(rowFields.every((field) => field.classList.contains('field-inline'))).toBe(true);
+    for (const label of ['标题', '类型', '学院', '系别', '课程', '标签', '简介', '预览图']) {
+      expect(rowFields.some((field) => field.querySelector('.field-label')?.textContent?.includes(label))).toBe(true);
+    }
     expect(screen.getByRole('button', { name: /批量上传/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /\+ 一个链接/ })).toBeTruthy();
     expect(screen.getByText(/已填 0 个链接/)).toBeTruthy();

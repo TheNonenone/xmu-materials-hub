@@ -221,7 +221,7 @@ function RowPreview({ value, onChange }: { value: string | null; onChange: (url:
   }
 
   return (
-    <Field label="预览图" hint="可选 · PNG/JPG/WebP ≤600KB">
+    <Field label="预览图" hint="可选 · PNG/JPG/WebP ≤600KB" inline>
       <div className="preview-inline">
         <input
           type="file"
@@ -247,7 +247,7 @@ function RowPreview({ value, onChange }: { value: string | null; onChange: (url:
 export default function Upload() {
   useDocumentTitle('上传');
   const { user, config } = useAuth();
-  const defaultUploaderUrl = '/downloads/chuandeng-uploader.zip?v=20261220-clean-ui';
+  const defaultUploaderUrl = '/downloads/chuandeng-uploader.zip?v=20261222-ai-refill';
   const uploader = useAsync<{ url: string }>(
     () => api.get<{ url: string }>('/api/uploader').catch(() => ({ url: defaultUploaderUrl })),
     [],
@@ -794,7 +794,7 @@ export default function Upload() {
                     </div>
                   ) : null}
                   <div className="upload-fields-row upload-fields-primary">
-                    <Field label="链接" required>
+                    <Field label="链接" required inline>
                       <input
                         className="input"
                         value={row.url}
@@ -804,7 +804,7 @@ export default function Upload() {
                         spellCheck={false}
                       />
                     </Field>
-                    <Field label="标题" required hint={aiTitle ? 'AI 建议，需确认；可修改' : undefined}>
+                    <Field label="标题" required inline hint={aiTitle ? 'AI 建议，需确认；可修改' : undefined}>
                       <input
                         className="input"
                         value={row.title}
@@ -817,6 +817,7 @@ export default function Upload() {
                     <Field
                       label="类型"
                       required
+                      inline
                       hint={aiType ? (aiType.status === 'suggested' ? 'AI 建议，需确认' : 'AI 不确定，请选择') : undefined}
                     >
                       <select
@@ -841,6 +842,7 @@ export default function Upload() {
                     <Field
                       label="学院"
                       group
+                      inline
                       hint={aiCollege ? (aiCollege.status === 'suggested' ? 'AI 建议，需确认；可继续添加' : 'AI 不确定，未计入；可点选或手填') : undefined}
                     >
                       <CollegeMultiPicker
@@ -850,7 +852,7 @@ export default function Upload() {
                         ariaLabel={index === 0 ? '学院' : `学院 ${index + 1}`}
                       />
                     </Field>
-                    <Field label="系别">
+                    <Field label="系别" inline>
                       <input
                         className="input"
                         value={row.department}
@@ -861,6 +863,7 @@ export default function Upload() {
                     </Field>
                     <Field
                       label="课程"
+                      inline
                       hint={aiCourse ? (aiCourse.status === 'suggested' ? 'AI 建议，需确认' : 'AI 不确定，未填入') : undefined}
                     >
                       <input
@@ -873,6 +876,7 @@ export default function Upload() {
                     </Field>
                     <Field
                       label="标签"
+                      inline
                       hint={assist?.tags?.length ? 'AI 建议，需确认；可修改' : undefined}
                     >
                       <input
@@ -889,6 +893,7 @@ export default function Upload() {
                     <div className="upload-description">
                       <Field
                         label="简介"
+                        inline
                         hint={aiDescription ? 'AI 草稿，请核对' : undefined}
                       >
                         <textarea

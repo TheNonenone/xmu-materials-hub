@@ -890,6 +890,65 @@ _EXT_LABELS = {
     "epub": "EPUB",
 }
 
+# AI 填写后的格式分类（写入本机历史，供预填过滤与「AI重填」使用）。
+AI_FILL_STATUS_KEY = "ai_fill_status"
+AI_FILL_VALID = "valid"
+AI_FILL_INVALID_FORMAT = "invalid_format"
+AI_FILL_FAILED = "failed"
+AI_FILL_LABELS = {
+    AI_FILL_VALID: "格式正确",
+    AI_FILL_INVALID_FORMAT: "格式不正确",
+    AI_FILL_FAILED: "未生成",
+}
+AI_FILL_FORMAT_ERROR_CODE = "AI_OUTPUT_INVALID"
+_AI_FILL_ORDER = {AI_FILL_VALID: 0, AI_FILL_INVALID_FORMAT: 1, AI_FILL_FAILED: 2}
+
+
+def ai_fill_status(record) -> str:
+    """一条上传记录的 AI 填写状态。
+
+    - valid：AI 返回的草稿通过结构/白名单校验，可参与预填；
+    - invalid_format：AI 有返回但格式不正确，不参与预填，可由「AI重填」再次发送；
+    - failed：其他未生成原因（网络、额度、无文字等），不等同于格式错误；
+    - ""：尚未使用过 AI。
+
+    旧版本记录没有状态字段：有可通过白名单校验的草稿按格式正确兼容，损坏的草稿按格式不正确处理。
+    """
+    if not isinstance(record, dict):
+        return ""
+    explicit = str(record.get(AI_FILL_STATUS_KEY) or "")
+    if explicit == AI_FILL_INVALID_FORMAT:
+        return explicit
+    raw_assist = record.get("ai_assist")
+    if raw_assist is not None:
+        return AI_FILL_VALID if ai_assist.sanitize_assist_for_prefill(raw_assist) else AI_FILL_INVALID_FORMAT
+    if explicit == AI_FILL_FAILED:
+        return AI_FILL_FAILED
+    return ""
+
+
+def ai_fill_label(record) -> str:
+    """表格/汇总里展示的 AI 填写状态。"""
+    return AI_FILL_LABELS.get(ai_fill_status(record), "—")
+
+
+def count_ai_fill_statuses(records) -> dict[str, int]:
+    """统计有下载链接记录的 AI 填写状态，供分类汇总与按钮可用性判断。"""
+    counts = {AI_FILL_VALID: 0, AI_FILL_INVALID_FORMAT: 0, AI_FILL_FAILED: 0, "none": 0}
+    for record in records or []:
+        if not isinstance(record, dict) or not str(record.get("url") or "").strip():
+            continue
+        counts[ai_fill_status(record) or "none"] += 1
+    return counts
+
+
+def ordered_history_indices(records) -> list[int]:
+    """展示顺序：格式正确 → 格式不正确 → 其他（未生成/未使用），各组内保持原顺序。"""
+    return sorted(
+        range(len(records)),
+        key=lambda index: (_AI_FILL_ORDER.get(ai_fill_status(records[index]), len(_AI_FILL_ORDER)), index),
+    )
+
 
 def title_from_file_name(file_name: str) -> str:
     """把原文件名变成上传页里用的标题。
@@ -937,6 +996,8 @@ def records_to_prefill_rows(records) -> list[dict]:
     """把上传记录整理成上传页要的行；去重并处理同名标题。
 
     没有 AI 草稿时仍是原来的 {url, title}；有草稿时额外带受白名单校验的 assist。
+    只有 AI 返回格式正确的文件才会进入预填；格式不正确的整条跳过（连链接/标题也不填），
+    待用户点「AI重填」成功后才恢复为可预填。未使用 AI 或非格式类失败仍按原方式只填链接和标题。
     """
     rows: list[dict] = []
     seen: set[str] = set()
@@ -948,6 +1009,9 @@ def records_to_prefill_rows(records) -> list[dict]:
             continue
         name = str(record.get("file_name") or "").strip()
         if name.lower() in _NON_MATERIAL_NAMES:
+            continue
+        if ai_fill_status(record) == AI_FILL_INVALID_FORMAT:
+            # 返回格式不正确的文件先不进入上传页；避免把不完整/错位的草稿带过去。
             continue
         seen.add(url)
         row = {
@@ -1366,6 +1430,8 @@ class ChuandengUploaderApp:
         self.progress_var = tk.DoubleVar(value=0.0)
         self.progress_text_var = tk.StringVar(value="—")
         self.status_var = tk.StringVar(value="就绪")
+        # 本次上传的 AI 填写分类汇总（格式正确 / 格式不正确）。
+        self.ai_summary_var = tk.StringVar(value="")
         # 默认整包上传（由 AI 读取本地包内摘要写元数据）；勾选后才把 ZIP 内 PDF 拆成独立资料。
         self.split_archive_var = tk.BooleanVar(value=False)
 
@@ -1532,17 +1598,22 @@ class ChuandengUploaderApp:
 
         buttons_row = ttk.Frame(inner, style="Surface.TFrame")
         buttons_row.grid(row=5, column=0, sticky="ew", pady=(self._px(6), 0))
-        buttons_row.columnconfigure(0, weight=1)
+        buttons_row.columnconfigure(1, weight=1)
         self.ai_generate_button = ttk.Button(
             buttons_row, text="AI 填写资料", style="Soft.TButton",
             command=self._generate_ai_suggestions, state="disabled")
         self.ai_generate_button.grid(row=0, column=0, sticky="w")
+        self.ai_refill_button = ttk.Button(
+            buttons_row, text="AI重填", style="Soft.TButton",
+            command=self._refill_ai_suggestions, state="disabled")
+        self.ai_refill_button.grid(row=0, column=1, sticky="w", padx=(self._px(8), 0))
         self.submit_button = ttk.Button(
             buttons_row, text="打开上传页并预填",
             style="AccentSoft.TButton", command=self._open_submit_page)
-        self.submit_button.grid(row=0, column=1, sticky="e")
+        self.submit_button.grid(row=0, column=2, sticky="e")
 
     def _build_history_frame(self, parent) -> None:
+        p = PALETTE
         card = self._new_card(parent, row=3, weight=True)
         inner = ttk.Frame(card, style="Surface.TFrame",
                           padding=(self._px(18), self._px(12), self._px(18), self._px(12)))
@@ -1551,8 +1622,15 @@ class ChuandengUploaderApp:
         inner.rowconfigure(2, weight=1)
         self.history_card = card
 
-        ttk.Label(inner, text="本次上传内容", style="Section.TLabel").grid(
-            row=0, column=0, sticky="w", pady=(0, self._px(6)))
+        history_head = ttk.Frame(inner, style="Surface.TFrame")
+        history_head.grid(row=0, column=0, sticky="ew", pady=(0, self._px(6)))
+        history_head.columnconfigure(0, weight=1)
+        ttk.Label(history_head, text="本次上传内容", style="Section.TLabel").grid(
+            row=0, column=0, sticky="w")
+        ttk.Label(
+            history_head, textvariable=self.ai_summary_var,
+            style="HintSurface.TLabel", anchor="e", justify="right",
+        ).grid(row=0, column=1, sticky="e", padx=(self._px(10), 0))
 
         toolbar = ttk.Frame(inner, style="Surface.TFrame")
         toolbar.grid(row=1, column=0, sticky="e", pady=(0, self._px(6)))
@@ -1578,20 +1656,23 @@ class ChuandengUploaderApp:
         tree_frame.columnconfigure(0, weight=1)
         tree_frame.rowconfigure(0, weight=1)
 
-        columns = ("time", "file", "url")
+        columns = ("time", "file", "ai", "url")
         self.history_tree = ttk.Treeview(
             tree_frame, columns=columns, show="headings", height=4,
             selectmode="browse")
         headings = {
             "time": ("上传时间", self._px(150)),
             "file": ("文件", self._px(160)),
-            "url": ("下载链接", self._px(300)),
+            "ai": ("AI填写", self._px(92)),
+            "url": ("下载链接", self._px(270)),
         }
         for key, (text, width) in headings.items():
             self.history_tree.heading(key, text=text)
             self.history_tree.column(key, width=width, minwidth=self._px(60),
                                      stretch=True, anchor="w")
         self.history_tree.column("time", stretch=False)
+        self.history_tree.tag_configure("ai_bad", foreground=p["danger"])
+        self.history_tree.tag_configure("ai_wait", foreground=p["warning"])
 
         y_scroll = ttk.Scrollbar(tree_frame, orient="vertical",
                                  command=self.history_tree.yview)
@@ -2867,8 +2948,23 @@ class ChuandengUploaderApp:
         return (
             format_history_time(record.get("time")),
             one_line(record.get("file_name"), 120),
+            ai_fill_label(record),
             one_line(record.get("url"), 500),
         )
+
+    def _update_ai_summary(self, records=None) -> None:
+        """刷新「本次上传内容」上方的 AI 分类汇总。"""
+        if not hasattr(self, "ai_summary_var"):
+            return
+        counts = count_ai_fill_statuses(self.current_records if records is None else records)
+        total = counts[AI_FILL_VALID] + counts[AI_FILL_INVALID_FORMAT]
+        if not total:
+            self.ai_summary_var.set("")
+            return
+        text = f"AI填写：格式正确 {counts[AI_FILL_VALID]} 份 · 格式不正确 {counts[AI_FILL_INVALID_FORMAT]} 份"
+        if counts[AI_FILL_INVALID_FORMAT]:
+            text += "（可点「AI重填」）"
+        self.ai_summary_var.set(text)
 
     def _refresh_history_tree(self) -> None:
         if not hasattr(self, "history_tree"):
@@ -2876,14 +2972,24 @@ class ChuandengUploaderApp:
         children = self.history_tree.get_children()
         if children:
             self.history_tree.delete(*children)
-        for index, record in enumerate(self.current_records):
+        # 按 AI 填写结果分类展示：格式正确在前、格式不正确其后，未使用/未生成在最后；组内保持上传顺序。
+        # iid 仍用原始下标，选中/删除/复制等操作不受展示排序影响。
+        for index in ordered_history_indices(self.current_records):
+            record = self.current_records[index]
             if not isinstance(record, dict):
                 continue
+            status = ai_fill_status(record)
+            tags = ()
+            if status == AI_FILL_INVALID_FORMAT:
+                tags = ("ai_bad",)
+            elif status == AI_FILL_FAILED:
+                tags = ("ai_wait",)
             try:
                 self.history_tree.insert("", "end", iid=str(index),
-                                         values=self._record_values(record))
+                                         values=self._record_values(record), tags=tags)
             except tk.TclError:
                 continue
+        self._update_ai_summary()
         self._update_history_buttons()
         self._update_ai_buttons()
 
@@ -3012,14 +3118,23 @@ class ChuandengUploaderApp:
     def _update_ai_buttons(self) -> None:
         if not hasattr(self, "ai_generate_button"):
             return
+        ready = bool(self.ai_settings.enabled and self.ai_key and not self._ai_running and not self._upload_running)
         usable = False
-        if self.ai_settings.enabled and self.ai_key and not self._ai_running and not self._upload_running:
+        refillable = False
+        if ready:
             for record in self.current_records:
-                if (isinstance(record, dict) and str(record.get("url") or "").strip()
-                        and Path(str(record.get("file_path") or "")).is_file()):
+                if not isinstance(record, dict) or not str(record.get("url") or "").strip():
+                    continue
+                local_file_exists = Path(str(record.get("file_path") or "")).is_file()
+                if local_file_exists:
                     usable = True
+                    if ai_fill_status(record) == AI_FILL_INVALID_FORMAT:
+                        refillable = True
+                if usable and refillable:
                     break
         self.ai_generate_button.configure(state="normal" if usable else "disabled")
+        if hasattr(self, "ai_refill_button"):
+            self.ai_refill_button.configure(state="normal" if refillable else "disabled")
 
     def _copy_selected_history(self) -> None:
         record = self._selected_history_record()
@@ -3091,7 +3206,7 @@ class ChuandengUploaderApp:
 
         ttk.Label(
             body,
-            text="选中记录后可复制链接，或打开上传页并预填。",
+            text="选中记录后可复制链接，或打开上传页并预填；AI 填写格式不正确的文件不会被预填。",
             style="Hint.TLabel", justify="left",
             wraplength=self._px(720),
         ).grid(row=0, column=0, sticky="w")
@@ -3105,23 +3220,28 @@ class ChuandengUploaderApp:
         tree_frame.columnconfigure(0, weight=1)
         tree_frame.rowconfigure(0, weight=1)
 
-        columns = ("time", "file", "url")
+        columns = ("time", "file", "ai", "url")
         tree = ttk.Treeview(tree_frame, columns=columns, show="headings",
                             selectmode="extended", height=14)
         headings = {
             "time": ("上传时间", self._px(140)),
             "file": ("文件", self._px(220)),
-            "url": ("下载链接", self._px(420)),
+            "ai": ("AI填写", self._px(92)),
+            "url": ("下载链接", self._px(390)),
         }
         for key, (text, width) in headings.items():
             tree.heading(key, text=text)
             tree.column(key, width=width, minwidth=self._px(56),
                         stretch=True, anchor="w")
         tree.column("time", stretch=False)
+        tree.tag_configure("ai_bad", foreground=PALETTE["danger"])
+        tree.tag_configure("ai_wait", foreground=PALETTE["warning"])
         for index, record in enumerate(records):
+            status = ai_fill_status(record)
+            tags = ("ai_bad",) if status == AI_FILL_INVALID_FORMAT else (("ai_wait",) if status == AI_FILL_FAILED else ())
             try:
                 tree.insert("", "end", iid=str(index),
-                            values=self._record_values(record))
+                            values=self._record_values(record), tags=tags)
             except tk.TclError:
                 continue
 
@@ -3649,17 +3769,15 @@ class ChuandengUploaderApp:
         except OSError as exc:
             log_error(f"清除 GitHub 令牌配置失败 {CONFIG_PATH}: {exc}")
             messagebox.showerror("清除失败", "本机配置文件写入失败，请稍后重试。", parent=parent)
-    def _generate_ai_suggestions(self) -> None:
-        """对本次上传成功的本地资料逐份生成草稿；仅由用户点击并确认后联网。"""
-        if self._ai_running:
-            return
+    def _ready_ai_settings(self):
+        """检查 AI 是否已启用并有 Key；未就绪时提示用户并返回 None。"""
         if not self.ai_key:
             messagebox.showinfo(
                 "未配置 AI",
                 "请到右上角「设置 → AI 助手」填写 Key 并启用。",
                 parent=self.root,
             )
-            return
+            return None
         settings = self.ai_settings.normalized()
         if not settings.enabled:
             messagebox.showinfo(
@@ -3667,12 +3785,25 @@ class ChuandengUploaderApp:
                 "请到右上角「设置 → AI 助手」启用。",
                 parent=self.root,
             )
-            return
-        records = [
+            return None
+        return settings
+
+    def _local_ai_records(self) -> list[dict]:
+        """本次上传且本地文件仍在的记录（AI 填写与 AI重填的候选集合）。"""
+        return [
             record for record in self.current_records
             if isinstance(record, dict) and str(record.get("url") or "").strip()
             and Path(str(record.get("file_path") or "")).is_file()
         ]
+
+    def _generate_ai_suggestions(self) -> None:
+        """对本次上传成功的本地资料逐份生成草稿；仅由用户点击并确认后联网。"""
+        if self._ai_running:
+            return
+        settings = self._ready_ai_settings()
+        if settings is None:
+            return
+        records = self._local_ai_records()
         if not records:
             messagebox.showinfo(
                 "没有可分析的资料",
@@ -3686,10 +3817,38 @@ class ChuandengUploaderApp:
             parent=self.root,
         ):
             return
+        self._start_ai_fill(settings, records, refilling=False)
+
+    def _refill_ai_suggestions(self) -> None:
+        """只把 AI 返回格式不正确的本次资料重新发送给 AI 填写。"""
+        if self._ai_running:
+            return
+        settings = self._ready_ai_settings()
+        if settings is None:
+            return
+        targets = [record for record in self._local_ai_records() if ai_fill_status(record) == AI_FILL_INVALID_FORMAT]
+        if not targets:
+            messagebox.showinfo(
+                "没有需要重填的资料",
+                "本次上传中没有「AI 返回格式不正确」且本地文件仍在的资料。",
+                parent=self.root,
+            )
+            return
+        if not messagebox.askyesno(
+            "AI重填",
+            f"将把 {len(targets)} 份 AI 返回格式不正确的资料重新发送到 {settings.model} 填写，"
+            "会再次消耗你的 API 额度。是否继续？",
+            parent=self.root,
+        ):
+            return
+        self._start_ai_fill(settings, targets, refilling=True)
+
+    def _start_ai_fill(self, settings, records: list[dict], *, refilling: bool) -> None:
+        """后台逐份请求 AI；refilling=True 时绕过本机草稿缓存，确保真实重发。"""
         self._ai_running = True
         self._update_ai_buttons()
-        self._set_progress(0, "AI 准备中")
-        self._set_status("AI 正在生成草稿…")
+        self._set_progress(0, "AI 重填中" if refilling else "AI 准备中")
+        self._set_status("AI 正在重新填写格式不正确的资料…" if refilling else "AI 正在生成草稿…")
         api_key = self.ai_key
         total = len(records)
 
@@ -3698,7 +3857,8 @@ class ChuandengUploaderApp:
             for index, record in enumerate(records):
                 path = Path(str(record.get("file_path") or ""))
                 try:
-                    result = ai_assist.analyze_file(path, settings, api_key, cache=self.ai_cache)
+                    result = ai_assist.analyze_file(
+                        path, settings, api_key, cache=self.ai_cache, bypass_cache=refilling)
                 except ai_assist.KeyStoreError as exc:
                     result = ai_assist.AnalysisResult(ok=False, error_code="BAD_KEY", error_message=str(exc))
                 except Exception as exc:
@@ -3706,17 +3866,37 @@ class ChuandengUploaderApp:
                     log_error(f"AI 辅助填写异常：{path.name} / {type(exc).__name__}")
                     result = ai_assist.AnalysisResult(ok=False, error_code="INTERNAL_AI", error_message="AI 辅助暂时不可用，请手填或重试")
                 results.append((record, result))
-                self._post(self._on_ai_progress, index + 1, total, str(record.get("file_name") or path.name), result.ok)
+                if result.ok:
+                    outcome = AI_FILL_VALID
+                elif result.error_code == AI_FILL_FORMAT_ERROR_CODE:
+                    outcome = AI_FILL_INVALID_FORMAT
+                else:
+                    outcome = AI_FILL_FAILED
+                self._post(
+                    self._on_ai_progress, index + 1, total,
+                    str(record.get("file_name") or path.name), outcome, refilling,
+                )
             return results
 
-        self._spawn(work, self._on_ai_done, "ai", lambda: self._on_ai_error())
+        self._spawn(
+            work,
+            lambda results: self._on_ai_done(results, refilling=refilling),
+            "ai",
+            lambda: self._on_ai_error(),
+        )
 
-    def _on_ai_progress(self, index: int, total: int, name: str, ok: bool) -> None:
+    def _on_ai_progress(self, index: int, total: int, name: str, outcome: str, refilling: bool = False) -> None:
         if self._closing:
             return
         percent = index / total * 100.0 if total else 100.0
-        self._set_progress(percent, f"AI {index}/{total} · {'已有草稿' if ok else '需手填'}")
-        self._set_status(f"AI {index}/{total}：{one_line(name, 60)} · {'已生成' if ok else '需手填'}")
+        prefix = "AI重填" if refilling else "AI"
+        short_label = {
+            AI_FILL_VALID: "格式正确",
+            AI_FILL_INVALID_FORMAT: "格式不正确",
+            AI_FILL_FAILED: "需手填",
+        }.get(outcome, "需手填")
+        self._set_progress(percent, f"{prefix} {index}/{total} · {short_label}")
+        self._set_status(f"{prefix} {index}/{total}：{one_line(name, 60)} · {short_label}")
 
     def _on_ai_error(self) -> None:
         self._ai_running = False
@@ -3725,11 +3905,12 @@ class ChuandengUploaderApp:
         self._update_ai_buttons()
         self._set_progress(0, "AI 未完成")
 
-    def _on_ai_done(self, results) -> None:
+    def _on_ai_done(self, results, *, refilling: bool = False) -> None:
         self._ai_running = False
         if self._closing:
             return
         ok_count = 0
+        invalid_count = 0
         uncertain_count = 0
         cached_count = 0
         prompt_tokens = 0
@@ -3738,7 +3919,18 @@ class ChuandengUploaderApp:
         failures: dict[str, int] = {}
         for record, result in results:
             if result.ok:
-                record["ai_assist"] = result.to_assist_payload()
+                payload = result.to_assist_payload()
+                if ai_assist.sanitize_assist_for_prefill(payload) is None:
+                    # 极端情况下连交付前的白名单复核都未通过，也归入格式不正确，等待重填。
+                    record.pop("ai_assist", None)
+                    record[AI_FILL_STATUS_KEY] = AI_FILL_INVALID_FORMAT
+                    invalid_count += 1
+                    prompt_tokens += result.usage.prompt_tokens
+                    completion_tokens += result.usage.completion_tokens
+                    cache_hit_tokens += result.usage.cache_hit_tokens
+                    continue
+                record["ai_assist"] = payload
+                record[AI_FILL_STATUS_KEY] = AI_FILL_VALID
                 ok_count += 1
                 if result.unresolved():
                     uncertain_count += 1
@@ -3749,33 +3941,73 @@ class ChuandengUploaderApp:
                 cache_hit_tokens += result.usage.cache_hit_tokens
             else:
                 record.pop("ai_assist", None)
-                msg = result.error_message or "这份资料未能自动识别，请手填"
-                failures[msg] = failures.get(msg, 0) + 1
-        saved = True
-        if ok_count > 0:
-            saved = self._save_history_or_warn()
+                if result.error_code == AI_FILL_FORMAT_ERROR_CODE:
+                    record[AI_FILL_STATUS_KEY] = AI_FILL_INVALID_FORMAT
+                    invalid_count += 1
+                else:
+                    # 「AI重填」时遇到网络/额度等临时失败，仍保留原“格式不正确”身份，之后可再重填。
+                    if record.get(AI_FILL_STATUS_KEY) != AI_FILL_INVALID_FORMAT:
+                        record[AI_FILL_STATUS_KEY] = AI_FILL_FAILED
+                    msg = result.error_message or "这份资料未能自动识别，请手填"
+                    failures[msg] = failures.get(msg, 0) + 1
+        # 即使没有成功草稿，也要把“格式不正确”的失败状态写入历史，预填过滤与 AI重填才能跨会话生效。
+        saved = self._save_history_or_warn() if results else True
         self._refresh_history_tree()
         self._update_ai_buttons()
-        self._set_progress(100 if ok_count else 0, "AI 草稿已生成" if ok_count else "需手填")
+        if ok_count and invalid_count:
+            progress_text = "部分完成"
+        elif ok_count:
+            progress_text = "重填完成" if refilling else "AI 草稿已生成"
+        elif invalid_count:
+            progress_text = "格式不正确"
+        else:
+            progress_text = "需手填"
+        self._set_progress(100 if ok_count and not invalid_count else 0, progress_text)
         lines = []
         if ok_count:
-            lines.append(f"已生成 {ok_count} 份草稿" + (f"，{uncertain_count} 份有不确定项需要确认。" if uncertain_count else "。"))
+            lines.append(
+                f"已生成 {ok_count} 份格式正确的草稿"
+                + (f"，{uncertain_count} 份有不确定项需要确认。" if uncertain_count else "。")
+            )
             if cached_count:
                 lines.append(f"其中 {cached_count} 份来自本机缓存。")
-            usage_text = ""
-            if prompt_tokens or completion_tokens:
-                usage_text = f"\n用量：{prompt_tokens} 输入 / {completion_tokens} 输出 tokens。"
-                if cache_hit_tokens:
-                    usage_text += f"\n服务端缓存命中 {cache_hit_tokens} tokens。"
-            lines.append("点「打开上传页并预填」带出草稿，核对后再提交。" + usage_text)
+        if invalid_count:
+            lines.append(f"AI 返回格式不正确：{invalid_count} 份（不会带入上传页）。")
+            lines.append("可点「AI重填」只把这些格式不正确的资料重新发给 AI 填写。")
+        if ok_count:
+            lines.append("点「打开上传页并预填」只会填入格式正确的文件（及未使用 AI 的资料），核对后再提交。"
+                         if invalid_count else "点「打开上传页并预填」带出草稿，核对后再提交。")
+        if prompt_tokens or completion_tokens:
+            usage_text = f"用量：{prompt_tokens} 输入 / {completion_tokens} 输出 tokens。"
+            if cache_hit_tokens:
+                usage_text += f"服务端缓存命中 {cache_hit_tokens} tokens。"
+            lines.append(usage_text)
         if failures:
-            lines.append("需手工填写：")
+            lines.append("其他原因未生成（需手工填写）：")
             lines.extend(f"· {msg}（{count} 份）" for msg, count in list(failures.items())[:6])
+        remaining_invalid = sum(1 for record in self.current_records if ai_fill_status(record) == AI_FILL_INVALID_FORMAT)
+        if failures and remaining_invalid and not invalid_count:
+            lines.append(f"仍有 {remaining_invalid} 份格式不正确的资料未重填成功，可稍后再次点「AI重填」。")
         if not saved:
-            lines.append("草稿未能保存到本机历史。")
-        messagebox.showinfo("AI 草稿已生成" if ok_count else "AI 未生成草稿",
-                            "\n".join(lines), parent=self.root)
-        self._set_status("AI 草稿已生成，请核对。" if ok_count else "AI 未生成草稿。")
+            lines.append("AI 填写结果未能保存到本机历史。")
+        if ok_count:
+            title = "AI重填完成" if refilling else "AI 草稿已生成"
+        elif invalid_count:
+            title = "AI 返回格式不正确"
+        else:
+            title = "AI 未生成草稿"
+        messagebox.showinfo(title, "\n".join(lines), parent=self.root)
+        if ok_count and invalid_count:
+            self._set_status(f"AI 完成：格式正确 {ok_count} 份，格式不正确 {invalid_count} 份；格式不正确的可点「AI重填」。")
+        elif ok_count:
+            self._set_status(("AI重填完成：" if refilling else "AI 草稿已生成：")
+                             + f"{ok_count} 份格式正确，请核对。" + ("仍有格式不正确的资料可再次重填。" if refilling and any(ai_fill_status(r) == AI_FILL_INVALID_FORMAT for r in self.current_records) else ""))
+        elif invalid_count:
+            self._set_status(f"AI 返回格式不正确：{invalid_count} 份暂不预填，可点「AI重填」。")
+        elif remaining_invalid:
+            self._set_status(f"AI重填未成功：{remaining_invalid} 份格式不正确的资料仍可再次点「AI重填」。")
+        else:
+            self._set_status("AI 未生成草稿。")
 
     def _open_submit_page(self) -> None:
         """打开上传页，并把「本次上传内容」的链接和标题一起填进去。"""
@@ -3790,15 +4022,25 @@ class ChuandengUploaderApp:
         self._open_submit_with_records(records)
 
     def _open_submit_with_records(self, records, parent=None) -> None:
-        """把给定记录的链接和标题填进上传页；只填这两项，其他资料信息不动。"""
+        """把给定记录填进上传页；AI 返回格式不正确的文件整条跳过，其余照常预填。"""
         parent = parent or self.root
+        skipped_invalid = count_ai_fill_statuses(records)[AI_FILL_INVALID_FORMAT]
         rows = records_to_prefill_rows(records)
         if not rows:
-            messagebox.showinfo(
-                "没有可填的链接",
-                "这些记录里没有下载链接，没法填到上传页。",
-                parent=parent,
-            )
+            if skipped_invalid:
+                messagebox.showinfo(
+                    "格式不正确的文件暂不预填",
+                    f"选中的 {skipped_invalid} 份资料 AI 返回格式不正确，本次不会填入上传页。\n\n"
+                    "请先在主窗口点「AI重填」，重填并返回格式正确后再预填。",
+                    parent=parent,
+                )
+                self._set_status("AI 返回格式不正确的文件不会预填，请先点「AI重填」。")
+            else:
+                messagebox.showinfo(
+                    "没有可填的链接",
+                    "这些记录里没有下载链接，没法填到上传页。",
+                    parent=parent,
+                )
             return
         url, assist_dropped = build_prefill_url_with_fallback(rows)
         if len(url) > PREFILL_MAX_URL:
@@ -3809,6 +4051,14 @@ class ChuandengUploaderApp:
                 parent=parent,
             )
             return
+        if skipped_invalid:
+            messagebox.showinfo(
+                "已跳过格式不正确的文件",
+                f"选中的资料里有 {skipped_invalid} 份 AI 返回格式不正确，本次不会填入上传页；"
+                f"其余 {len(rows)} 条照常填入。\n\n"
+                "格式不正确的资料请先在主窗口点「AI重填」，成功后再预填。",
+                parent=parent,
+            )
         if assist_dropped:
             messagebox.showwarning(
                 "附加内容太长，本次只填链接和标题",
@@ -3822,9 +4072,10 @@ class ChuandengUploaderApp:
             opened = self._open_url(url, quiet=True)
         if not opened:
             return
+        skipped_note = f"；另有 {skipped_invalid} 份 AI 格式不正确未预填" if skipped_invalid else ""
         if assist_dropped:
             self._set_status(
-                f"已打开上传页，正在填入 {len(rows)} 条链接和标题；附加草稿/预览太长未带过去，请手工补充。")
+                f"已打开上传页，正在填入 {len(rows)} 条链接和标题；附加草稿/预览太长未带过去，请手工补充{skipped_note}。")
         elif any("assist" in row or "preview_url" in row for row in rows):
             extras = []
             if any("assist" in row for row in rows):
@@ -3833,11 +4084,11 @@ class ChuandengUploaderApp:
                 extras.append("自动预览图")
             self._set_status(
                 f"已打开上传页，正在填入 {len(rows)} 条链接、标题和{'、'.join(extras)}；"
-                "请在上传页逐项核对、确认后再提交。")
+                f"请在上传页逐项核对、确认后再提交{skipped_note}。")
         else:
             self._set_status(
                 f"已打开上传页，正在填入 {len(rows)} 条链接和标题；"
-                "类型、课程等资料信息还要自己填。")
+                f"类型、课程等资料信息还要自己填{skipped_note}。")
 
     def _open_url(self, url: str, quiet: bool = False) -> bool:
         try:

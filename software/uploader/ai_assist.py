@@ -121,7 +121,8 @@ ARCHIVE_OCR_MAX_SCANNED_PDFS = 4
 ARCHIVE_OCR_MAX_PDF_PAGES = 3
 MAX_TOOL_RESPONSE_BYTES = 256 * 1024
 # 提示词/校验语义变化时递增，保证上传助手的本地结果缓存不会跨版本污染。
-AI_PROMPT_VERSION = "2026-12-21-task8-friendly-description-v1"
+# task_10：课程名在文件名看不出时必须结合资料内容判断；旧缓存随提示词升级失效。
+AI_PROMPT_VERSION = "2026-12-22-task10-content-course-v1"
 
 AI_FIELD_KEYS = ("material_type", "course_name", "college", "description")
 # title 是可选建议（旧模型/旧草稿可能没有），tags 也是可选；二者都不进入 unresolved 核心字段。
@@ -766,7 +767,7 @@ _SYSTEM_PROMPT = """你是传灯学习资料索引站的标引助手。只输出
 字段规则：
 1. title：给出一个准确、简洁、便于检索的资料标题（1～50 字）；压缩包请概括整包内容，不要只抄某一个内部文件名。不得编造片段中没有的教师、年份、版本；依据不足时可复用原文件名去掉扩展名/压缩包名，不要添加“最全”“保过”等夸大词，也不要用 < > { }。
 2. material_type：只能取 lecture_notes(笔记/复习提纲)、exam_notes(已公开真题的解答/考点)、teacher_slides(教师课件/讲义)、collection(同课程或专题多份资料打包)、textbook(教材教辅)、other(其他学习资料) 之一；拿不准给 null 并在 candidates 给最多 3 个候选。多个相关文件打包的压缩包可考虑 collection。
-3. course_name：从文件名/片段的明确信息判断正规课程名，最多 20 字；简称如“高数”应写规范名“高等数学”；看不出就给 null，不要猜课程代码。
+3. course_name：先看文件名是否明确写出课程名。如果文件名没有明确的课程名（例如只有“笔记”“复习资料”“第一章”“作业”或日期、编号、无意义代号），不要因此直接给 null，必须根据资料片段/摘要的具体内容判断它所属的课程，给出正规课程名，最多 20 字。判断依据可以是片段中明确出现的课程名、章节体系、特有术语与例题主题；例如片段围绕极限、导数、不定积分和微分方程展开，可判断为“高等数学”；围绕行列式、矩阵、线性方程组和特征值展开，可判断为“线性代数”。优先采用片段中明确出现的规范课程名；片段没有直接写课程名时，再依据具体学科内容判断，不要只凭资料类型、文件名后缀或猜测。简称如“高数”应写规范名“高等数学”。只有文件名和资料片段都无法判断时才给 null。不要猜课程代码，不要编造；若片段是本机 OCR 识别文本，可结合较清晰的文字和整体主题谨慎判断。
 4. college：只能从下面受控学院名单中选一个最可能的；仅凭学科内容无法确定、通识课/多学院共用、存在多个可能学院或没有把握时必须给 null，并在 candidates 中给出 2～4 个最可能的候选学院，供上传者自己选一个、几个或全选；不得强行选择，也不要输出“其他”。
 5. description：只写一段 1～250 字的事实性简介，说明这是什么资料及片段明确可见的主题；若是压缩包，说明它收集了哪些类型/主题的材料、适合什么用途。资料不足可以更短或空字符串，不编造。
 6. tags：自动生成 1～6 个简短标签（每个 2～12 个字），供资料检索筛选。标签应来自文件名或片段中明确的课程/知识主题、章节概念、用途或考试阶段，例如“极限”“导数”“期末复习”“思维导图”；不要输出 # 号、句子、泛泛的“资料/学习”，不要编造片段里没有的教师、版本或专业。信息不足时宁少勿滥。
@@ -1371,22 +1372,32 @@ def analyze_excerpts(
     expanded_excerpt: str | None = None,
     references: list[dict] | None = None,
     cache: AIResultCache | None = None,
+    bypass_cache: bool = False,
     transport: Transport | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> AnalysisResult:
-    """对已抽取片段走规则→AI→校验→按需一次二轮；可选复用本机已验证的草稿缓存。"""
+    """对已抽取片段走规则→AI→校验→按需一次二轮；可选复用本机已验证的草稿缓存。
+
+    bypass_cache=True 时跳过本机草稿缓存读取，确保「AI重填」真实重新请求模型；
+    成功后仍会把新的合法草稿写回缓存。
+    """
     settings = settings.normalized()
     rules = rule_suggestions(file_name)
     result = AnalysisResult(ok=False, model=settings.model)
     first = _clip_excerpt(excerpt, DEFAULT_EXCERPT_CHARS)
     second = _clip_excerpt(expanded_excerpt or "", EXPANDED_EXCERPT_CHARS)
     cache_key = ""
+    cached_fields = None
     if cache is not None:
         try:
             cache_key = analysis_cache_key(file_name, first, second, settings, references)
-            cached_fields = cache.get(cache_key)
         except Exception:
-            cache_key, cached_fields = "", None
+            cache_key = ""
+        if cache_key and not bypass_cache:
+            try:
+                cached_fields = cache.get(cache_key)
+            except Exception:
+                cached_fields = None
         if isinstance(cached_fields, dict):
             try:
                 normalized = parse_ai_fields(json.dumps({"fields": cached_fields}, ensure_ascii=False), rules)
@@ -1445,6 +1456,7 @@ def analyze_file(
     *,
     references: list[dict] | None = None,
     cache: AIResultCache | None = None,
+    bypass_cache: bool = False,
     transport: Transport | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> AnalysisResult:
@@ -1460,7 +1472,8 @@ def analyze_file(
         if more.supported:
             expanded = more.text
     return analyze_excerpts(
-        p.name, first.text, settings, api_key, expanded_excerpt=expanded, references=references, cache=cache, transport=transport, sleep=sleep,
+        p.name, first.text, settings, api_key, expanded_excerpt=expanded, references=references, cache=cache,
+        bypass_cache=bypass_cache, transport=transport, sleep=sleep,
     )
 
 

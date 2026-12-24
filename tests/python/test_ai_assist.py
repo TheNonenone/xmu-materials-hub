@@ -248,7 +248,8 @@ class ProviderAndOrchestrationTests(unittest.TestCase):
             self.assertIn(required, prompt)
         for obsolete in ("2～60 字", "最多 80 字", "最多 80 字", "3～6 个简短标签", "最多不超过 8 个", "2～6 个最可能", "50～200 字"):
             self.assertNotIn(obsolete, prompt)
-        self.assertIn("task8", ai.AI_PROMPT_VERSION)
+        # 旧 task_8 的提示词条款仍保留；task_10 因追加“文件名无课程名时按内容判断”而升级版本。
+        self.assertIn("task10", ai.AI_PROMPT_VERSION)
         messages = ai.build_messages("高数复习提纲.pdf", "仅作测试的片段")
         self.assertEqual(messages[0]["content"], prompt)
 
