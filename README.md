@@ -1,7 +1,7 @@
 # 传灯 · Lampada
 
 > **厦大学生学习资料索引站。**
-> 我们不存资料，只负责让你找到它。
+> 在线使用：[chuandeng.xyz](https://chuandeng.xyz) · 我们不存资料，只负责让你找到它。
 
 ## 一分钟了解
 
@@ -14,6 +14,57 @@
 **传灯把这件事变成可检索的索引。**
 
 我们不做仓库，只做目录：资料文件始终托管在分享者自己的 GitHub 仓库里，本站只记录"哪门课、什么类型、去哪拿"，并做分类与审核。
+
+---
+
+## 快速开始
+
+### 直接使用（无需安装）
+
+打开 **[chuandeng.xyz](https://chuandeng.xyz)**，三步就能用起来：
+
+1. **登录**：点右上角「登录」，用 `@stu.xmu.edu.cn` 校园邮箱接收验证码，无需注册。新账号先具有临时身份，可按页面提示完成入门题后上传资料。
+2. **找资料**：在首页或「找资料」搜索课程名、课程代码、教师或关键词，进入详情页后点「下载」。
+3. **分享资料**：先把文件放到自己的 GitHub 仓库 / Release（或其它可公开访问的链接），再点「上传」粘贴链接登记。完整步骤见 [网站使用说明](docs/help/1-网站使用.md)，批量上传可用 [上传助手](software/README.md)。
+
+### 本地运行（开发者）
+
+只需要 **Node.js ≥ 20.19** 和 **pnpm**（没有的话先运行 `npm install -g pnpm`），不需要 Cloudflare 账号：
+
+```bash
+# 1. 安装依赖
+pnpm install
+
+# 2. 创建本地环境变量
+#    macOS / Linux 用 cp；Windows PowerShell 用 Copy-Item .dev.vars.example .dev.vars
+cp .dev.vars.example .dev.vars
+
+# 3. 初始化本地数据库并导入演示数据
+pnpm db:migrate
+pnpm db:seed
+
+# 4. 构建前端并启动本地服务
+pnpm dev
+```
+
+启动后打开 <http://127.0.0.1:8787>。本地 `.dev.vars` 默认开启开发模式（验证码直接显示在登录页、提交校验使用本地模拟），可直接用种子账号登录：
+
+| 演示账号 | 身份 |
+|---|---|
+| `dev.admin@stu.xmu.edu.cn` | 管理员 / 站点所有者 |
+| `dev.student@stu.xmu.edu.cn` | 学生 |
+
+常用命令：
+
+| 命令 | 作用 |
+|---|---|
+| `pnpm dev` | 构建前端并启动本地服务（<http://127.0.0.1:8787>） |
+| `pnpm worker:dev` + `pnpm web:dev` | 两个终端分别启动 API 与前端热更新（<http://127.0.0.1:5173>，需先构建一次） |
+| `pnpm test` | 运行单元与组件测试 |
+| `pnpm typecheck` | 检查 Worker 与 Web 的类型 |
+| `pnpm build` | 仅构建前端到 `web/dist` |
+
+> 本地体验只用 `pnpm dev` 即可；`pnpm deploy` 会发布到 `wrangler.jsonc` 指向的线上环境，部署前请先阅读 [运维手册](docs/OPERATIONS.md)。真实密钥只放在 `.dev.vars` 或 Cloudflare 秘密中，不要提交到 Git。
 
 ---
 
@@ -111,4 +162,3 @@
 一盏灯点燃另一盏，灯不会因此变暗。一份笔记被另一个人读懂，它不会因此变少。
 
 **传灯**，厦大的学习资料索引。
-
