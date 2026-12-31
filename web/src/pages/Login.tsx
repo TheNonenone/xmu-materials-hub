@@ -123,7 +123,7 @@ export default function Login() {
             ? '用校园邮箱和密码登录。首次登录请先用邮箱验证码，登录后可在「我的」里设置密码。'
             : sent
               ? `验证码已发往 ${email}，10 分钟内有效。`
-              : '只有厦大学生邮箱 @stu.xmu.edu.cn 可以登录'}
+              : '支持 @stu.xmu.edu.cn 学生邮箱与 @xmu.edu.cn 校园邮箱登录'}
         </p>
 
         <p className="auth-mail-note">

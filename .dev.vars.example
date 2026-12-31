@@ -22,4 +22,4 @@ SESSION_SECRET=dev-only-change-me
 # GITHUB_PAT=github_pat_xxx      只读 fine-grained PAT，仅限 public repo contents 读取
 # RESEND_API_KEY=re_xxx
 # TURNSTILE_SECRET=0x4AAA...
-# GLM_API_KEY=xxx                 找资料页 GLM 官方 AI 智筛用的智谱 BigModel Key（只在 Worker 服务端读取）
+# MODELSCOPE_API_KEY=ms-xxx       找资料页 AI 智筛备用通道的魔搭访问令牌（只在 Worker 服务端读取）

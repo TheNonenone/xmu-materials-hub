@@ -4,7 +4,7 @@
  *
  * 采用“先确定性召回，再让 AI 在有限候选里判断”的两阶段方案：
  * 简介在发送前清洗并截成短片段；模型只能返回候选里存在的短编号 ref。
- * 两个通道都在 Worker 内调用：GLM 官方通道使用 Worker 环境变量里的站点 Key，
+ * 两个通道都在 Worker 内调用：魔搭备用通道使用 Worker 环境变量里的站点访问令牌，
  * Worker AI 使用 Cloudflare 免费额度；浏览器不接触任何模型 Key。
  */
 import type { MaterialListItem } from './types';
@@ -17,14 +17,14 @@ export const WORKER_AI_CHAT_MODEL = '@cf/zai-org/glm-4.7-flash';
 export const WORKER_AI_CHAT_LABEL = 'GLM-4.7-Flash';
 export const WORKER_AI_EMBEDDING_MODEL = '@cf/qwen/qwen3-embedding-0.6b';
 
-/** GLM 官方通道（智谱 BigModel）：模型名与地址固定，Key 只保存在 Worker 秘密里。 */
-export const GLM_OFFICIAL_BASE_URL = 'https://open.bigmodel.cn/api/paas/v4';
-export const GLM_OFFICIAL_MODEL = 'glm-4.7-flash';
-export const GLM_OFFICIAL_LABEL = 'GLM-4.7-Flash';
-export const GLM_OFFICIAL_PROVIDER_LABEL = 'GLM 官方';
+/** 魔搭 ModelScope API-Inference 备用通道（OpenAI 兼容）：站点访问令牌只保存在 Worker 秘密里。 */
+export const MODELSCOPE_BASE_URL = 'https://api-inference.modelscope.cn/v1';
+export const MODELSCOPE_MODEL = 'Qwen/Qwen3.8-Flash-Next';
+export const MODELSCOPE_MODEL_LABEL = 'Qwen3.8-Flash-Next';
+export const MODELSCOPE_PROVIDER_LABEL = '魔搭';
 
-/** 搜索页 AI 智筛通道：默认 Worker AI 免费通道，免费额度用完后由前端回退到 GLM 官方。 */
-export type SearchAiProviderId = 'glm' | 'worker-ai';
+/** 搜索页 AI 智筛通道：默认 Worker AI 免费通道，免费额度用完或不可用时由前端回退到魔搭。 */
+export type SearchAiProviderId = 'modelscope' | 'worker-ai';
 
 export interface SearchAiProviderConfig {
   id: SearchAiProviderId;
@@ -37,12 +37,12 @@ export interface SearchAiProviderConfig {
 export const DEFAULT_SEARCH_AI_PROVIDER: SearchAiProviderId = 'worker-ai';
 
 export const SEARCH_AI_PROVIDERS: Record<SearchAiProviderId, SearchAiProviderConfig> = {
-  glm: {
-    id: 'glm',
-    label: GLM_OFFICIAL_PROVIDER_LABEL,
-    badge: '官方通道',
-    model: GLM_OFFICIAL_MODEL,
-    summary: '智谱 BigModel · glm-4.7-flash · 站点统一配置，无需填写 Key',
+  modelscope: {
+    id: 'modelscope',
+    label: MODELSCOPE_PROVIDER_LABEL,
+    badge: '备用通道',
+    model: MODELSCOPE_MODEL,
+    summary: `魔搭 API-Inference · ${MODELSCOPE_MODEL} · 站点统一配置，无需填写 Key`,
   },
   'worker-ai': {
     id: 'worker-ai',
@@ -55,7 +55,7 @@ export const SEARCH_AI_PROVIDERS: Record<SearchAiProviderId, SearchAiProviderCon
 
 export const SEARCH_AI_PROVIDER_LIST: readonly SearchAiProviderConfig[] = [
   SEARCH_AI_PROVIDERS['worker-ai'],
-  SEARCH_AI_PROVIDERS.glm,
+  SEARCH_AI_PROVIDERS.modelscope,
 ];
 
 /** 单次最多交给 AI 判断的候选数（控制 token、延迟和上下文长度）。 */
@@ -105,7 +105,7 @@ export interface AiScreenResult {
   generated_at: number;
 }
 
-/** 服务端 GLM 官方 / Worker AI 精排结果：前端只渲染，不接触平台 Key。 */
+/** 服务端魔搭 / Worker AI 精排结果：前端只渲染，不接触平台 Key。 */
 export interface AiWorkerScreenResponse extends AiScreenResult {
   /** true 表示本次请求直接返回了此前保存的结果，没有重新调用模型。 */
   cached?: boolean;

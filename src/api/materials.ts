@@ -9,8 +9,8 @@ import { getCourse, searchCourses } from '../db/courses';
 import { publicStats } from '../db/stats';
 import { submitterStats } from './user-stats';
 import {
-  GLM_OFFICIAL_MODEL,
   MAX_AI_CANDIDATES,
+  MODELSCOPE_MODEL,
   buildAiCandidateProfile,
   selectAiCandidates,
   type AiScreenCacheResponse,
@@ -22,16 +22,16 @@ import { parseAiScreenScope, type AiScreenScope } from '../../shared/ai-screen-c
 import { WORKER_AI_CHAT_LABEL } from '../../shared/ai-recall';
 import { recallAiCandidates } from '../ai/recall';
 import { rerankWithWorkersAi, WorkerAiError } from '../ai/workers-ai';
-import { GlmOfficialError, rerankWithGlmOfficial } from '../ai/glm-official';
+import { ModelScopeError, rerankWithModelScope } from '../ai/modelscope';
 import { readAiScreenCache, writeAiScreenCache } from '../ai/screen-cache';
 import { consume } from '../lib/rate-limit';
 
 const WORKER_AI_USER_LIMIT = 30;
 const WORKER_AI_USER_WINDOW_SEC = 24 * 60 * 60;
-/** GLM 官方通道使用站点统一配置的 Key：按用户与全站每日双重限额，防止额度被滥用。 */
-const GLM_OFFICIAL_USER_LIMIT = 30;
-const GLM_OFFICIAL_USER_WINDOW_SEC = 24 * 60 * 60;
-const GLM_OFFICIAL_GLOBAL_DAILY_LIMIT = 300;
+/** 魔搭备用通道使用站点统一配置的访问令牌：按用户与全站每日双重限额，保护有限的每日免费魔粒。 */
+const MODELSCOPE_USER_LIMIT = 10;
+const MODELSCOPE_USER_WINDOW_SEC = 24 * 60 * 60;
+const MODELSCOPE_GLOBAL_DAILY_LIMIT = 100;
 
 function intParam(v: string | null, def: number, min: number, max: number): number {
   const n = Number(v ?? '');
@@ -132,10 +132,10 @@ export async function getAiScreenCache(c: ApiContext): Promise<Response> {
 }
 
 const MANAGED_AI = {
-  glm: {
-    provider: 'glm',
-    model: GLM_OFFICIAL_MODEL,
-    resultModel: GLM_OFFICIAL_MODEL,
+  modelscope: {
+    provider: 'modelscope',
+    model: MODELSCOPE_MODEL,
+    resultModel: MODELSCOPE_MODEL,
     mode: 'ai_screening',
   },
   'worker-ai': {
@@ -150,8 +150,8 @@ const MANAGED_AI = {
 >;
 
 function failManagedAi(err: unknown): never {
-  if (err instanceof GlmOfficialError) {
-    if (err.code === 'RATE') fail(429, 'RATE_LIMITED', err.message);
+  if (err instanceof ModelScopeError) {
+    if (err.code === 'RATE' || err.code === 'BALANCE') fail(429, 'RATE_LIMITED', err.message);
     fail(503, 'UPSTREAM_ERROR', err.message);
   }
   if (err instanceof WorkerAiError) {
@@ -163,8 +163,9 @@ function failManagedAi(err: unknown): never {
 
 /**
  * 站点统一配置的两个 AI 智筛通道（都只在 Worker 内调用，不接收/转发用户 Key）：
- * - glm：智谱官方 GLM-4.7-Flash，Key 来自 Worker 秘密 GLM_API_KEY，按用户与全站每日双重限额；
- * - worker-ai：Cloudflare Workers AI 免费绑定 + 每日 Neurons 原子预算，无需平台付费 Key。
+ * - worker-ai：Cloudflare Workers AI 免费绑定 + 每日 Neurons 原子预算，无需平台付费 Key（首选）；
+ * - modelscope：魔搭 API-Inference 的 Qwen 模型，访问令牌来自 Worker 秘密 MODELSCOPE_API_KEY，
+ *   按用户与全站每日双重限额（备选）。
  * 两个通道共用同一份共享缓存：默认缓存优先、不扣次数；只有显式 refresh:true 才重新精排并覆盖。
  */
 async function screenWithManagedAi(c: ApiContext, provider: SearchAiProviderId): Promise<Response> {
@@ -178,28 +179,28 @@ async function screenWithManagedAi(c: ApiContext, provider: SearchAiProviderId):
     if (cached) return json({ ...cached, cached: true } satisfies AiWorkerScreenResponse);
   }
   const cfg = MANAGED_AI[provider];
-  if (provider === 'glm') {
-    if (!String(c.env.GLM_API_KEY ?? '').trim()) {
-      fail(503, 'UPSTREAM_ERROR', 'GLM 官方通道暂未配置，请使用 Worker AI 免费通道');
+  if (provider === 'modelscope') {
+    if (!String(c.env.MODELSCOPE_API_KEY ?? '').trim()) {
+      fail(503, 'UPSTREAM_ERROR', '魔搭备用通道暂未配置，请稍后再试');
     }
     const day = new Date().toISOString().slice(0, 10);
     const global = await consume(
       c.env,
-      `glm-official:global:${day}`,
-      GLM_OFFICIAL_GLOBAL_DAILY_LIMIT,
-      GLM_OFFICIAL_USER_WINDOW_SEC,
+      `modelscope:global:${day}`,
+      MODELSCOPE_GLOBAL_DAILY_LIMIT,
+      MODELSCOPE_USER_WINDOW_SEC,
     );
-    if (!global.allowed) fail(429, 'RATE_LIMITED', 'GLM 官方通道今日额度已用完，请稍后再试或使用 Worker AI');
+    if (!global.allowed) fail(429, 'RATE_LIMITED', '魔搭备用通道今日额度已用完，请稍后再试');
   }
   const perUser =
-    provider === 'glm'
-      ? await consume(c.env, `glm-official:user:${user.id}`, GLM_OFFICIAL_USER_LIMIT, GLM_OFFICIAL_USER_WINDOW_SEC)
+    provider === 'modelscope'
+      ? await consume(c.env, `modelscope:user:${user.id}`, MODELSCOPE_USER_LIMIT, MODELSCOPE_USER_WINDOW_SEC)
       : await consume(c.env, `worker-ai:user:${user.id}`, WORKER_AI_USER_LIMIT, WORKER_AI_USER_WINDOW_SEC);
   if (!perUser.allowed) {
     fail(
       429,
       'RATE_LIMITED',
-      provider === 'glm' ? '今日 GLM 官方通道次数已达上限，请明天再试或使用 Worker AI' : '今日 AI 智筛次数已达上限，请明天再试',
+      provider === 'modelscope' ? '今日魔搭备用通道次数已达上限，请明天再试' : '今日 AI 智筛次数已达上限，请明天再试',
     );
   }
   const { items, total } = await loadAiEligibleRows(c, scope);
@@ -233,8 +234,8 @@ async function screenWithManagedAi(c: ApiContext, provider: SearchAiProviderId):
   try {
     const profiles = candidates.map((x) => x.profile);
     matches =
-      provider === 'glm'
-        ? await rerankWithGlmOfficial(c.env, scope.q, profiles)
+      provider === 'modelscope'
+        ? await rerankWithModelScope(c.env, scope.q, profiles)
         : await rerankWithWorkersAi(c.env, scope.q, profiles);
   } catch (err) {
     failManagedAi(err);
@@ -269,9 +270,9 @@ export async function screenWithWorkersAi(c: ApiContext): Promise<Response> {
   return screenWithManagedAi(c, 'worker-ai');
 }
 
-/** GLM 官方通道（智谱 BigModel，Worker 内的站点 Key）。 */
-export async function screenWithGlmOfficial(c: ApiContext): Promise<Response> {
-  return screenWithManagedAi(c, 'glm');
+/** 魔搭 API-Inference 备用通道（Worker 内的站点访问令牌）。 */
+export async function screenWithModelScope(c: ApiContext): Promise<Response> {
+  return screenWithManagedAi(c, 'modelscope');
 }
 
 export async function materialDetail(c: ApiContext): Promise<Response> {

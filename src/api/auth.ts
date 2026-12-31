@@ -19,7 +19,7 @@ const CODE_RE = /^\d{6}$/;
 export async function requestCode(c: ApiContext): Promise<Response> {
   const body = await readJson<{ email?: unknown; turnstileToken?: unknown }>(c.request);
   const email = normalizeEduEmail(body.email);
-  if (!email) fail(400, 'BAD_REQUEST', '请使用 @stu.xmu.edu.cn 校园邮箱');
+  if (!email) fail(400, 'BAD_REQUEST', '请使用 @stu.xmu.edu.cn 或 @xmu.edu.cn 校园邮箱');
   const ip = clientIp(c.request);
   const bypass = devAuthBypass(c.env, c.url);
 
@@ -69,7 +69,7 @@ export async function requestCode(c: ApiContext): Promise<Response> {
 export async function verifyCode(c: ApiContext): Promise<Response> {
   const body = await readJson<{ email?: unknown; code?: unknown }>(c.request);
   const email = normalizeEduEmail(body.email);
-  if (!email) fail(400, 'BAD_REQUEST', '请使用 @stu.xmu.edu.cn 校园邮箱');
+  if (!email) fail(400, 'BAD_REQUEST', '请使用 @stu.xmu.edu.cn 或 @xmu.edu.cn 校园邮箱');
   const code = typeof body.code === 'string' ? body.code.trim() : '';
   if (!CODE_RE.test(code)) fail(400, 'CODE_INVALID');
 

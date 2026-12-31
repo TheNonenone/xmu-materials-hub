@@ -169,7 +169,7 @@ export default function Search() {
 
   /**
    * 实际运行一次 AI 智筛并回存共享缓存。
-   * 两个通道都由同源 Worker 完成多路召回 + 精排：默认先用 Worker AI 免费通道，免费额度用完/不可用时再用 GLM 官方。
+   * 两个通道都由同源 Worker 完成多路召回 + 精排：默认先用 Worker AI 免费通道，免费额度用完/不可用时再用魔搭备用通道。
    * refresh=true 时是用户主动重筛：带 refresh 绕过共享缓存，重新请求模型并覆盖旧结果。
    */
   async function runAiScreen(
@@ -180,7 +180,7 @@ export default function Search() {
   ): Promise<void> {
     const seq = ++aiRunSeq.current;
     setAiRun({ scopeKey: key, status: 'loading', entry: null, error: null, fromCache: false });
-    const providers: SearchAiProviderId[] = options.provider ? [options.provider] : ['worker-ai', 'glm'];
+    const providers: SearchAiProviderId[] = options.provider ? [options.provider] : ['worker-ai', 'modelscope'];
     let lastErrorMessage = 'AI 智筛暂不可用';
     let fallbackNotice: string | null = null;
     for (let index = 0; index < providers.length; index += 1) {
@@ -189,7 +189,7 @@ export default function Search() {
       if (refresh) body.refresh = true;
       try {
         const res = await api.post<AiWorkerScreenResponse>(
-          provider === 'glm' ? '/api/materials/ai-screen/glm' : '/api/materials/ai-screen',
+          provider === 'modelscope' ? '/api/materials/ai-screen/modelscope' : '/api/materials/ai-screen',
           body,
         );
         if (seq !== aiRunSeq.current) return;
@@ -197,7 +197,7 @@ export default function Search() {
         setAiRun({ scopeKey: key, status: 'success', entry, error: null, fromCache: res.cached === true });
         setAiCache({ scopeKey: key, status: 'ready', result: entry });
         if (provider === 'worker-ai') setAiNotice(null);
-        else if (index > 0) setAiNotice(fallbackNotice ?? 'Worker AI 免费通道暂时不可用，已自动切换 GLM 官方通道。');
+        else if (index > 0) setAiNotice(fallbackNotice ?? 'Worker AI 免费通道暂时不可用，已自动切换魔搭备用通道。');
         return;
       } catch (err) {
         if (seq !== aiRunSeq.current) return;
@@ -205,8 +205,8 @@ export default function Search() {
         if (provider === 'worker-ai') {
           // 429/RATE_LIMITED 表示免费次数或全站每日免费额度已用完；其它错误也回退，但提示措辞区分。
           fallbackNotice = err instanceof ApiError && err.status === 429
-            ? 'Worker AI 免费额度已用完，已自动切换 GLM 官方通道。'
-            : 'Worker AI 免费通道暂时不可用，已自动切换 GLM 官方通道。';
+            ? 'Worker AI 免费额度已用完，已自动切换魔搭备用通道。'
+            : 'Worker AI 免费通道暂时不可用，已自动切换魔搭备用通道。';
         } else {
           lastErrorMessage = message;
         }
@@ -216,7 +216,7 @@ export default function Search() {
     setAiRun({ scopeKey: key, status: 'error', entry: null, error: lastErrorMessage, fromCache: false });
   }
 
-  /** 用户明确决定重新筛选：未启用时先一键启用，再带 refresh 重跑（默认 Worker AI，免费额度用完后再用 GLM 官方）。 */
+  /** 用户明确决定重新筛选：未启用时先一键启用，再带 refresh 重跑（默认 Worker AI，免费额度用完或不可用再用魔搭）。 */
   function rerunAiScreen(): void {
     if (!aiScope.q || aiLoading) return;
     if (!aiReady) {

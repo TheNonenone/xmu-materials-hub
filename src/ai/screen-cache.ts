@@ -2,7 +2,8 @@
  * AI 智筛共享缓存（D1）。
  *
  * - 按“规范化查询 + 硬筛选”唯一键只保留最近一次成功结果，重筛覆盖，不做历史版本。
- * - 缓存跨用户、跨 AI 通道（GLM 官方 / Worker AI）共享；只保存资料 id 与清洗后的简短依据，不保存任何 Key。
+ * - 缓存跨用户、跨 AI 通道（魔搭 / Worker AI）共享；只保存资料 id 与清洗后的简短依据，不保存任何 Key。
+ * - 旧版 GLM 官方缓存行（provider=glm）不再被读取，等同未命中。
  * - 读取时用当前仍已发布的资料回填卡片，已下架/删除的条目不会从旧缓存继续露出。
  * - 缓存读写失败只是退回无缓存模式，不阻断本次 AI 智筛或原词搜索。
  */
@@ -53,7 +54,7 @@ function boundedInt(value: unknown, min: number, max: number): number {
 }
 
 function normalizedProvider(raw: unknown): SearchAiProviderId | null {
-  return raw === 'glm' || raw === 'worker-ai' ? raw : null;
+  return raw === 'modelscope' || raw === 'worker-ai' ? raw : null;
 }
 
 /** 校验并清洗落库/读出的匹配：只留 id + 限长纯文本理由，丢未知形状、重复 id、超限项。 */

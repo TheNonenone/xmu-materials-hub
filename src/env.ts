@@ -4,10 +4,10 @@ export interface Env {
   ASSETS: Fetcher;
   /** Cloudflare Workers AI 免费额度通道；可选，未绑定时仅影响该备用通道。 */
   AI?: Ai;
-  /** GLM 官方通道（智谱 BigModel）的站点 API Key；只通过 Worker 秘密配置，绝不下发浏览器。 */
-  GLM_API_KEY?: string;
-  /** 可选：覆盖 GLM 官方接口地址，默认 https://open.bigmodel.cn/api/paas/v4。 */
-  GLM_BASE_URL?: string;
+  /** 魔搭 ModelScope API-Inference 备用通道的站点访问令牌；只通过 Worker 秘密配置，绝不下发浏览器。 */
+  MODELSCOPE_API_KEY?: string;
+  /** 可选：覆盖魔搭 API-Inference 接口地址，默认 https://api-inference.modelscope.cn/v1。 */
+  MODELSCOPE_BASE_URL?: string;
   /** 站内可下载文件（R2），如 dev-sidecar.zip；未配置时下载路由返回 404。 */
   DOWNLOADS?: R2Bucket;
 

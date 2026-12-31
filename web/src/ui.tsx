@@ -296,7 +296,7 @@ export function LoginGate({ next }: { next?: string }) {
     <Card className="gate">
       <h2>登录后才能看具体条目</h2>
       <p>
-        传灯只对厦大在校学生开放。用 <code>@stu.xmu.edu.cn</code> 邮箱收一个验证码即可，不需要注册，也不需要授权任何东西。
+        传灯只对厦大在校学生开放。用 <code>@stu.xmu.edu.cn</code> 或 <code>@xmu.edu.cn</code> 邮箱收一个验证码即可，不需要注册，也不需要授权任何东西。
       </p>
       <Link className="btn btn-primary" to={`/login${next ? `?next=${encodeURIComponent(next)}` : ''}`}>
         用校园邮箱登录

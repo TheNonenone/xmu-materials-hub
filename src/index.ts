@@ -59,7 +59,7 @@ const routes: Route[] = [
   // 浏览
   { method: 'GET', path: '/api/materials', handler: materials.listMaterials },
   { method: 'POST', path: '/api/materials/ai-screen', handler: materials.screenWithWorkersAi },
-  { method: 'POST', path: '/api/materials/ai-screen/glm', handler: materials.screenWithGlmOfficial },
+  { method: 'POST', path: '/api/materials/ai-screen/modelscope', handler: materials.screenWithModelScope },
   { method: 'GET', path: '/api/materials/ai-screen/cache', handler: materials.getAiScreenCache },
   { method: 'GET', path: '/api/courses', handler: materials.courseSuggest },
   { method: 'GET', path: '/api/courses/:code', handler: materials.coursePage },
@@ -151,7 +151,7 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   // 预览图可由上传助手上传到分享者自己的 GitHub Release；只允许 GitHub 图片域。
   "img-src 'self' data: https://github.com https://*.githubusercontent.com",
-  // 所有 AI 智筛通道（GLM 官方 / Worker AI）都在同源 Worker 内调用，浏览器不直连模型、不接触平台 Key。
+  // 所有 AI 智筛通道（魔搭 / Worker AI）都在同源 Worker 内调用，浏览器不直连模型、不接触平台 Key。
   "connect-src 'self' https://challenges.cloudflare.com",
   "frame-src https://challenges.cloudflare.com",
   "font-src 'self'",

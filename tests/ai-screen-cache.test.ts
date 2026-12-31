@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
   listPublished: vi.fn(),
   rerank: vi.fn(),
-  glmRerank: vi.fn(),
+  modelscopeRerank: vi.fn(),
   consume: vi.fn(),
 }));
 
@@ -25,13 +25,13 @@ vi.mock('../src/ai/workers-ai', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/ai/workers-ai')>();
   return { ...actual, rerankWithWorkersAi: mocks.rerank };
 });
-vi.mock('../src/ai/glm-official', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/ai/glm-official')>();
-  return { ...actual, rerankWithGlmOfficial: mocks.glmRerank };
+vi.mock('../src/ai/modelscope', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/ai/modelscope')>();
+  return { ...actual, rerankWithModelScope: mocks.modelscopeRerank };
 });
 
 import { readAiScreenCache, sanitizeAiScreenMatches, writeAiScreenCache } from '../src/ai/screen-cache';
-import { getAiScreenCache, screenWithGlmOfficial, screenWithWorkersAi } from '../src/api/materials';
+import { getAiScreenCache, screenWithModelScope, screenWithWorkersAi } from '../src/api/materials';
 
 function submissionRow(overrides: Partial<SubmissionListRow> = {}): SubmissionListRow {
   return {
@@ -188,7 +188,7 @@ function envWith(db: FakeD1): Env {
   return {
     DB: db.asD1(),
     KV: {} as KVNamespace,
-    GLM_API_KEY: 'fake-glm-key-for-tests-never-real',
+    MODELSCOPE_API_KEY: 'fake-modelscope-token-for-tests-never-real',
   } as unknown as Env;
 }
 
@@ -302,29 +302,46 @@ describe('D1 共享缓存：最近一次成功结果、跨用户读取与安全�
     expect(readByAnotherUser!.items[0]!.item.title).toBe('大学物理 期末复习提纲');
     expect(readByAnotherUser!.items[0]!.reason).not.toMatch(/[<>]/);
 
-    // GLM 官方通道的更新结果覆盖同一条 Worker 结果；不保存历史版本。
+    // 魔搭备用通道的更新结果覆盖同一条 Worker 结果；不保存历史版本。
     const secondAt = firstAt + 300;
     expect(await writeAiScreenCache(env, scope, {
       matches: [{ id: 'm2', reason: '第二轮新依据' }],
       total: 35,
       eligible: 35,
       recalled: 48,
-      provider: 'glm',
-      model: 'glm-4.7-flash',
+      provider: 'modelscope',
+      model: 'Qwen/Qwen3.8-Flash-Next',
       generated_at: secondAt,
     })).toBe(true);
     expect(db.cache.size).toBe(1);
     const latest = await readAiScreenCache(env, scope);
     expect(latest).toMatchObject({
-      provider: 'glm',
+      provider: 'modelscope',
       mode: 'ai_screening',
-      model: 'glm-4.7-flash',
+      model: 'Qwen/Qwen3.8-Flash-Next',
       generated_at: secondAt,
       total: 35,
       recalled: 48,
     });
     expect(latest!.items.map((x) => x.item.id)).toEqual(['m2']);
     expect(latest!.items[0]!.reason).toBe('第二轮新依据');
+
+    // 旧版 GLM 官方缓存行不再被接受（等同未命中），不会再展示旧通道的来源与结果。
+    const oldGlmScope = parseAiScreenScope({ q: '旧通道缓存' });
+    const oldKey = aiScreenCacheKey(oldGlmScope);
+    db.cache.set(oldKey, {
+      cache_key: oldKey,
+      query_text: '旧通道缓存',
+      scope_json: JSON.stringify(oldGlmScope),
+      matches_json: JSON.stringify([{ id: 'm1', reason: '旧 GLM 结果' }]),
+      total: 1,
+      eligible: 1,
+      recalled: 1,
+      provider: 'glm',
+      model: 'glm-4.7-flash',
+      generated_at: secondAt,
+    });
+    expect(await readAiScreenCache(env, oldGlmScope)).toBeNull();
 
     // 命中条目后来全部下架/删除：旧缓存不再返回。
     db.submissions.set('m2', submissionRow({ id: 'm2', status: 'pending' }));
@@ -372,7 +389,7 @@ describe('D1 共享缓存：最近一次成功结果、跨用户读取与安全�
   });
 });
 
-describe('AI 智筛 API：缓存优先、显式重筛、GLM 官方 / Worker AI', () => {
+describe('AI 智筛 API：缓存优先、显式重筛、魔搭备用通道 / Worker AI', () => {
   it('Worker AI 默认先读共享缓存且不扣次数；显式 refresh:true 才重新精排并覆盖', async () => {
     const db = new FakeD1();
     const row = submissionRow();
@@ -440,59 +457,59 @@ describe('AI 智筛 API：缓存优先、显式重筛、GLM 官方 / Worker AI',
     expect(readFresh!.items[0]!.reason).toBe('第二轮:重新精排的新依据');
   });
 
-  it('GLM 官方通道：Worker 内调用、Key 不回传/不落共享缓存，GET 可跨用户共享读取', async () => {
+  it('魔搭备用通道通道：Worker 内调用、Key 不回传/不落共享缓存，GET 可跨用户共享读取', async () => {
     const db = new FakeD1();
     const row = submissionRow();
     db.submissions.set('m1', row);
     const env = envWith(db);
     mocks.listPublished.mockResolvedValue({ items: [row], total: 1 });
-    mocks.glmRerank.mockResolvedValue([{ ref: 'c1', reason: 'GLM 判定物理提纲符合需求' }]);
+    mocks.modelscopeRerank.mockResolvedValue([{ ref: 'c1', reason: '魔搭判定物理提纲符合需求' }]);
     const bodyIn = { q: '　大物　', type: '', form: '' };
 
-    const res = await screenWithGlmOfficial(apiContext(env, '/api/materials/ai-screen/glm', {
+    const res = await screenWithModelScope(apiContext(env, '/api/materials/ai-screen/modelscope', {
       method: 'POST', body: bodyIn,
     }));
     expect(res.status).toBe(200);
     const body = await res.json() as AiWorkerScreenResponse;
     expect(body).toMatchObject({
-      provider: 'glm', mode: 'ai_screening', model: 'glm-4.7-flash',
+      provider: 'modelscope', mode: 'ai_screening', model: 'Qwen/Qwen3.8-Flash-Next',
       total: 1, eligible: 1, recalled: 1, cached: false,
     });
     expect(body.generated_at).toBeGreaterThan(1_700_000_000);
-    expect(body.items.map((x) => [x.item.id, x.reason])).toEqual([['m1', 'GLM 判定物理提纲符合需求']]);
-    expect(mocks.glmRerank).toHaveBeenCalledTimes(1);
-    const [passedEnv, passedQuery, passedProfiles] = mocks.glmRerank.mock.calls[0]!;
-    expect(passedEnv.GLM_API_KEY).toBe(env.GLM_API_KEY);
+    expect(body.items.map((x) => [x.item.id, x.reason])).toEqual([['m1', '魔搭判定物理提纲符合需求']]);
+    expect(mocks.modelscopeRerank).toHaveBeenCalledTimes(1);
+    const [passedEnv, passedQuery, passedProfiles] = mocks.modelscopeRerank.mock.calls[0]!;
+    expect(passedEnv.MODELSCOPE_API_KEY).toBe(env.MODELSCOPE_API_KEY);
     expect(passedQuery).toBe('大物');
     expect(passedProfiles.map((p: { ref: string }) => p.ref)).toEqual(['c1']);
     expect(mocks.rerank).not.toHaveBeenCalled();
-    // GLM 官方通道每次真实调用前做「全站每日 + 每用户」两次 KV 计数。
+    // 魔搭备用通道通道每次真实调用前做「全站每日 + 每用户」两次 KV 计数。
     expect(mocks.consume).toHaveBeenCalledTimes(2);
     expect(mocks.consume.mock.calls.map((c) => c[1])).toEqual(expect.arrayContaining([
-      expect.stringMatching(/^glm-official:global:/),
-      'glm-official:user:u-reader',
+      expect.stringMatching(/^modelscope:global:/),
+      'modelscope:user:u-reader',
     ]));
     expect(db.cache.size).toBe(1);
     const stored = [...db.cache.values()][0]!;
-    expect(stored.provider).toBe('glm');
-    expect(stored.model).toBe('glm-4.7-flash');
-    expect(stored.matches_json).toContain('GLM 判定物理提纲符合需求');
-    expect(JSON.stringify(stored)).not.toContain(env.GLM_API_KEY!);
-    expect(JSON.stringify(body)).not.toContain(env.GLM_API_KEY!);
-    expect(JSON.stringify(body)).not.toContain('fake-glm-key');
+    expect(stored.provider).toBe('modelscope');
+    expect(stored.model).toBe('Qwen/Qwen3.8-Flash-Next');
+    expect(stored.matches_json).toContain('魔搭判定物理提纲符合需求');
+    expect(JSON.stringify(stored)).not.toContain(env.MODELSCOPE_API_KEY!);
+    expect(JSON.stringify(body)).not.toContain(env.MODELSCOPE_API_KEY!);
+    expect(JSON.stringify(body)).not.toContain('fake-modelscope-token');
 
-    // 另一个用户同一查询：默认缓存优先，直接返回保存结果，不再调用 GLM、不扣次数、不再召回。
+    // 另一个用户同一查询：默认缓存优先，直接返回保存结果，不再调用魔搭、不扣次数、不再召回。
     mocks.requireUser.mockResolvedValue({ id: 'u-second', status: 'active' });
-    const hitRes = await screenWithGlmOfficial(apiContext(env, '/api/materials/ai-screen/glm', {
+    const hitRes = await screenWithModelScope(apiContext(env, '/api/materials/ai-screen/modelscope', {
       method: 'POST', body: { q: '大物', type: '', form: '' },
     }));
     const hit = await hitRes.json() as AiWorkerScreenResponse;
-    expect(hit).toMatchObject({ cached: true, generated_at: body.generated_at, provider: 'glm' });
+    expect(hit).toMatchObject({ cached: true, generated_at: body.generated_at, provider: 'modelscope' });
     expect(mocks.consume).toHaveBeenCalledTimes(2);
-    expect(mocks.glmRerank).toHaveBeenCalledTimes(1);
+    expect(mocks.modelscopeRerank).toHaveBeenCalledTimes(1);
     expect(mocks.listPublished).toHaveBeenCalledTimes(1);
 
-    // 只读共享缓存接口（登录可读）同样返回 GLM 来源，规范化后命中同一个键。
+    // 只读共享缓存接口（登录可读）同样返回魔搭来源，规范化后命中同一个键。
     mocks.requireUser.mockResolvedValue({ id: 'u-c', status: 'active' });
     const getRes = await getAiScreenCache(apiContext(
       env, `/api/materials/ai-screen/cache?q=${encodeURIComponent('  大物  ')}&type=&form=`,
@@ -500,60 +517,60 @@ describe('AI 智筛 API：缓存优先、显式重筛、GLM 官方 / Worker AI',
     expect(getRes.status).toBe(200);
     const fetched = await getRes.json() as AiScreenCacheResponse;
     expect(fetched.result).toMatchObject({
-      provider: 'glm', model: 'glm-4.7-flash', generated_at: body.generated_at, total: 1,
+      provider: 'modelscope', model: 'Qwen/Qwen3.8-Flash-Next', generated_at: body.generated_at, total: 1,
     });
     expect(fetched.result!.items.map((x) => x.item.id)).toEqual(['m1']);
-    expect(JSON.stringify(fetched)).not.toContain(env.GLM_API_KEY!);
+    expect(JSON.stringify(fetched)).not.toContain(env.MODELSCOPE_API_KEY!);
   });
 
-  it('GLM 官方通道：未配置 Key 或超限时不调用模型；无候选时写合法空结果缓存', async () => {
+  it('魔搭备用通道通道：未配置 Key 或超限时不调用模型；无候选时写合法空结果缓存', async () => {
     const db = new FakeD1();
     const row = submissionRow();
     db.submissions.set('m1', row);
     const env = envWith(db);
 
-    const noKey = { ...env, GLM_API_KEY: '' } as Env;
-    await expect(screenWithGlmOfficial(apiContext(noKey, '/api/materials/ai-screen/glm', {
+    const noKey = { ...env, MODELSCOPE_API_KEY: '' } as Env;
+    await expect(screenWithModelScope(apiContext(noKey, '/api/materials/ai-screen/modelscope', {
       method: 'POST', body: { q: '大物' },
     }))).rejects.toMatchObject({ status: 503 });
-    expect(mocks.glmRerank).not.toHaveBeenCalled();
+    expect(mocks.modelscopeRerank).not.toHaveBeenCalled();
     expect(mocks.consume).not.toHaveBeenCalled();
 
     // 全站每日限额用尽：429，且不进入召回/模型调用。
-    mocks.consume.mockResolvedValueOnce({ allowed: false, count: 301 });
-    await expect(screenWithGlmOfficial(apiContext(env, '/api/materials/ai-screen/glm', {
+    mocks.consume.mockResolvedValueOnce({ allowed: false, count: 101 });
+    await expect(screenWithModelScope(apiContext(env, '/api/materials/ai-screen/modelscope', {
       method: 'POST', body: { q: '大物' },
     }))).rejects.toMatchObject({ status: 429 });
-    expect(mocks.glmRerank).not.toHaveBeenCalled();
+    expect(mocks.modelscopeRerank).not.toHaveBeenCalled();
 
     // 每人次数用尽：429，且不写缓存。
     mocks.consume.mockReset();
-    mocks.consume.mockResolvedValueOnce({ allowed: true, count: 1 }).mockResolvedValueOnce({ allowed: false, count: 31 });
-    await expect(screenWithGlmOfficial(apiContext(env, '/api/materials/ai-screen/glm', {
+    mocks.consume.mockResolvedValueOnce({ allowed: true, count: 1 }).mockResolvedValueOnce({ allowed: false, count: 11 });
+    await expect(screenWithModelScope(apiContext(env, '/api/materials/ai-screen/modelscope', {
       method: 'POST', body: { q: '大物' },
     }))).rejects.toMatchObject({ status: 429 });
-    expect(mocks.glmRerank).not.toHaveBeenCalled();
+    expect(mocks.modelscopeRerank).not.toHaveBeenCalled();
     expect(db.cache.size).toBe(0);
 
     // 没有候选：不调模型，缓存合法空结果，其他用户可读到空数组而非报错。
     mocks.consume.mockReset();
     mocks.consume.mockResolvedValue({ allowed: true, count: 1 });
     mocks.listPublished.mockResolvedValue({ items: [], total: 0 });
-    const emptyRes = await screenWithGlmOfficial(apiContext(env, '/api/materials/ai-screen/glm', {
+    const emptyRes = await screenWithModelScope(apiContext(env, '/api/materials/ai-screen/modelscope', {
       method: 'POST', body: { q: '冷门课程', type: '', form: '' },
     }));
     expect(emptyRes.status).toBe(200);
     const empty = await emptyRes.json() as AiWorkerScreenResponse;
-    expect(empty).toMatchObject({ items: [], provider: 'glm', mode: 'ai_screening', recalled: 0, cached: false });
-    expect(mocks.glmRerank).not.toHaveBeenCalled();
+    expect(empty).toMatchObject({ items: [], provider: 'modelscope', mode: 'ai_screening', recalled: 0, cached: false });
+    expect(mocks.modelscopeRerank).not.toHaveBeenCalled();
     expect(db.cache.size).toBe(1);
     const readEmpty = await readAiScreenCache(env, parseAiScreenScope({ q: '冷门课程' }));
     expect(readEmpty).not.toBeNull();
     expect(readEmpty!.items).toEqual([]);
-    expect(readEmpty!.provider).toBe('glm');
+    expect(readEmpty!.provider).toBe('modelscope');
 
     // 缺少查询目标 / 非 JSON / 旧的客户端回存 POST 已删除，不写坏全局缓存。
-    await expect(screenWithGlmOfficial(apiContext(env, '/api/materials/ai-screen/glm', {
+    await expect(screenWithModelScope(apiContext(env, '/api/materials/ai-screen/modelscope', {
       method: 'POST', body: { q: '   ' },
     }))).rejects.toMatchObject({ status: 400 });
     await expect(getAiScreenCache(apiContext(env, '/api/materials/ai-screen/cache?q='))).rejects.toMatchObject({ status: 400 });

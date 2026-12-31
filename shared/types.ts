@@ -17,7 +17,7 @@ export const MATERIAL_TYPES = [
     label: '试卷',
     short: '真题与解答、考点',
     definition: '已公开真题的解答、思路与考点总结',
-    forbid: '不要逐题转录整卷',
+    forbid: ' ',
     extraFields: [] as const,
   },
   {

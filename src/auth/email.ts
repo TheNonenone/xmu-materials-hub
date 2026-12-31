@@ -1,9 +1,9 @@
 import type { Env } from '../env';
 import { fail } from '../lib/http';
 
-const EDU_RE = /^[a-z0-9][a-z0-9._%+-]{0,63}@stu\.xmu\.edu\.cn$/;
+const EDU_RE = /^[a-z0-9][a-z0-9._%+-]{0,63}@(?:stu\.)?xmu\.edu\.cn$/;
 
-/** 大小写与空格归一化；只放行 @stu.xmu.edu.cn */
+/** 大小写与空格归一化；放行 @stu.xmu.edu.cn 与 @xmu.edu.cn */
 export function normalizeEduEmail(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const email = raw.replace(/\s+/g, '').toLowerCase();

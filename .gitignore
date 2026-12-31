@@ -15,3 +15,9 @@ software/release/
 R_and_Q/tasks/
 R_and_Q/.rq/
 software/releases/
+# 本地视频素材、演示成片与 DrawAI 生成缓存，不入库。
+my_video/
+demo-video/
+demo_video/
+.drawai-motion/
+.drawai-cache/
